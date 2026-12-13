@@ -32,6 +32,7 @@ TX = PK + ".Transaction"
 
 # PackageKit enums (pk-enum.h), as bit positions or values.
 FILTER_INSTALLED = 1 << 2
+FILTER_NOT_INSTALLED = 1 << 3
 FLAG_ONLY_TRUSTED = 1 << 1
 FLAG_SIMULATE = 1 << 2
 INFO_AVAILABLE = 2
@@ -736,13 +737,14 @@ def _origin(name):
         if r.returncode != 0 or "Installed:" not in r.stdout:
             raise Error("failed", f"Couldn't ask apt where {name} comes from.")
         return {"offered_by": parse_apt_policy(r.stdout)}
-    r = yield ("Resolve", "(tas)", (0, [name]), False)
+    r = yield ("Resolve", "(tas)", (FILTER_INSTALLED, [name]), False)
+    if r["error"] or not r["packages"]:
+        raise Error("failed", r["error"][1].strip() if r["error"] else f"{name} isn't installed.")
+    # Not-installed filter: with no filter, dnf hides a repository's copy of the very version installed (bash: [])
+    r = yield ("Resolve", "(tas)", (FILTER_NOT_INSTALLED, [name]), False)
     if r["error"]:
         raise Error("failed", r["error"][1].strip())
-    ids = [pid for _i, pid, _s in r["packages"]]
-    if not any(pid.split(";")[3].startswith("installed") for pid in ids):
-        raise Error("failed", f"{name} isn't installed.")
-    return {"offered_by": sorted({split_id(pid)["repo"] or pid.split(";")[3] for pid in ids if not pid.split(";")[3].startswith("installed")})}
+    return {"offered_by": sorted({split_id(pid)["repo"] or pid.split(";")[3] for _i, pid, _s in r["packages"]})}
 
 
 def origin(params, done):

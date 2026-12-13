@@ -33,6 +33,7 @@ test('updates: checks this computer, on every system', async () => {
   // Updates, or "no updates from" the sources that were checked (GitHub apps on every system), never a bare "up to date"
   await expect(page.getByText(/available · checked|No updates from .+ · checked/)).toBeVisible({ timeout: 300_000 })
   await expect(page.getByText(/^Not checked yet: /)).toBeVisible()
+  if (process.platform === 'win32') await expect(page.getByRole('status').filter({ hasText: /No updates from GitHub and Simple Suite apps|available · checked/ })).toBeVisible()
   await expect(page.getByRole('alert')).toHaveCount(0)
   const axe = await new AxeBuilder({ page }).setLegacyMode(true).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
   expect(axe.violations.map((v) => `${v.id} — ${v.help} (${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(' | ')})`)).toEqual([])

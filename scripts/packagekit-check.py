@@ -191,6 +191,9 @@ check("sm-gh, installed from a file, is offered by no repository", r.get("result
 r = ask("packages.origin", name=unsigned)
 check(f"{unsigned}, installed from a file, is also offered by a repository", len(r.get("result", {}).get("offered_by", [])) > 0, r)
 print(f"     {unsigned}: {r['result']['offered_by']}")
+r = ask("packages.origin", name="bash")  # the very version installed is offered: dnf's unfiltered Resolve hides that copy
+check("bash is offered by the distribution's repository", len(r.get("result", {}).get("offered_by", [])) > 0, r)
+print(f"     bash: {r['result']['offered_by']}")
 
 # Package files: a verified GitHub download, which only updates the package of the same name (/files, made by the
 # container script: sm-gh 1 and 3 around the installed 2, and a file that calls itself sudo 99)
