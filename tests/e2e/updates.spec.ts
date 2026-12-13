@@ -274,3 +274,79 @@ test('simple suite: a release is used only through its signed checksum list', as
   expect(statSync(old).isFile()).toBe(true)
   await app.close()
 })
+
+test('github app: a private project, with a token kept only in a keyring and sent only to api.github.com', async () => {
+  test.skip(process.platform !== 'linux', 'AppImages are Linux-only')
+  test.setTimeout(600_000)
+  const home = tempDir('sm-home-')
+  const apps = path.join(home, 'Applications')
+  mkdirSync(apps, { recursive: true })
+  const old = path.join(apps, 'SmSecret-1.0.0.AppImage')
+  writeFileSync(old, '#!/bin/sh\necho 1.0.0\n', { mode: 0o755 })
+  const userData = tempDir('sm-profile-')
+  writeFileSync(path.join(userData, 'github-apps.json'), JSON.stringify([{ repo: 'smtest/secret', appId: `appimage:${old}`, name: 'SmSecret', channel: 'stable', pattern: null, version: null }]))
+  const good = Buffer.from('#!/bin/sh\necho 1.1.0\n' + 'y'.repeat(2048))
+  const sha = createHash('sha256').update(good).digest('hex')
+  const name = process.arch === 'arm64' ? 'SmSecret-1.1.0-arm64.AppImage' : 'SmSecret-1.1.0.AppImage'
+  const token = 'github_pat_' + 'T'.repeat(40)
+  // No session bus: the real keyring is out of reach, and Chromium falls back to plain-text storage
+  const { app, page } = await launch({ userData, env: { HOME: home, XDG_DATA_HOME: path.join(home, '.local', 'share'), DBUS_SESSION_BUS_ADDRESS: 'unix:path=/nonexistent' } })
+  await app.evaluate(({ protocol }, d) => {
+    const seen: string[] = []
+    ;(globalThis as unknown as { smSeen: string[] }).smSeen = seen
+    protocol.handle('https', (req) => {
+      const u = new URL(req.url)
+      const auth = req.headers.get('authorization')
+      seen.push(`${u.host}${u.pathname} ${auth === `Bearer ${d.token}` ? 'token' : auth ? 'other' : '-'}`)
+      if (u.host === 'api.github.com' && u.pathname === '/repos/smtest/secret/releases') {
+        if (auth !== `Bearer ${d.token}`) return new Response('{"message":"Not Found"}', { status: 404 })
+        const asset = (n: string, id: number, digest: string) => ({ id, name: n, size: 2070, digest: `sha256:${digest}`, browser_download_url: `https://github.com/smtest/secret/releases/download/v1.1.0/${n}` })
+        return Response.json([{ tag_name: 'v1.1.0', draft: false, prerelease: false, body: '', published_at: '2026-12-01T00:00:00Z', html_url: 'https://github.com/smtest/secret/releases/tag/v1.1.0', assets: [asset(d.name, 71, d.sha), asset(d.name.includes('arm64') ? 'SmSecret-1.1.0.AppImage' : 'SmSecret-1.1.0-arm64.AppImage', 72, '0'.repeat(64))] }])
+      }
+      if (u.host === 'api.github.com' && u.pathname === '/repos/smtest/secret/releases/assets/71' && auth === `Bearer ${d.token}`)
+        return new Response(null, { status: 302, headers: { Location: 'https://objects.githubusercontent.com/secret/71?signature=abc' } })
+      if (u.host === 'objects.githubusercontent.com' && !auth) return new Response(Buffer.from(d.file, 'base64'))
+      return new Response('not in this test', { status: 404 })
+    })
+  }, { token, name, sha, file: good.toString('base64') })
+  await page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: /^Updates/ }).click()
+  await expect(page.getByText('SmSecret (github.com/smtest/secret): github.com/smtest/secret doesn’t exist, or is private. For a private project, add a GitHub token under GitHub apps.')).toBeVisible({ timeout: 300_000 })
+
+  // No keyring: the token isn't kept
+  const gh = page.getByRole('dialog', { name: 'GitHub apps' })
+  const priv = gh.getByRole('region', { name: 'Private projects' })
+  await page.getByRole('button', { name: 'GitHub apps…' }).click()
+  await expect(priv).toContainText('This system has no secret storage Simple Manager can use, so it won’t keep a token.')
+  await expect(priv.getByLabel('GitHub token')).toHaveCount(0)
+  await gh.getByRole('button', { name: 'Close' }).last().click()
+  // Chromium's plain-text fallback, as some apps turn on: "available", but refused all the same
+  await app.evaluate(({ safeStorage }) => safeStorage.setUsePlainTextEncryption(true))
+  await page.getByRole('button', { name: 'GitHub apps…' }).click()
+  await expect(priv).toContainText('No keyring (such as GNOME Keyring or KWallet) is running, so the token would be kept as plain text. Simple Manager won’t keep it.')
+  expect(await page.evaluate((t) => window.simpleManager.githubSetToken(t), token)).toMatchObject({ ok: false, message: /plain text/ })
+  expect(existsSync(path.join(userData, 'github-token.bin'))).toBe(false)
+  await gh.getByRole('button', { name: 'Close' }).last().click()
+
+  // As if saved with a keyring: the token file, encrypted by the app itself
+  const sealed = await app.evaluate(({ safeStorage }, t) => safeStorage.encryptString(t).toString('base64'), token)
+  writeFileSync(path.join(userData, 'github-token.bin'), Buffer.from(sealed, 'base64'), { mode: 0o600 })
+  await page.getByRole('button', { name: 'Check again' }).click()
+  const mine = page.getByRole('checkbox', { name: 'Update SmSecret' })
+  await expect(mine).toBeVisible({ timeout: 300_000 })
+  await mine.check()
+  await page.getByRole('button', { name: 'Review 1 update…' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Review updates' })
+  await expect(dialog.getByRole('region', { name: 'GitHub' })).toContainText(/downloaded and checked against GitHub.s digest/, { timeout: 120_000 })
+  await dialog.getByRole('button', { name: 'Update', exact: true }).click()
+  await expect(dialog.getByRole('status').first()).toHaveText(/^Installed: /, { timeout: 300_000 })
+  expect(readFileSync(path.join(apps, name)).equals(good)).toBe(true)
+
+  // The token went to api.github.com only; the file came from the link GitHub gave, never the public URL
+  const seen = await app.evaluate(() => (globalThis as unknown as { smSeen: string[] }).smSeen)
+  expect(seen.filter((s) => s.endsWith(' token') && !s.startsWith('api.github.com/'))).toEqual([])
+  expect(seen.filter((s) => s.endsWith(' other'))).toEqual([])
+  expect(seen).toContain('api.github.com/repos/smtest/secret/releases/assets/71 token')
+  expect(seen).toContain('objects.githubusercontent.com/secret/71 -')
+  expect(seen.filter((s) => s.startsWith('github.com/smtest/secret'))).toEqual([])
+  await app.close()
+})

@@ -5,11 +5,11 @@
 // after it matches GitHub's digest or the release's checksum list. Linux packages install through PackageKit (which
 // asks for an administrator password and refuses any package but the installed one, py/packagekit.py); AppImages are
 // replaced as the user.
-import { app, net, shell } from 'electron'
+import { app, net, safeStorage, shell } from 'electron'
 import { createHash } from 'node:crypto'
 import { createReadStream, promises as fs } from 'node:fs'
 import path from 'node:path'
-import type { Checked, GithubApp, GithubLookup, InstalledApp, UpdateItem, UpdatePlanGroup, UpdatePlanPackage } from '../shared/ipc-types'
+import type { Checked, GithubApp, GithubLookup, GithubTokenStatus, InstalledApp, UpdateItem, UpdatePlanGroup, UpdatePlanPackage } from '../shared/ipc-types'
 import { inventory, nativePath } from './apps'
 import { run } from './exec'
 import { call, SidecarError } from './sidecar'
@@ -112,7 +112,7 @@ async function save(apps: GithubApp[]): Promise<void> {
 // --- GitHub
 
 const API = 'https://api.github.com/'
-const cache = new Map<string, { etag: string | null; body: unknown[]; at: number }>()
+const cache = new Map<string, { etag: string | null; body: unknown[]; at: number; private?: boolean }>()
 
 async function get(url: string, accept: string, limit: number): Promise<Response> {
   const r = await net.fetch(url, { headers: { Accept: accept, 'User-Agent': 'Simple-Manager', 'X-GitHub-Api-Version': '2022-11-28' }, credentials: 'omit', cache: 'no-store', redirect: 'follow' })
@@ -121,9 +121,94 @@ async function get(url: string, accept: string, limit: number): Promise<Response
   return r
 }
 
+// --- Private projects: one GitHub token, kept with the system's secret storage, sent only to api.github.com and only
+// for projects GitHub says don't exist without it
+
+const TOKEN_FILE = () => userFile('github-token.bin')
+const TOKEN_RE = /^(gh[pousr]_[A-Za-z0-9]{30,251}|github_pat_[A-Za-z0-9_]{20,251})$/
+
+function storageProblem(): string | null {
+  if (!safeStorage.isEncryptionAvailable()) return 'This system has no secret storage Simple Manager can use, so it won’t keep a token.'
+  // Without a keyring Chromium "encrypts" with a fixed key: the token would be plain text on disk
+  if (process.platform === 'linux' && ['basic_text', 'unknown'].includes(safeStorage.getSelectedStorageBackend()))
+    return 'No keyring (such as GNOME Keyring or KWallet) is running, so the token would be kept as plain text. Simple Manager won’t keep it.'
+  return null
+}
+
+async function token(): Promise<string | null> {
+  const b = await fs.readFile(TOKEN_FILE()).catch(() => null)
+  if (!b) return null
+  try {
+    const t = safeStorage.decryptString(b)
+    return TOKEN_RE.test(t) ? t : null
+  } catch {
+    return null
+  }
+}
+
+export async function tokenStatus(): Promise<GithubTokenStatus> {
+  return { saved: (await token()) !== null, problem: storageProblem() }
+}
+
+/** Saves a token (or removes it, with null). Never logged, never returned. */
+export async function setToken(t: unknown): Promise<Checked<GithubTokenStatus>> {
+  if (t === null) await fs.rm(TOKEN_FILE(), { force: true })
+  else {
+    if (typeof t !== 'string' || !TOKEN_RE.test(t.trim())) return { ok: false, message: 'That isn’t a GitHub token: they start with github_pat_ or ghp_.' }
+    const problem = storageProblem()
+    if (problem) return { ok: false, message: problem }
+    await atomicWrite(TOKEN_FILE(), safeStorage.encryptString(t.trim()))
+  }
+  cache.clear()
+  return { ok: true, value: await tokenStatus() }
+}
+
+/** A request with the token: to api.github.com only, and a redirect is handed back, never followed with it. */
+function authed(url: string, tok: string, accept: string, limit: number): Promise<{ status: number; body: Buffer; location: string | null }> {
+  if (new URL(url).origin !== 'https://api.github.com') throw new Error('The token is only sent to api.github.com.')
+  return new Promise((resolve, reject) => {
+    const req = net.request({ url, redirect: 'manual', credentials: 'omit', cache: 'no-store' })
+    for (const [k, v] of Object.entries({ Authorization: `Bearer ${tok}`, Accept: accept, 'User-Agent': 'Simple-Manager', 'X-GitHub-Api-Version': '2022-11-28' })) req.setHeader(k, v)
+    req.on('redirect', (_status, _method, location) => {
+      req.abort()
+      resolve({ status: 302, body: Buffer.alloc(0), location })
+    })
+    req.on('response', (res) => {
+      const chunks: Buffer[] = []
+      let n = 0
+      res.on('data', (chunk) => {
+        n += chunk.length
+        if (n > limit) {
+          req.abort()
+          reject(new Error('GitHub sent more than expected.'))
+        } else chunks.push(chunk)
+      })
+      res.on('end', () => resolve({ status: res.statusCode, body: Buffer.concat(chunks), location: null }))
+      res.on('error', reject)
+    })
+    req.on('error', reject)
+    req.end()
+  })
+}
+
+/** A release file: as is for public projects; for private ones through the API with the token (the asset id from the
+ * release list, never a URL from it), then the short-lived link GitHub redirects to, without the token. */
+async function fetchFile(repo: string, url: string, limit: number): Promise<Response> {
+  const c = cache.get(repo)
+  if (!c?.private) return get(url, 'application/octet-stream', limit)
+  const tok = await token()
+  if (!tok) throw new Error('The GitHub token was removed. Add it again under GitHub apps.')
+  const a = c.body.flatMap((r) => (r as { assets?: { id?: unknown; browser_download_url?: unknown }[] }).assets ?? []).find((x) => x.browser_download_url === url)
+  if (!a || typeof a.id !== 'number' || !Number.isSafeInteger(a.id)) throw new Error('That file isn’t in the release list.')
+  const r = await authed(`${API}repos/${repo}/releases/assets/${a.id}`, tok, 'application/octet-stream', 0)
+  if (!r.location?.startsWith('https://')) throw new Error(`GitHub didn’t give a download link (${r.status}).`)
+  return get(r.location, 'application/octet-stream', limit)
+}
+
 async function releases(repo: string): Promise<unknown[]> {
   const c = cache.get(repo)
   if (c && Date.now() - c.at < 10 * 60_000) return c.body
+  if (c?.private) return privateReleases(repo)
   const r = await net.fetch(`${API}repos/${repo}/releases?per_page=30`, {
     headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Simple-Manager', 'X-GitHub-Api-Version': '2022-11-28', ...(c?.etag ? { 'If-None-Match': c.etag } : {}) },
     credentials: 'omit',
@@ -133,7 +218,7 @@ async function releases(repo: string): Promise<unknown[]> {
     c.at = Date.now()
     return c.body
   }
-  if (r.status === 404) throw new Error(`github.com/${repo} doesn’t exist, or is private (private repositories aren’t supported yet).`)
+  if (r.status === 404) return privateReleases(repo)
   if ((r.status === 403 || r.status === 429) && r.headers.get('x-ratelimit-remaining') === '0') {
     const reset = Number(r.headers.get('x-ratelimit-reset') ?? 0) * 1000
     throw new Error(`GitHub allows 60 requests an hour without signing in, and they are used up${reset ? ` until ${new Date(reset).toLocaleTimeString()}` : ''}.`)
@@ -144,6 +229,19 @@ async function releases(repo: string): Promise<unknown[]> {
   const body = JSON.parse(text) as unknown
   if (!Array.isArray(body)) throw new Error('GitHub’s answer was not a list of releases.')
   cache.set(repo, { etag: r.headers.get('etag'), body, at: Date.now() })
+  return body
+}
+
+async function privateReleases(repo: string): Promise<unknown[]> {
+  const tok = await token()
+  if (!tok) throw new Error(`github.com/${repo} doesn’t exist, or is private. For a private project, add a GitHub token under GitHub apps.`)
+  const r = await authed(`${API}repos/${repo}/releases?per_page=30`, tok, 'application/vnd.github+json', 20 * 1024 * 1024)
+  if (r.status === 404) throw new Error(`github.com/${repo} doesn’t exist, or your GitHub token can’t read it.`)
+  if (r.status === 401) throw new Error('GitHub didn’t accept your token: it may have expired. Add a new one under GitHub apps.')
+  if (r.status !== 200) throw new Error(`GitHub answered ${r.status} for github.com/${repo}.`)
+  const body = JSON.parse(r.body.toString('utf8')) as unknown
+  if (!Array.isArray(body)) throw new Error('GitHub’s answer was not a list of releases.')
+  cache.set(repo, { etag: null, body, at: Date.now(), private: true })
   return body
 }
 
@@ -171,9 +269,9 @@ export async function choose(repo: string, opts: { channel: 'stable' | 'beta'; p
 
 const signerOf = (repo: string): Signer | undefined => SIGNERS[repo.toLowerCase()]
 
-async function bytes(url: string, limit: number): Promise<Buffer> {
+async function bytes(repo: string, url: string, limit: number): Promise<Buffer> {
   if (!/^https:\/\/github\.com\//.test(url)) throw new Error('The release file is not on github.com.')
-  const r = await get(url, 'application/octet-stream', limit)
+  const r = await fetchFile(repo, url, limit)
   const b = r.ok ? Buffer.from(await r.arrayBuffer()) : null
   if (!b || b.length > limit) throw new Error(`Couldn’t download ${url.split('/').pop()} (${r.status}).`)
   return b
@@ -188,7 +286,7 @@ async function signedChecksum(repo: string, s: Signer, c: Choice): Promise<{ sha
   const url = (n: string) => rel?.assets?.find((a) => a.name === n)?.browser_download_url
   const sumsUrl = url(sumsName), sigUrl = url(sigName)
   if (!sumsUrl || !sigUrl) throw new Error(`The ${c.tag} release has no signed checksum list (${sumsName} and ${sigName}), so it isn’t used.`)
-  const [sums, sig] = await Promise.all([bytes(sumsUrl, 1024 * 1024), bytes(sigUrl, 64 * 1024)])
+  const [sums, sig] = await Promise.all([bytes(repo, sumsUrl, 1024 * 1024), bytes(repo, sigUrl, 64 * 1024)])
   if (!signed(s, sums, sig)) throw new Error(`The ${c.tag} checksum list isn’t signed with ${s.name}’s key, so the release isn’t used.`)
   const sha = listed(sums, c.asset.name)
   if (!sha) throw new Error(`${s.name}’s signed checksum list doesn’t name ${c.asset.name}, so it isn’t used.`)
@@ -220,7 +318,7 @@ async function checksum(repo: string, c: Choice): Promise<{ sha256: string; by: 
   if (s) return signedChecksum(repo, s, c)
   let list: string | null = null
   if (c.asset.sums_url) {
-    const r = await get(c.asset.sums_url, 'application/octet-stream', 1024 * 1024)
+    const r = await fetchFile(repo, c.asset.sums_url, 1024 * 1024)
     if (!r.ok) throw new Error(`Couldn’t download the release’s checksum list (${r.status}).`)
     list = await r.text()
   }
@@ -236,12 +334,12 @@ async function sha256Of(file: string): Promise<string> {
 }
 
 /** Downloads a release file into Simple Manager's own folder and keeps it only if its SHA-256 matches. */
-async function download(c: Choice, sha256: string): Promise<string> {
+async function download(repo: string, c: Choice, sha256: string): Promise<string> {
   await fs.mkdir(downloads(), { recursive: true, mode: 0o700 })
   const safe = c.asset.name.replace(/[^A-Za-z0-9._+-]/g, '_').replace(/^\.+/, '_')
   const dest = path.join(downloads(), `${sha256.slice(0, 16)}-${safe}`)
   if (await sha256Of(dest).then((s) => s === sha256, () => false)) return dest
-  const r = await get(c.asset.url, 'application/octet-stream', 4 * 1024 ** 3)
+  const r = await fetchFile(repo, c.asset.url, 4 * 1024 ** 3)
   if (!r.ok || !r.body) throw new Error(`Couldn’t download ${c.asset.name} (${r.status}).`)
   const part = `${dest}.part`
   const h = createHash('sha256')
@@ -350,7 +448,7 @@ export async function plan(chosen: UpdateItem[], group: UpdatePlanGroup): Promis
     }
     try {
       const { sha256, by } = await checksum(f.repo, f.choice)
-      const file = await download(f.choice, sha256)
+      const file = await download(f.repo, f.choice, sha256)
       group.notes.push(`${item.name}: ${f.choice.asset.name}, downloaded and checked against ${by}.`)
       if (f.target.note) group.notes.push(`${item.name}: ${f.target.note}`)
       if (f.target.how === 'packagekit') {

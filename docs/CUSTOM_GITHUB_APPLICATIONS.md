@@ -33,16 +33,24 @@ Checked without adding them, on the stable channel: Simple Cell, Docs, Viz, CAD,
 
 ## Checks
 
-1. Release lists are read from `api.github.com` without cookies or tokens (60 requests an hour; answers kept 10 minutes; an `ETag` check when they expire).
+1. Release lists are read from `api.github.com` without cookies or a token (60 requests an hour; answers kept 10 minutes, and *Check again* asks again). For a project GitHub reports as not found, your token is used if you saved one (see Private projects).
 2. The file: Simple Setup's `pick_asset` for this operating system, processor and format; source archives, checksum lists, signatures, update metadata and blockmaps are never chosen. Links must be on `github.com`.
 3. The checksum: GitHub's digest and the release's checksum list (`SHA256SUMS`, `<file>.sha256`, `checksums.txt`) must agree when both exist (`verified_sha`); one of them is required.
 4. The download goes to `downloads/` in Simple Manager's data folder (owner-only), is hashed while it arrives and deleted if it doesn't match, and is hashed again right before installing.
 5. Packages: PackageKit simulates the install first. Refused: a file holding any other package than the installed one, anything that isn't an update of it (including a different architecture), downgrades, removals, and dependencies from repositories without signature checks. The real install runs only if a fresh simulation equals the reviewed one.
 6. An update counts as installed only with proof: PackageKit's installed version afterwards, or the AppImage's checksum in its place. The checked download is then deleted, and a fresh check of the release list follows.
 
+## Private projects
+
+Under **GitHub apps → Private projects**, save a GitHub token that can read the project's contents. A fine-grained token limited to that repository, with read-only *Contents*, is enough.
+
+- It is kept in your system's keyring (GNOME Keyring, KWallet, Windows' DPAPI, macOS Keychain). Without one, Simple Manager doesn't keep it rather than store it as plain text.
+- It goes only to `api.github.com`, and only for projects GitHub doesn't show without it. Public projects are always read without it.
+- Files are fetched through GitHub's API. Its redirect to a short-lived download link is followed without the token.
+- It is never shown again, written to the history, or passed to other programs. *Remove token* deletes it.
+
 ## Not yet
 
-- Private repositories (needs a token you give, kept with the system's secret storage).
 - Signatures for projects you add: their downloads are trusted on GitHub's digest and the release's checksum list. Only the Simple Suite projects that sign their releases (Simple Vault, Simple Budget, SimpleCAD, Simple Pod) are checked against signing keys, pinned in Simple Manager (see UPDATE_SECURITY.md).
 - Coordinating with an app's own updater: nothing stops an app from updating itself at the same moment (PackageKit's lock keeps package installs one at a time).
 - Recognizing Simple Suite apps on Windows and macOS (only RPMs, debs and AppImages on Linux), and installing release files there.

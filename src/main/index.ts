@@ -146,6 +146,8 @@ function registerIpc() {
   handle('github:lookup', (_e, q: unknown) => github.lookup(q))
   handle('github:add', (_e, q: unknown) => github.add(q))
   handle('github:remove', (_e, id: unknown) => github.remove(id))
+  handle('github:token', () => github.tokenStatus())
+  handle('github:set-token', (_e, t: unknown) => github.setToken(t))
   handle('activity:list', () => activity.list())
   handle('activity:export', async (_e, format: unknown) => {
     if (format !== 'json' && format !== 'csv') throw new Error('Invalid format')

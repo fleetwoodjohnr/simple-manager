@@ -27,7 +27,7 @@
 | Updating system packages (Linux) | root, inside PackageKit | sidecar → PackageKit `UpdatePackages` (only trusted), only when a fresh simulation equals the reviewed plan and nothing in it is blocked. PackageKit's polkit action `org.freedesktop.packagekit.system-update` decides whether to ask for a password (Fedora: not for the active local user) |
 | Updating Flatpaks | user; system installs through `flatpak-system-helper` | `flatpak update -y --noninteractive --user\|--system --commit=<reviewed> -- <ref>`, one ref at a time |
 | Updating Homebrew packages (experimental) | user | `brew upgrade [--cask] -- <names>` |
-| Reading GitHub releases | user | Electron's `net.fetch` to `api.github.com` and `github.com`, no cookies, no token |
+| Reading GitHub releases | user | Electron's `net.fetch` to `api.github.com` and `github.com`, no cookies, no token. Private projects: your token from the keyring, to `api.github.com` only, with redirects handed back rather than followed |
 | Updating a GitHub app's RPM or deb (Linux) | root, inside PackageKit | sidecar → PackageKit `InstallFiles` on the checked download (in Simple Manager's data folder), only when a fresh simulation equals the reviewed plan and updates the installed package of that name. Polkit action `org.freedesktop.packagekit.package-install-untrusted`: a password every time |
 | Updating a GitHub app's AppImage | user | the checked file copied next to the old one, made executable, renamed into place; the old file moved to the Trash |
 | Flatpak sandbox permissions | user | `flatpak override --user --no<kind>=<item> -- <id>` (or `--<kind>=` to give back what your override took away, `--reset`); writes only your own overrides |

@@ -138,6 +138,12 @@ export interface GithubApp {
   /** The installed version, as the user confirmed it, for apps that don't say. */
   version: string | null
 }
+/** Whether a GitHub token is kept (never the token itself), and why one can't be, if so. */
+export interface GithubTokenStatus {
+  saved: boolean
+  problem: string | null
+}
+
 export interface GithubLookup {
   repo: string
   appId: string | null
@@ -359,6 +365,9 @@ export interface SimpleManagerApi {
   githubLookup(q: { repo: string; appId?: string; channel?: 'stable' | 'beta'; pattern?: string; version?: string }): Promise<Checked<GithubLookup>>
   githubAdd(q: { repo: string; appId: string; channel: 'stable' | 'beta'; pattern?: string; version?: string }): Promise<Checked<GithubApp[]>>
   githubRemove(appId: string): Promise<Checked<GithubApp[]>>
+  githubToken(): Promise<GithubTokenStatus>
+  /** Keeps a token for private projects (null removes it); write-only: it is never sent back. */
+  githubSetToken(token: string | null): Promise<Checked<GithubTokenStatus>>
   activityList(): Promise<ActivityEntry[]>
   /** Asks where to save, then writes the activity history as JSON or CSV. Null when cancelled. */
   activityExport(format: 'json' | 'csv'): Promise<string | null>

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Loader2 } from 'lucide-react'
-import type { GithubApp, GithubLookup } from '../../shared/ipc-types'
+import type { GithubApp, GithubLookup, GithubTokenStatus } from '../../shared/ipc-types'
 import { Btn, Field, Modal, Segmented, cx, inputCls } from '../ui'
 
 const HOW = { packagekit: 'installs the package through your system’s package manager, which asks for your administrator password', appimage: 'replaces the AppImage file' }
@@ -158,7 +158,53 @@ export function GithubAppsDialog({ open, onOpenChange, onChanged }: { open: bool
             </>
           )}
         </section>
+        <PrivateProjects />
       </div>
     </Modal>
+  )
+}
+
+/** A token for private projects: write-only (it is never shown again), kept in the system keyring or not at all. */
+function PrivateProjects() {
+  const [status, setStatus] = useState<GithubTokenStatus | null>(null)
+  const [tok, setTok] = useState('')
+  const [msg, setMsg] = useState<string | null>(null)
+  useEffect(() => {
+    void window.simpleManager.githubToken().then(setStatus)
+  }, [])
+  const save = async (t: string | null) => {
+    const r = await window.simpleManager.githubSetToken(t)
+    setTok('')
+    if (!r.ok) return setMsg(r.message)
+    setStatus(r.value)
+    setMsg(t === null ? 'The token is removed.' : 'The token is saved.')
+  }
+  return (
+    <section aria-label="Private projects" className="space-y-2 rounded-lg border border-border p-3">
+      <h3 className="font-medium">Private projects</h3>
+      <p className="text-text-2">
+        A GitHub token that can read a private project’s contents lets Simple Manager see its releases. It is kept in your system’s keyring, and sent only to api.github.com, only for projects GitHub doesn’t show without it.
+      </p>
+      {status?.saved ? (
+        <div className="flex items-center justify-between gap-3">
+          <span>A token is saved.</span>
+          <Btn onClick={() => void save(null)}>Remove token</Btn>
+        </div>
+      ) : status?.problem ? (
+        <p className="text-[var(--st-bad)]">{status.problem}</p>
+      ) : (
+        <div className="flex items-end gap-2">
+          <div className="flex-1">
+            <Field label="GitHub token">
+              <input type="password" autoComplete="off" spellCheck={false} className={inputCls} value={tok} onChange={(e) => setTok(e.target.value)} />
+            </Field>
+          </div>
+          <Btn onClick={() => void save(tok)} disabled={!tok}>
+            Save token
+          </Btn>
+        </div>
+      )}
+      <p role="status">{msg}</p>
+    </section>
   )
 }

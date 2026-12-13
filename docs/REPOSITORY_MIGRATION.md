@@ -17,7 +17,7 @@ Status: ✅ done · ⬜ planned (milestone).
 | electron-updater flow, error wording | Reuse (+ signed release information) | `src/main/updater.ts` | ✅ |
 | electron-builder config, CI workflow, `release.ts` | Reuse (+ Linux ARM64, SBOM, provenance) | root, `.github/workflows/ci.yml`, `scripts/` | ✅ |
 | Playwright Electron helpers, packaged update test | Reuse | `tests/e2e` | ✅ |
-| Keychain credential store (Viz `credentials.ts`) | Reuse | GitHub tokens | ⬜ M4 |
+| Keychain credential store (Viz `credentials.ts`) | Superseded: safeStorage directly, refusing plain-text fallback | GitHub token (`src/main/github.ts`) | ✅ M4 |
 
 ## Simple Vault (MIT/Apache, Tauri)
 
