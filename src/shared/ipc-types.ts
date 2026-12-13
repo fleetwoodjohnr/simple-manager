@@ -184,7 +184,8 @@ export interface InstallLookup {
 /** The reviewed install: the file was downloaded and checked already. */
 export interface InstallPlan {
   token: string
-  repo: string
+  /** null: a file the user chose */
+  repo: string | null
   file: string
   by: string
   how: 'packagekit' | 'appimage'
@@ -401,7 +402,8 @@ export interface SimpleManagerApi {
   githubToken(): Promise<GithubTokenStatus>
   installCatalog(): Promise<Checked<InstallCatalogEntry[]>>
   installLookup(q: { repo: string; channel?: 'stable' | 'beta'; pattern?: string }): Promise<Checked<InstallLookup>>
-  installPlan(q: { repo: string; channel?: 'stable' | 'beta'; pattern?: string; sure?: boolean }): Promise<Checked<InstallPlan>>
+  installPlan(q: { repo: string; channel?: 'stable' | 'beta'; pattern?: string; sure?: boolean; tag?: string; file?: string }): Promise<Checked<InstallPlan>>
+  installChooseFile(): Promise<Checked<InstallPlan | null>>
   installRun(token: string): Promise<Checked<{ name: string; message: string }>>
   /** Keeps a token for private projects (null removes it); write-only: it is never sent back. */
   githubSetToken(token: string | null): Promise<Checked<GithubTokenStatus>>

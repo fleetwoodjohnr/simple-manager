@@ -27,6 +27,7 @@ const api: SimpleManagerApi = {
   installLookup: (q: unknown) => ipcRenderer.invoke('install:lookup', q),
   installPlan: (q: unknown) => ipcRenderer.invoke('install:plan', q),
   installRun: (token: unknown) => ipcRenderer.invoke('install:run', token),
+  installChooseFile: () => ipcRenderer.invoke('install:choose-file'),
   githubSetToken: (token: unknown) => ipcRenderer.invoke('github:set-token', token),
   activityList: () => ipcRenderer.invoke('activity:list'),
   activityExport: (format) => ipcRenderer.invoke('activity:export', format),

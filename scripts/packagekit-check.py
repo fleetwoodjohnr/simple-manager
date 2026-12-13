@@ -242,6 +242,10 @@ check("wrong password: nothing installed", r.get("error", {}).get("code") == "no
 answer["password"] = password
 r = ask("packages.install_file", path=f("sm-new"), new=True, expect=expect)
 check("right password: sm-new installed and verified", r.get("result", {}).get("updated") is True and r["result"].get("name") == "sm-new" and installed("sm-new"), r)
+if os.path.exists("/usr/bin/dnf"):
+    # Simple Manager's discovery reads dnf's from_repo; a release file's later updates need "@commandline" there
+    q = lambda n: subprocess.run(["dnf", "repoquery", "--installed", "--qf", "%{from_repo}", n], capture_output=True, text=True).stdout.strip()
+    check("dnf records both files PackageKit installed (sm-gh 3, sm-new) as @commandline", (q("sm-gh"), q("sm-new")) == ("@commandline", "@commandline"), (q("sm-gh"), q("sm-new")))
 
 sidecar.stdin.close()
 sidecar.wait(timeout=30)

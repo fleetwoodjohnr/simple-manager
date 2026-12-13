@@ -331,7 +331,7 @@ export async function checksum(repo: string, c: Choice): Promise<{ sha256: strin
   return native('verify', { name: c.asset.name, digest: c.asset.sha256 || null, list })
 }
 
-const downloads = () => path.join(app.getPath('userData'), 'downloads')
+export const downloads = () => path.join(app.getPath('userData'), 'downloads')
 
 export async function sha256Of(file: string): Promise<string> {
   const h = createHash('sha256')

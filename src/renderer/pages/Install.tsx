@@ -6,7 +6,7 @@ const HOW = { packagekit: 'Installed by your system’s package manager, which a
 
 /** Installs a Simple Suite app or a GitHub project's release, checked like an update, reviewed first (spec §11). */
 export function InstallDialog({ open, onOpenChange, onInstalled }: { open: boolean; onOpenChange: (o: boolean) => void; onInstalled: () => void }) {
-  const [from, setFrom] = useState<'suite' | 'github'>('suite')
+  const [from, setFrom] = useState<'suite' | 'github' | 'file'>('suite')
   const [suite, setSuite] = useState<InstallCatalogEntry[] | null>(null)
   const [repo, setRepo] = useState('')
   const [pattern, setPattern] = useState('')
@@ -35,10 +35,18 @@ export function InstallDialog({ open, onOpenChange, onInstalled }: { open: boole
   const review = async (r: string) => {
     setBusy('Downloading and checking the file…')
     setMessage(null)
-    const res = await window.simpleManager.installPlan({ repo: r, pattern: pattern || undefined, sure })
+    const res = await window.simpleManager.installPlan({ repo: r, pattern: pattern || undefined, sure, tag: found?.release ?? undefined, file: found?.file ?? undefined })
     setBusy(null)
     if (!res.ok) return setMessage({ ok: false, text: res.message })
     setPlan(res.value)
+  }
+  const chooseFile = async () => {
+    setBusy('Reading the file…')
+    setMessage(null)
+    const res = await window.simpleManager.installChooseFile()
+    setBusy(null)
+    if (!res.ok) return setMessage({ ok: false, text: res.message })
+    if (res.value) setPlan(res.value)
   }
   const go = async () => {
     setBusy('Installing…')
@@ -53,12 +61,12 @@ export function InstallDialog({ open, onOpenChange, onInstalled }: { open: boole
   }
 
   return (
-    <Modal open={open} onOpenChange={onOpenChange} title="Install an app" description="From a Simple Suite or GitHub release. The file is checked, and you see what installing it does before anything changes." width={620}>
+    <Modal open={open} onOpenChange={onOpenChange} title="Install an app" description="From Simple Suite, a GitHub release, or a file you downloaded. You see what installing it does before anything changes." width={620}>
       <div className="max-h-[62vh] space-y-4 overflow-y-auto pb-2 text-[13px]">
         {plan ? (
           <section aria-label="Review the install" className="space-y-3">
             <p>
-              <span className="font-medium">{plan.file}</span> from github.com/{plan.repo}. {HOW[plan.how]}
+              <span className="font-medium">{plan.file}</span> {plan.repo ? `from github.com/${plan.repo}` : '(a file you chose)'}. {HOW[plan.how]}
             </p>
             {plan.packages.length > 0 && (
               <ul aria-label="What changes" className="divide-y divide-border rounded-lg border border-border">
@@ -95,8 +103,15 @@ export function InstallDialog({ open, onOpenChange, onInstalled }: { open: boole
           </section>
         ) : (
           <>
-            <Segmented label="Install from" value={from} onChange={(v) => (setFrom(v), setMessage(null))} options={[{ value: 'suite', label: 'Simple Suite' }, { value: 'github', label: 'A GitHub project' }]} />
-            {from === 'suite' ? (
+            <Segmented label="Install from" value={from} onChange={(v) => (setFrom(v), setMessage(null))} options={[{ value: 'suite', label: 'Simple Suite' }, { value: 'github', label: 'A GitHub project' }, { value: 'file', label: 'A file' }]} />
+            {from === 'file' ? (
+              <section aria-label="From a file" className="space-y-3">
+                <p className="text-text-2">An RPM or deb package, or an AppImage, that you downloaded yourself. Simple Manager can’t check where it came from, so get it from the app’s own website.</p>
+                <Btn onClick={() => void chooseFile()} disabled={!!busy}>
+                  Choose a file…
+                </Btn>
+              </section>
+            ) : from === 'suite' ? (
               <ul aria-label="Simple Suite apps" className="divide-y divide-border rounded-lg border border-border">
                 {(suite ?? []).map((s) => (
                   <li key={s.repo} className="flex items-center justify-between gap-3 px-3 py-2">

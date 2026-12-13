@@ -2,6 +2,7 @@
 // is (a signing Suite project's signed list, GitHub's digest, the release's checksum list), installed by PackageKit as
 // a fresh install (never over an installed package, nor one a repository provides) or as an AppImage in
 // ~/Applications, then tracked so its updates are checked.
+import { BrowserWindow, dialog } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { constants, promises as fs } from 'node:fs'
 import os from 'node:os'
@@ -36,15 +37,16 @@ export async function catalog(): Promise<Checked<InstallCatalogEntry[]>> {
   }
 }
 
-const howFor = (format: string): 'packagekit' | 'appimage' | null =>
+type How = 'packagekit' | 'appimage'
+const howFor = (format: string): How | null =>
   process.platform !== 'linux' ? null : format === 'rpm' || format === 'deb' ? 'packagekit' : format === 'appimage' ? 'appimage' : null
 
-function query(input: unknown): { repo: string; channel: 'stable' | 'beta'; pattern: string | null; sure: boolean } | null {
+function query(input: unknown): { repo: string; channel: 'stable' | 'beta'; pattern: string | null; sure: boolean; tag: unknown; file: unknown } | null {
   const q = (input ?? {}) as Record<string, unknown>
   const repo = typeof q.repo === 'string' ? github.parseRepo(q.repo) : null
   if (!repo) return null
   const pattern = typeof q.pattern === 'string' && q.pattern.trim() ? q.pattern.trim().slice(0, 200) : null
-  return { repo, channel: q.channel === 'beta' ? 'beta' : 'stable', pattern, sure: q.sure === true }
+  return { repo, channel: q.channel === 'beta' ? 'beta' : 'stable', pattern, sure: q.sure === true, tag: q.tag, file: q.file }
 }
 
 export async function lookup(input: unknown): Promise<Checked<InstallLookup>> {
@@ -73,8 +75,16 @@ export async function lookup(input: unknown): Promise<Checked<InstallLookup>> {
 }
 
 interface Pending { plan: InstallPlan; path: string; sha256: string; expect?: string[]; dest?: string; channel: 'stable' | 'beta'; pattern: string | null; expires: number }
+type Origin = { repo: string; channel: 'stable' | 'beta'; pattern: string | null } | null
 const pending = new Map<string, Pending>()
 const appsDir = () => path.join(os.homedir(), 'Applications')
+/** Forgets a plan and deletes its download: after installing, on failure, when blocked, and when left unused. */
+function drop(token: string): Pending | undefined {
+  const p = pending.get(token)
+  pending.delete(token)
+  if (p) void fs.rm(p.path, { force: true })
+  return p
+}
 
 /** Downloads and checks the file, then plans: PackageKit's simulation, or where the AppImage goes. */
 export async function plan(input: unknown): Promise<Checked<InstallPlan>> {
@@ -82,13 +92,53 @@ export async function plan(input: unknown): Promise<Checked<InstallPlan>> {
   if (!q) return { ok: false, message: 'Enter a GitHub project, like github.com/owner/name.' }
   try {
     const c = await github.choose(q.repo, { channel: q.channel, pattern: q.pattern, format: null, installed: null })
+    // The file the user looked up and confirmed, not whatever a release published since then holds
+    if (c.tag !== q.tag || c.asset.name !== q.file) return { ok: false, message: `The latest release is now ${c.tag} (${c.asset.name}): look it up again.` }
     const how = howFor(c.asset.format)
     if (!how) return { ok: false, message: `${c.asset.name} can’t be installed from here yet: get it from the release page.` }
     if (c.alike?.length && !q.pattern && !q.sure) return { ok: false, message: `${c.alike.join(', ')} fit just as well: confirm ${c.asset.name} is the right file, or set a file pattern.` }
     const { sha256, by } = await github.checksum(q.repo, c)
     const file = await github.download(q.repo, c, sha256)
-    const p: InstallPlan = { token: randomUUID(), repo: q.repo, file: c.asset.name, by, how, packages: [], blocked: [], notes: [`${c.asset.name} (${c.tag}), downloaded and checked against ${by}.`], needsPassword: false }
-    const entry: Pending = { plan: p, path: file, sha256, channel: q.channel, pattern: q.pattern, expires: Date.now() + 15 * 60_000 }
+    return { ok: true, value: await prepare(file, c.asset.name, sha256, by, how, q, `${c.asset.name} (${c.tag}), downloaded and checked against ${by}.`) }
+  } catch (e) {
+    return { ok: false, message: (e as Error).message }
+  }
+}
+
+/** A package file or AppImage the user chose. Copied into Simple Manager's folder first, so what is installed is what
+ * was reviewed; there is nothing to check where it came from, and the review says so. */
+export async function chooseFile(win: BrowserWindow | null): Promise<Checked<InstallPlan | null>> {
+  if (process.platform !== 'linux') return { ok: false, message: 'Installing a file is only available on Linux so far.' }
+  const opts: Electron.OpenDialogOptions = { title: 'Choose an app to install', properties: ['openFile'], filters: [{ name: 'Apps (RPM, deb, AppImage)', extensions: ['rpm', 'deb', 'AppImage', 'appimage'] }] }
+  const pick = await (win ? dialog.showOpenDialog(win, opts) : dialog.showOpenDialog(opts))
+  const src = pick.filePaths[0]
+  if (pick.canceled || !src) return { ok: true, value: null }
+  const name = path.basename(src)
+  const ext = path.extname(name).toLowerCase()
+  const how: How | null = ext === '.rpm' || ext === '.deb' ? 'packagekit' : ext === '.appimage' ? 'appimage' : null
+  if (!how) return { ok: false, message: `${name} isn’t an RPM or deb package or an AppImage.` }
+  const copy = path.join(github.downloads(), `${randomUUID().slice(0, 8)}-${name.replace(/[^A-Za-z0-9._+-]/g, '_').replace(/^\.+/, '_')}`)
+  try {
+    if (!(await fs.stat(src)).isFile()) return { ok: false, message: `${name} isn’t a file.` }
+    await fs.mkdir(github.downloads(), { recursive: true, mode: 0o700 })
+    await fs.copyFile(src, copy)
+    await fs.chmod(copy, 0o600)
+    const sha256 = await github.sha256Of(copy)
+    return { ok: true, value: await prepare(copy, name, sha256, 'nothing (you chose it)', how, null, `You chose ${src}. Simple Manager can’t check where it came from: if its publisher gives a SHA-256 checksum, compare it with ${sha256}.`) }
+  } catch (e) {
+    await fs.rm(copy, { force: true })
+    return { ok: false, message: (e as Error).message }
+  }
+}
+
+/** Plans installing a file already in Simple Manager's folder; any failure, a blocked plan, or a plan left unused for
+ * 15 minutes deletes it. */
+async function prepare(file: string, name: string, sha256: string, by: string, how: How, origin: Origin, first: string): Promise<InstallPlan> {
+  const p: InstallPlan = { token: randomUUID(), repo: origin?.repo ?? null, file: name, by, how, packages: [], blocked: [], notes: [first], needsPassword: false }
+  const entry: Pending = { plan: p, path: file, sha256, channel: origin?.channel ?? 'stable', pattern: origin?.pattern ?? null, expires: Date.now() + 15 * 60_000 }
+  pending.set(p.token, entry)
+  setTimeout(() => drop(p.token), 15 * 60_000).unref()
+  try {
     if (how === 'packagekit') {
       const r = await call<{ plan: Record<string, unknown>[]; blocked: unknown; name: unknown }>('packages.plan_new_file', { path: file }, 10 * 60_000)
       const str = (v: unknown) => (typeof v === 'string' ? v : '')
@@ -98,28 +148,29 @@ export async function plan(input: unknown): Promise<Checked<InstallPlan>> {
       p.notes.push('The package’s own install scripts run as administrator, as with any package. Your system asks for your administrator password.')
       entry.expect = (r.plan ?? []).map((x) => str(x.id))
     } else {
-      const dest = path.join(appsDir(), c.asset.name)
-      if (path.basename(dest) !== c.asset.name || /[/\\]/.test(c.asset.name)) throw new Error('The release file’s name can’t be used as a file name.')
+      const dest = path.join(appsDir(), name)
+      if (path.basename(dest) !== name || /[/\\]/.test(name) || name.startsWith('.')) throw new Error(`${name} can’t be used as a file name.`)
       if (await fs.lstat(dest).then(() => true, () => false)) p.blocked.push(`${dest} already exists.`)
       p.notes.push(`Saved as ${dest}, and made executable.`)
       entry.dest = dest
     }
-    p.notes.push('Afterwards its updates are checked under Updates.')
-    for (const [k, v] of pending) if (v.expires < Date.now()) pending.delete(k)
-    pending.set(p.token, entry)
-    return { ok: true, value: p }
+    p.notes.push(origin ? 'Afterwards its updates are checked under Updates.' : 'Its updates aren’t checked: Simple Manager doesn’t know where it comes from. If it comes from a GitHub project, add it under Updates → GitHub apps.')
+    if (p.blocked.length) drop(p.token)
+    return p
   } catch (e) {
-    return { ok: false, message: (e as Error).message }
+    drop(p.token)
+    throw e
   }
 }
 
 export async function run(token: unknown): Promise<Checked<{ name: string; message: string }>> {
   const p = typeof token === 'string' ? pending.get(token) : undefined
-  if (typeof token === 'string') pending.delete(token)
-  if (!p || p.expires < Date.now()) return { ok: false, message: 'Review it again: that plan has expired.' }
-  if (p.plan.blocked.length) return { ok: false, message: p.plan.blocked.join(' ') }
+  if (!p) return { ok: false, message: 'Review it again: that plan has expired.' }
+  pending.delete(p.plan.token)
   const { repo, file } = p.plan
   try {
+    if (p.expires < Date.now()) return { ok: false, message: 'Review it again: that plan has expired.' }
+    if (p.plan.blocked.length) return { ok: false, message: p.plan.blocked.join(' ') }
     if ((await github.sha256Of(p.path)) !== p.sha256) throw new Error('The downloaded file changed after it was checked.')
     let appId: string | null = null
     let name = file
@@ -143,12 +194,14 @@ export async function run(token: unknown): Promise<Checked<{ name: string; messa
       name = a?.name ?? file
       appId = a?.id ?? `appimage:${p.dest}`
     }
-    if (appId) await github.track({ repo, appId, name, channel: p.channel, pattern: p.pattern, version: null })
-    await fs.rm(p.path, { force: true })
-    activity.record('applications', `Installed ${name}`, 'ok', `${file} from github.com/${repo}, checked against ${p.plan.by}`)
-    return { ok: true, value: { name, message: `${name} is installed${appId ? ', and its updates are checked under Updates' : ''}.` } }
+    const tracked = !!(repo && appId)
+    if (repo && appId) await github.track({ repo, appId, name, channel: p.channel, pattern: p.pattern, version: null })
+    activity.record('applications', `Installed ${name}`, 'ok', repo ? `${file} from github.com/${repo}, checked against ${p.plan.by}` : `${file}, a file you chose (SHA-256 ${p.sha256})`)
+    return { ok: true, value: { name, message: `${name} is installed${tracked ? ', and its updates are checked under Updates' : ''}.` } }
   } catch (e) {
     activity.record('applications', `Install ${file}`, 'failed', (e as Error).message)
     return { ok: false, message: (e as Error).message }
+  } finally {
+    await fs.rm(p.path, { force: true }) // the download is deleted however this ends
   }
 }
