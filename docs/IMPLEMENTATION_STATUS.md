@@ -73,7 +73,8 @@ Part 2, GitHub and Simple Suite apps:
 - ✅ **Check again** asks GitHub again instead of using the 10-minute cache (each check counts against GitHub's 60 requests an hour without sign-in); the check after an update uses the cache, except for the project just updated.
 - ✅ **One release, several apps** (Simple Vault and Simple Vault Reader): an AppImage is replaced only by a file with the same name, or the same name before the version; packages only by a file holding the same package.
 - Not yet: coordinating with an app's own updater, Simple Suite apps on Windows and macOS.
-- ⬜ Next: Windows (winget), developer tools, automatic update policies, custom update sources.
+- ✅ **Developer tools** (cargo from crates.io, pipx, npm in your home folder): checked with each tool's own command and updated to exactly the reviewed version (pipx: the newest, as it can't pin). The review says their install scripts run and the registry's checksum is the only check. A failing tool doesn't stop the others. e2e with a stand-in cargo in a throwaway home: the exact `cargo install --version` command, the new version read from cargo's own record, history. pipx and npm: parsers unit-tested only, since neither is installed here in a way a test could safely use.
+- ⬜ Next (still M4): Windows (winget), automatic update policies, custom update sources (§9), the install wizard (local files, URLs, GitHub, the Simple Suite catalog), and a confidence score with confirmation when a GitHub file match is ambiguous.
 ## M5 — Security Center, Firewall, DNS, Encryption, Privacy ⬜
 ## M6 — Storage, Performance, Hardware, Startup ⬜
 ## M7 — Desktop & CLIVE ⬜

@@ -403,3 +403,42 @@ test('github token: saved in a real keyring, kept across restarts, removed', asy
   expect(JSON.stringify(history)).not.toContain(token)
   await run.quit()
 })
+
+test('developer tools: a cargo tool updated to exactly the reviewed version', async () => {
+  test.skip(process.platform !== 'linux', 'a stand-in cargo, found in the throwaway home (a system cargo would come first)')
+  test.setTimeout(600_000)
+  const home = tempDir('sm-home-')
+  const bin = path.join(home, '.cargo', 'bin')
+  mkdirSync(bin, { recursive: true })
+  const record = (v: string) => JSON.stringify({ installs: { [`smtool ${v} (registry+https://github.com/rust-lang/crates.io-index)`]: {} } })
+  writeFileSync(path.join(home, '.cargo', '.crates2.json'), record('1.0.0'))
+  // Answers like cargo: the latest version on search, and an install rewrites cargo's own record of what is installed
+  writeFileSync(path.join(bin, 'cargo'), `#!/bin/sh
+echo "$*" >> "$HOME/cargo-calls"
+case "$1" in
+  search) [ "$5" = smtool ] && echo 'smtool = "1.1.0"    # a test tool'; exit 0 ;;
+  install) [ "$*" = "install --version 1.1.0 -- smtool" ] || exit 3; printf '%s' '${record('1.1.0')}' > "$HOME/.cargo/.crates2.json"; exit 0 ;;
+esac
+exit 1
+`, { mode: 0o755 })
+  const { app, page } = await launch({ env: { HOME: home, XDG_DATA_HOME: path.join(home, '.local', 'share') } })
+  await fakeGithub(app, {})
+  await page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: /^Updates/ }).click()
+  await expect(page.getByRole('button', { name: 'smtool Developer tool · 1.0.0 → 1.1.0' })).toBeVisible({ timeout: 300_000 })
+  await expect(page.getByText(/^Not checked yet: /)).not.toContainText('cargo')
+  await page.getByRole('radio', { name: 'Developer tools' }).click()
+  await page.getByRole('checkbox', { name: 'Update smtool' }).check()
+  await page.getByRole('button', { name: 'Review 1 update…' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Review updates' })
+  const group = dialog.getByRole('region', { name: 'Developer tools' })
+  await expect(group).toContainText('the registry’s checksum is the only check')
+  await expect(group).toContainText('cargo builds from source')
+  await dialog.getByRole('button', { name: 'Update', exact: true }).click()
+  await expect(dialog.getByRole('status').first()).toHaveText(/^Installed: /, { timeout: 300_000 })
+  expect(readFileSync(path.join(home, 'cargo-calls'), 'utf8')).toContain('install --version 1.1.0 -- smtool\n')
+  await dialog.getByRole('button', { name: 'Close' }).last().click()
+  await expect(page.getByRole('button', { name: /^smtool / })).toHaveCount(0)
+  const history = await page.evaluate(() => window.simpleManager.activityList())
+  expect(history[0]).toMatchObject({ module: 'updates', action: 'Updated Developer tools: smtool', outcome: 'ok' })
+  await app.close()
+})

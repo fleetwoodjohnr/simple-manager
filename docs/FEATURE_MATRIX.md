@@ -34,7 +34,8 @@ Legend: **✅ Implemented** (tested on that platform) · **🧪 Implemented, CI-
 | Updates: Flatpak | ✅ user installs (e2e) · system installs 🧪 | — | — |
 | Updates: Homebrew | — | — | 🧪 |
 | Updates: GitHub and Simple Suite apps | ✅ AppImage (e2e) · rpm/deb through PackageKit (containers) | 🧪 listed only | 🧪 listed only |
-| Updates: winget, developer tools, automatic | ⬜ M4 | ⬜ M4 | ⬜ M4 |
+| Updates: developer tools (cargo from crates.io, pipx, npm in your home folder) | ✅ cargo (e2e with a stand-in cargo) · pipx, npm (parsers unit-tested) | 🧪 | 🧪 |
+| Updates: winget, automatic | ⬜ M4 | ⬜ M4 | ⬜ M4 |
 | Storage & Cleanup | ⬜ M6 | ⬜ M6 | ⬜ M6 |
 | Performance | ⬜ M6 | ⬜ M6 | ⬜ M6 |
 | Hardware | ⬜ M6 | ⬜ M6 | ⬜ M6 |

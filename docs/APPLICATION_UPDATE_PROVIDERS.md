@@ -11,4 +11,10 @@ Every update comes from the source that installed the app (spec §7). Code: `src
 
 All providers share the same path: the list says which sources were checked and which aren't yet → **Review** shows each source's plan (packages it brings or removes, new access, blocks) bound to a 15-minute token → **Update** runs one source at a time; a failure doesn't stop the others → a fresh check decides what was installed → Activity & History records it.
 
-Not built yet: winget (Windows), Snap, developer tools (pipx, npm, cargo), custom declarative sources, automatic update policies.
+**Developer tools** (`src/main/devtools.ts`): tools discovery lists from cargo's own record (crates.io installs only), `pipx list` and `npm ls -g`.
+- Latest versions: `cargo search --limit 1 -- <name>` (the first line, only for that exact crate), `pipx runpip <name> list --outdated --format=json` (pip's configured index), `npm outdated --global --json`.
+- Updates run as you, one command each: `cargo install --version <reviewed> -- <name>`, `npm install --global -- <name>@<reviewed>`, and `pipx upgrade -- <name>` (pipx can't pin a version; the review says so).
+- npm tools installed for everyone (a prefix outside your home folder) are listed but refused, as with removal.
+- Their build and install scripts run as when you install them yourself, and the registry's checksum is the only check, so they will never be updated automatically.
+
+Not built yet: winget (Windows), Snap, custom declarative sources, automatic update policies.

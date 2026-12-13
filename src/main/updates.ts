@@ -4,6 +4,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Checked, UpdateItem, UpdateList, UpdateOutcome, UpdatePlan, UpdatePlanGroup, UpdatePlanPackage, UpdateResult, UpdateSource } from '../shared/ipc-types'
 import * as activity from './activity'
+import * as devtools from './devtools'
 import { inventory, safeArg } from './apps'
 import * as github from './github'
 import { run, systemTool } from './exec'
@@ -176,7 +177,7 @@ async function check(force: boolean, refresh: boolean): Promise<Checked<UpdateLi
     items.push(...pk, ...fp.items)
     problems.push(...fp.problems)
     if (fp.checked) checked.push('Flatpak')
-    notChecked.push('Snaps', 'AppImages and apps installed by hand that aren’t GitHub apps', 'cargo, pipx and npm tools')
+    notChecked.push('Snaps', 'AppImages and apps installed by hand that aren’t GitHub apps')
   } else if (process.platform === 'darwin') {
     const brew = systemTool('brew')
     if (brew) {
@@ -195,6 +196,10 @@ async function check(force: boolean, refresh: boolean): Promise<Checked<UpdateLi
     items.push(...gh.items)
     problems.push(...gh.problems)
     checked.push('GitHub and Simple Suite apps')
+    const dt = await devtools.check(inv.value.apps)
+    items.push(...dt.items)
+    problems.push(...dt.problems)
+    checked.push('developer tools (cargo, pipx, npm)')
   } else problems.push(`GitHub apps: ${inv.message}`)
   const skipped = new Set((await getSettings()).skippedUpdates)
   for (const i of items) i.skipped = skipped.has(`${i.key}@${i.available}`)
@@ -249,7 +254,7 @@ interface Run {
 }
 const pending = new Map<string, { runs: Run[]; expires: number }>()
 const PLAN_LIFETIME = 15 * 60_000
-const TITLE: Record<UpdateSource, string> = { packagekit: 'System packages', flatpak: 'Flatpak', brew: 'Homebrew', github: 'GitHub' }
+const TITLE: Record<UpdateSource, string> = { packagekit: 'System packages', flatpak: 'Flatpak', brew: 'Homebrew', github: 'GitHub', tools: 'Developer tools' }
 
 const pkg = (i: UpdateItem, role: 'selected' | 'other' = 'selected'): UpdatePlanPackage => ({ name: i.name, version: i.available ?? '', arch: '', repo: i.origin, action: 'update', role })
 
@@ -272,6 +277,18 @@ async function planSource(source: UpdateSource, items: UpdateItem[]): Promise<Ru
       group.blocked.push((e as Error).message)
       return { group, items }
     }
+  }
+  if (source === 'tools') {
+    const commands: NonNullable<Run['commands']> = []
+    for (const i of items) {
+      const c = devtools.command(i)
+      if (typeof c === 'string') group.blocked.push(`${i.name}: ${c}`)
+      else commands.push(c)
+    }
+    group.notes.push('These run as you, one after another. Each tool’s own build and install steps run too, as when you install it yourself; the registry’s checksum is the only check.')
+    if (items.some((i) => i.key.startsWith('tools:cargo:'))) group.notes.push('cargo builds from source: this can take several minutes.')
+    if (items.some((i) => i.key.startsWith('tools:pipx:'))) group.notes.push('pipx installs the newest version, which may be newer than the one shown.')
+    return { group, items, commands }
   }
   const tool = systemTool(source === 'flatpak' ? 'flatpak' : 'brew')
   if (!tool) {
@@ -310,7 +327,7 @@ export async function plan(ids: unknown): Promise<Checked<UpdatePlan>> {
   const chosen = l.value.items.filter((i) => ids.includes(i.id))
   if (chosen.length !== new Set(ids).size) return { ok: false, message: 'Some of these updates are not in the list any more. Check again.' }
   const runs: Run[] = []
-  for (const source of ['packagekit', 'flatpak', 'brew', 'github'] as const) {
+  for (const source of ['packagekit', 'flatpak', 'brew', 'github', 'tools'] as const) {
     const items = chosen.filter((i) => i.source === source)
     if (items.length) runs.push(await planSource(source, items))
   }
@@ -338,18 +355,19 @@ async function execute(r: Run): Promise<UpdateOutcome | null> {
       return { source: group.source, title: group.title, outcome: 'failed', message: err.message }
     }
   }
+  // Each command on its own: one that fails doesn't stop the others (checking again says which were installed)
+  const failures: string[] = []
   for (const c of r.commands ?? []) {
     const res = await run(c.tool, c.args, { timeoutMs: 2 * 60 * 60_000 })
     if (res.code !== 0) {
       const why = (res.stderr || res.stdout).trim().split('\n').slice(-3).join(' ').slice(0, 400)
-      return { source: group.source, title: group.title, outcome: 'failed', message: res.timedOut ? 'It took more than two hours and was stopped.' : why || `It stopped with code ${res.code}.` }
-    }
-    if (c.verify) {
+      failures.push(res.timedOut ? 'It took more than two hours and was stopped.' : why || `It stopped with code ${res.code}.`)
+    } else if (c.verify) {
       const now = (await run(c.tool, ['info', `--${c.verify.scope}`, '--show-commit', '--', c.verify.ref])).stdout.trim()
-      if (now !== c.verify.commit) return { source: group.source, title: group.title, outcome: 'failed', message: `${c.verify.name}: the installed version is not the one reviewed.` }
+      if (now !== c.verify.commit) failures.push(`${c.verify.name}: the installed version is not the one reviewed.`)
     }
   }
-  return null
+  return failures.length ? { source: group.source, title: group.title, outcome: 'failed', message: failures.join(' ') } : null
 }
 
 export async function apply(token: unknown): Promise<UpdateResult> {

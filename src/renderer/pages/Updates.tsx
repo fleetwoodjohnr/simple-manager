@@ -5,8 +5,8 @@ import { permLabel } from './Applications'
 import { GithubAppsDialog } from './GithubApps'
 import { Btn, Card, Modal, PageHeader, Segmented, cx } from '../ui'
 
-type Show = 'all' | 'security' | 'apps' | 'system' | 'skipped'
-const SOURCE: Record<UpdateSource, string> = { packagekit: 'System package', flatpak: 'Flatpak', brew: 'Homebrew', github: 'GitHub release' }
+type Show = 'all' | 'security' | 'apps' | 'system' | 'tools' | 'skipped'
+const SOURCE: Record<UpdateSource, string> = { packagekit: 'System package', flatpak: 'Flatpak', brew: 'Homebrew', github: 'GitHub release', tools: 'Developer tool' }
 const RESTART = { app: 'Restart the app afterwards', session: 'Sign out and back in afterwards', system: 'Restart the computer afterwards' }
 const SECURITY = { yes: 'Yes', no: 'Not marked as a security fix', unknown: 'Not said' }
 
@@ -40,7 +40,7 @@ export function UpdatesPage() {
   const shown = useMemo(
     () =>
       (list?.items ?? []).filter((u) =>
-        show === 'skipped' ? u.skipped : !u.skipped && (show === 'all' || (show === 'security' ? u.security === 'yes' : show === 'apps' ? u.kind === 'app' : u.kind !== 'app'))
+        show === 'skipped' ? u.skipped : !u.skipped && (show === 'all' || (show === 'security' ? u.security === 'yes' : show === 'apps' ? u.kind === 'app' : show === 'tools' ? u.kind === 'tool' : u.kind !== 'app' && u.kind !== 'tool'))
       ),
     [list, show]
   )
@@ -113,6 +113,7 @@ export function UpdatesPage() {
                 { value: 'security', label: 'Security' },
                 { value: 'apps', label: 'Apps' },
                 { value: 'system', label: 'System and runtimes' },
+                { value: 'tools', label: 'Developer tools' },
                 { value: 'skipped', label: 'Skipped' }
               ]}
             />
