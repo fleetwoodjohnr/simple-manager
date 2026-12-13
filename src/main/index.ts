@@ -1,0 +1,185 @@
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, session, shell, type IpcMainInvokeEvent, type MenuItemConstructorOptions } from 'electron'
+import path from 'node:path'
+import { isSafeExternalUrl } from '../shared/urls'
+import { toCsv } from '../shared/csv'
+import type { Settings } from '../shared/ipc-types'
+import * as store from './store'
+import * as activity from './activity'
+import { detect } from './platform/detect'
+import { liveStats } from './platform/stats'
+import { checkForUpdates, installIfRequested, scheduleUpdateCheck } from './updater'
+import icon from '../../resources/icon.png?asset'
+
+const isMac = process.platform === 'darwin'
+let mainWindow: BrowserWindow | null = null
+
+function createWindow(settings: Settings) {
+  nativeTheme.themeSource = settings.theme
+  const dark = nativeTheme.shouldUseDarkColors
+  mainWindow = new BrowserWindow({
+    width: 1280,
+    height: 840,
+    minWidth: 860,
+    minHeight: 560,
+    show: false,
+    title: 'Simple Manager',
+    // Linux window managers take the window's own icon (macOS and Windows use the app bundle's).
+    ...(process.platform === 'linux' ? { icon } : {}),
+    backgroundColor: dark ? '#111113' : '#f6f6f7',
+    titleBarStyle: isMac ? 'hiddenInset' : 'hidden',
+    trafficLightPosition: { x: 14, y: 14 },
+    titleBarOverlay: isMac ? undefined : { color: '#00000000', symbolColor: dark ? '#d4d4d8' : '#3f3f46', height: 44 },
+    webPreferences: {
+      preload: path.join(__dirname, '../preload/index.js'),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+      webviewTag: false,
+      spellcheck: false
+    }
+  })
+
+  mainWindow.once('ready-to-show', () => mainWindow?.show())
+  const crashes: number[] = []
+  mainWindow.webContents.on('render-process-gone', (_e, details) => {
+    if (details.reason === 'clean-exit') return
+    crashes.push(Date.now())
+    while (crashes.length && Date.now() - crashes[0] > 60_000) crashes.shift()
+    if (crashes.length <= 3) mainWindow?.reload()
+    else void dialog.showMessageBox({ type: 'error', message: 'Simple Manager keeps crashing.', detail: 'Restart the app. If it keeps happening, report it with the activity history attached.' })
+  })
+  mainWindow.on('closed', () => {
+    mainWindow = null
+  })
+
+  if (process.env.ELECTRON_RENDERER_URL) void mainWindow.loadURL(process.env.ELECTRON_RENDERER_URL)
+  else void mainWindow.loadFile(path.join(__dirname, '../renderer/index.html'))
+  mainWindow.webContents.once('did-finish-load', () => mainWindow?.webContents.setZoomFactor(settings.uiScale || 1))
+}
+
+function buildMenu() {
+  if (!isMac) {
+    // The window draws its own title bar on Windows/Linux.
+    Menu.setApplicationMenu(null)
+    return
+  }
+  const template: MenuItemConstructorOptions[] = [
+    {
+      label: app.name,
+      submenu: [
+        { role: 'about' },
+        { label: 'Check for Updates…', click: () => void checkForUpdates(mainWindow, true) },
+        { type: 'separator' },
+        { role: 'services' },
+        { type: 'separator' },
+        { role: 'hide' },
+        { role: 'hideOthers' },
+        { role: 'unhide' },
+        { type: 'separator' },
+        { role: 'quit' }
+      ]
+    },
+    { role: 'editMenu' },
+    { role: 'viewMenu' },
+    { role: 'windowMenu' }
+  ]
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template))
+}
+
+/** From Simple Cell: no permissions beyond clipboard, no navigation away from the app, external links to the browser. */
+function hardenSessions() {
+  const allowed = new Set(['clipboard-sanitized-write', 'fullscreen'])
+  session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => cb(allowed.has(permission)))
+  session.defaultSession.setPermissionCheckHandler((_wc, permission) => allowed.has(permission))
+  session.defaultSession.setSpellCheckerEnabled(false)
+
+  app.on('web-contents-created', (_e, contents) => {
+    contents.on('will-navigate', (ev, url) => {
+      if (process.env.ELECTRON_RENDERER_URL && url.startsWith(process.env.ELECTRON_RENDERER_URL)) return
+      ev.preventDefault()
+    })
+    contents.on('will-attach-webview', (ev) => ev.preventDefault())
+    contents.setWindowOpenHandler(({ url }) => {
+      if (isSafeExternalUrl(url)) void shell.openExternal(url)
+      return { action: 'deny' }
+    })
+  })
+}
+
+/** Every channel answers the app's own window only. */
+function handle<A extends unknown[], R>(channel: string, fn: (e: IpcMainInvokeEvent, ...args: A) => Promise<R> | R) {
+  ipcMain.handle(channel, (e, ...args) => {
+    if (e.sender !== mainWindow?.webContents || e.senderFrame !== mainWindow.webContents.mainFrame) throw new Error('Unknown sender')
+    return fn(e, ...(args as A))
+  })
+}
+
+function registerIpc() {
+  handle('settings:get', () => store.getSettings())
+  handle('settings:set', async (_e, patch: unknown) => {
+    const before = await store.getSettings()
+    const next = await store.setSettings(patch)
+    if (next.theme !== before.theme) nativeTheme.themeSource = next.theme
+    if (next.uiScale !== before.uiScale) mainWindow?.webContents.setZoomFactor(next.uiScale)
+    const changed = (Object.keys(next) as (keyof Settings)[]).filter((k) => k !== 'lastUpdateCheck' && JSON.stringify(next[k]) !== JSON.stringify(before[k]))
+    if (changed.length) activity.record('settings', `Changed ${changed.join(', ')}`, 'ok')
+    return next
+  })
+  handle('system:info', (_e, refresh: unknown) => detect(refresh === true))
+  handle('system:stats', () => liveStats())
+  handle('activity:list', () => activity.list())
+  handle('activity:export', async (_e, format: unknown) => {
+    if (format !== 'json' && format !== 'csv') throw new Error('Invalid format')
+    const res = await dialog.showSaveDialog(mainWindow!, { defaultPath: `simple-manager-activity.${format}`, filters: [{ name: format.toUpperCase(), extensions: [format] }] })
+    if (res.canceled || !res.filePath) return null
+    const entries = await activity.list()
+    const text = format === 'json' ? JSON.stringify(entries, null, 2) : toCsv([['time', 'module', 'action', 'outcome', 'detail'], ...entries.map((e) => [new Date(e.time).toISOString(), e.module, e.action, e.outcome, e.detail ?? ''])])
+    await store.atomicWrite(res.filePath, text, 0o644)
+    activity.record('activity', `Exported the activity history as ${format.toUpperCase()}`, 'ok')
+    return res.filePath
+  })
+  handle('shell:open-external', async (_e, url: unknown) => {
+    if (!isSafeExternalUrl(url)) throw new Error('Blocked URL')
+    await shell.openExternal(url)
+  })
+  handle('update:check', () => checkForUpdates(mainWindow, true))
+  handle('app:version', () => app.getVersion())
+  handle('window:titlebar-colors', (_e, c: { color: string; symbolColor: string }) => {
+    if (isMac || !c || typeof c.color !== 'string' || typeof c.symbolColor !== 'string') return
+    try {
+      mainWindow?.setTitleBarOverlay({ color: c.color, symbolColor: c.symbolColor, height: 44 })
+    } catch {
+      /* platform without overlay support */
+    }
+  })
+}
+
+// ---------- lifecycle ----------
+if (process.env.SIMPLE_MANAGER_USER_DATA) app.setPath('userData', process.env.SIMPLE_MANAGER_USER_DATA)
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit()
+} else {
+  app.on('second-instance', () => {
+    if (!mainWindow) return
+    if (mainWindow.isMinimized()) mainWindow.restore()
+    mainWindow.focus()
+  })
+
+  void app.whenReady().then(async () => {
+    app.setName('Simple Manager')
+    hardenSessions()
+    registerIpc()
+    buildMenu()
+    createWindow(await store.getSettings())
+    scheduleUpdateCheck(() => mainWindow)
+    app.on('activate', async () => {
+      if (!mainWindow) createWindow(await store.getSettings())
+    })
+  })
+
+  app.on('window-all-closed', () => {
+    if (installIfRequested()) return
+    if (!isMac) app.quit()
+  })
+}

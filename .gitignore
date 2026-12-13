@@ -1,0 +1,16 @@
+node_modules/
+out/
+dist/
+release/
+test-results/
+playwright-report/
+*.log
+.DS_Store
+tests/.tmp/
+*.tsbuildinfo
+__pycache__/
+*.pyc
+native/target/
+# release keys never live in the repo (they are kept in ~/.config/simple-manager-release)
+.release-keys/
+*.key

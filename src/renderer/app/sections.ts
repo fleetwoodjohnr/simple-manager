@@ -1,0 +1,36 @@
+import { Activity, AppWindow, Bot, Cpu, DownloadCloud, Gauge, HardDrive, Home, LifeBuoy, Lock, Network, Palette, PlayCircle, Settings, Shield, ShieldCheck, Wrench, type LucideIcon } from 'lucide-react'
+
+export interface Section {
+  id: string
+  label: string
+  icon: LucideIcon
+  /** false until the version that builds it: the page says so and has no controls. */
+  available: boolean
+  /** What the section will do, shown while it is not available yet. */
+  summary: string
+  /** Phrases people type into the command palette ("free up storage"). */
+  keywords: string[]
+}
+
+// The spec's navigation order (§5). `available` flips as each milestone lands; FEATURE_MATRIX.md tracks the detail.
+export const SECTIONS: Section[] = [
+  { id: 'overview', label: 'Overview', icon: Home, available: true, summary: 'This computer at a glance.', keywords: ['home', 'dashboard', 'system information', 'health'] },
+  { id: 'security', label: 'Security Center', icon: ShieldCheck, available: false, summary: 'Evidence-based security audit with fixes you can review and undo.', keywords: ['scan for security problems', 'security audit', 'encrypt my drive', 'antivirus', 'vulnerabilities', 'is my computer secure'] },
+  { id: 'firewall', label: 'Firewall', icon: Shield, available: false, summary: 'Firewall status, zones, rules and ports, with automatic rollback for risky changes.', keywords: ['enable my firewall', 'ports', 'rules', 'zones', 'lockdown'] },
+  { id: 'network', label: 'Network & Internet', icon: Network, available: false, summary: 'Connections, DNS security, VPN diagnostics and connectivity tests.', keywords: ['change my dns', 'dns', 'wifi', 'vpn', 'internet', 'ping'] },
+  { id: 'privacy', label: 'Privacy', icon: Lock, available: false, summary: 'Telemetry, permissions and app sandbox settings, with what each change affects.', keywords: ['telemetry', 'camera', 'microphone', 'location', 'permissions'] },
+  { id: 'applications', label: 'Applications', icon: AppWindow, available: false, summary: 'Every installed app, whatever installed it: inspect, install, repair and uninstall safely.', keywords: ['install firefox', 'install an application', 'uninstall', 'packages', 'flatpak', 'can i safely uninstall'] },
+  { id: 'updates', label: 'Updates', icon: DownloadCloud, available: false, summary: 'One place to check and install updates from package managers, GitHub and Simple Suite.', keywords: ['update all my applications', 'add a github application', 'check for updates', 'simple suite'] },
+  { id: 'storage', label: 'Storage & Cleanup', icon: HardDrive, available: false, summary: 'What uses your storage, and only verified-safe cleanup.', keywords: ['free up storage', 'disk space', 'cleanup', 'duplicates', 'large files'] },
+  { id: 'performance', label: 'Performance', icon: Gauge, available: false, summary: 'Live CPU, memory, disk and network monitoring, processes and power profiles.', keywords: ['slow computer', 'task manager', 'processes', 'cpu', 'memory'] },
+  { id: 'hardware', label: 'Hardware', icon: Cpu, available: false, summary: 'Drive and battery health, sensors and non-destructive diagnostics.', keywords: ['check my battery', 'battery health', 'drive health', 'smart', 'temperature'] },
+  { id: 'startup', label: 'Startup & Services', icon: PlayCircle, available: false, summary: 'Startup apps, services and scheduled tasks, with critical items protected.', keywords: ['startup apps', 'services', 'boot time', 'login items'] },
+  { id: 'desktop', label: 'Desktop & Customization', icon: Palette, available: false, summary: 'Themes, widgets, tiling, shortcuts and desktop profiles (from Desktop Studio).', keywords: ['wallpaper', 'theme', 'widgets', 'tiling', 'dock', 'shortcuts', 'clive'] },
+  { id: 'backup', label: 'Backup & Recovery', icon: LifeBuoy, available: false, summary: 'Snapshots, restore points and a history of every change, with undo where possible.', keywords: ['backup', 'restore', 'snapshot', 'undo'] },
+  { id: 'troubleshooting', label: 'Troubleshooting', icon: Wrench, available: false, summary: 'Guided, read-only-first fixes for common problems.', keywords: ['wifi problems', 'no internet', 'no sound', 'overheating', 'fix'] },
+  { id: 'automation', label: 'Automation', icon: Bot, available: false, summary: 'Opt-in scheduled checks and maintenance.', keywords: ['schedule', 'automatic', 'maintenance'] },
+  { id: 'activity', label: 'Activity & History', icon: Activity, available: true, summary: 'Everything Simple Manager has done on this computer.', keywords: ['history', 'log', 'what changed'] },
+  { id: 'settings', label: 'Settings', icon: Settings, available: true, summary: 'Appearance, mode and updates.', keywords: ['preferences', 'dark mode', 'advanced mode', 'about'] }
+]
+
+export const sectionById = (id: string) => SECTIONS.find((s) => s.id === id) ?? SECTIONS[0]

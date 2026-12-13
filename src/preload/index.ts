@@ -1,0 +1,18 @@
+import { contextBridge, ipcRenderer } from 'electron'
+import type { SimpleManagerApi } from '../shared/ipc-types'
+
+const api: SimpleManagerApi = {
+  platform: process.platform,
+  settingsGet: () => ipcRenderer.invoke('settings:get'),
+  settingsSet: (patch) => ipcRenderer.invoke('settings:set', patch),
+  systemInfo: (refresh) => ipcRenderer.invoke('system:info', refresh === true),
+  liveStats: () => ipcRenderer.invoke('system:stats'),
+  activityList: () => ipcRenderer.invoke('activity:list'),
+  activityExport: (format) => ipcRenderer.invoke('activity:export', format),
+  openExternal: (url) => ipcRenderer.invoke('shell:open-external', url),
+  checkForUpdates: () => ipcRenderer.invoke('update:check'),
+  appVersion: () => ipcRenderer.invoke('app:version'),
+  setTitleBarColors: (c) => void ipcRenderer.invoke('window:titlebar-colors', c)
+}
+
+contextBridge.exposeInMainWorld('simpleManager', api)
