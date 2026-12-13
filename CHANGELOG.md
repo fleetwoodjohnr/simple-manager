@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased (0.4.0)
+
+- **Updates**: every available update from the package manager or store that installed each app: system packages on Linux (through PackageKit), Flatpak apps and runtimes, and Homebrew on macOS (experimental). Release notes, advisory links, security fixes, what to restart. Review shows exactly what each update would do, including other packages it brings or removes. Updates that would remove protected or essential packages, downgrade anything, or come from a repository or Flatpak remote with signature checking turned off are refused, with the reason: PackageKit itself installs those. Sources run one at a time and a failure doesn't stop the others; afterwards Simple Manager checks again before saying anything was installed. Skip a version; *Check again* downloads fresh package lists.
+- Input checks no longer accept a trailing newline in package names and Flatpak IDs (harmless before: names were always passed after `--` and matched exactly).
+
 ## 0.3.0 — 2026-12-13 (beta)
 
 Applications: everything installed, and safe removal.

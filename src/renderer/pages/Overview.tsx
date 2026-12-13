@@ -266,7 +266,7 @@ export function Overview() {
               <StatusChip status={info.install.privileged ? 'healthy' : 'unsupported'} label={info.install.privileged ? 'Can change, with your password' : 'View only'} />
             </Row>
             <Row name="Apps" detail="Removed by the system’s own package manager or the app’s own uninstaller, which asks for a password if it needs one. Simple Manager never runs as administrator for this, so it works in every copy.">
-              <StatusChip status="healthy" label="Can remove, after you review" />
+              <span className="text-[12.5px] text-text-2">After you review</span>
             </Row>
           </Card>
         </div>

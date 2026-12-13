@@ -50,7 +50,7 @@ def _path(item):
 
 def check_app_id(params):
     app_id = params.get("app_id")
-    if not isinstance(app_id, str) or not APP_ID_RE.match(app_id):
+    if not isinstance(app_id, str) or not APP_ID_RE.fullmatch(app_id):
         raise Error("bad-request", "not a Flatpak app ID")
     return app_id
 
@@ -89,7 +89,7 @@ def read(app_id):
 
 def change_argv(state, app_id, category, item, allow):
     """The one `flatpak override --user` call for a change, or Error if it isn't allowed."""
-    if category not in CATEGORIES or not isinstance(item, str) or not ITEM_RE.match(item):
+    if category not in CATEGORIES or not isinstance(item, str) or not ITEM_RE.fullmatch(item):
         raise Error("bad-request", "not a permission")
     grant, revoke, _pos, _neg = CATEGORIES[category]
     granted = state["effective"][category]["granted"]

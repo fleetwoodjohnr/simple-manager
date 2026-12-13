@@ -1,6 +1,6 @@
 # Update security
 
-This page covers how Simple Manager updates itself (spec §33). Updates for other apps (§7–§10, §32) arrive in M4 and will be documented here too.
+This page covers how Simple Manager updates itself (spec §33), and then how it updates other apps.
 
 ## The chain of trust
 
@@ -31,3 +31,13 @@ electron-updater's sha512 comes from the same release as the download. Anyone wh
 - **No expiry.** Signed information does not expire. Replaying an old signed release can't downgrade anyone, because the offered version must be newer than the running one. A *freeze* attack (hiding newer releases) needs a timestamped feed to defend against; that is out of scope until there is one to sign.
 - **Key rotation.** Add the new public key to `update-keys.ts` and release with the old key. Then sign with the new key, and remove the old key a release later. A lost key means users must reinstall by hand from a release page they trust.
 - **Testing.** CI tests the refusal paths against the packaged app: missing information, and information signed by an untrusted key. The positive path and the tampered-download path need a trusted key, so `scripts/update-rehearsal.sh` runs them locally before each release. It builds a copy that also trusts a throwaway key and never commits it. After each release, the previous published AppImage updates itself to the new one from GitHub, with the real key (`tests/e2e/real-update.spec.ts`). That first passed from 0.1.0 to 0.2.0.
+
+## Updating other apps (0.4.0)
+
+Simple Manager updates an app only through the source that installed it, and trusts that source's own signatures:
+
+- **System packages** (Linux): PackageKit, with its only-trusted flag. Because that flag still accepts repositories configured without signature checks (`gpgcheck=0`, `[trusted=yes]`), Simple Manager reads the repository settings itself and refuses updates from them. The plan is PackageKit's own simulation, shown before anything changes, and re-checked right before the update.
+- **Flatpak**: Flatpak verifies its remotes' GPG signatures; remotes with signature checks turned off (`no-gpg-verify`) are refused.
+- **Homebrew** (experimental): Homebrew's own checksums.
+
+Nothing is matched by name: each update comes from the package manager that owns the app. GitHub and Simple Suite sources, which Simple Manager has to verify itself, come later in M4.

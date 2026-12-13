@@ -37,6 +37,14 @@ Removal is refused, with the reason, when the package manager won't do it (for e
 
 Apps installed by hand (a program in a folder, a source checkout) can't be removed from here: there is no package manager to ask what they own. Simple Manager says so instead of guessing.
 
+## Updates
+
+Every update available for this computer, from the package manager or store that installed each app: system packages (through PackageKit on Linux), Flatpak apps and runtimes, and Homebrew on macOS. Each shows the installed and new version, where it comes from, the release notes and advisory links, whether it fixes a security problem (or that the package manager doesn't say), and whether anything must restart.
+
+Choose updates and **Review…**: Simple Manager asks each package manager what the update would do, including other packages it would install or remove, and shows it before anything changes. Updates are refused, with the reason, if they would remove a protected or essential package, downgrade anything, or come from a repository or Flatpak remote with signature checking turned off. **Update** runs one source at a time; if one fails, the others still run. Your system may ask for your administrator password. Afterwards Simple Manager checks again and only reports an update as installed if it is.
+
+**Skip this version** hides an update until a newer version appears. **Check again** downloads fresh package lists.
+
 ## Simple and Advanced
 
 **Settings → Interface mode**. Simple mode explains things in plain words. Advanced mode adds the raw evidence behind every result, such as the detected data, tool paths and versions. Both modes follow the same safety rules.

@@ -4,6 +4,7 @@ A text polkit agent (pkttyagent) registered for the sidecar's process stands in 
 this script answers it with whatever password the current step wants. Run by scripts/test-packagekit-container.sh,
 never on the host.
 Usage: packagekit-check.py <user password> <package the manager refuses> <a package cowsay needs> <package only our check protects>
+                           <package with a signed update> <package with an update from a repository without signature checks>
 """
 import json
 import os
@@ -16,7 +17,7 @@ import threading
 import time
 
 sys.stdout.reconfigure(line_buffering=True)
-password, protected, needed, ours = sys.argv[1:5]
+password, protected, needed, ours, signed, unsigned = sys.argv[1:7]
 sidecar = subprocess.Popen([sys.executable, "-I", "/src/py/sm_py.py"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
 answer = {"password": "", "prompts": 0}
 
@@ -77,6 +78,14 @@ def check(label, ok, detail):
         sys.exit(1)
 
 
+def version(name):
+    for argv in (["rpm", "-q", "--qf", "%{VERSION}-%{RELEASE}", name], ["dpkg-query", "-W", "-f", "${Version}", name]):
+        try:
+            return subprocess.run(argv, capture_output=True, text=True).stdout.strip()
+        except FileNotFoundError:
+            continue
+
+
 def installed(name):
     for argv in (["rpm", "-q", name], ["dpkg-query", "-W", "-f", "${Status}", name]):
         try:
@@ -134,6 +143,44 @@ check("right password: removed and verified", res.get("success") is True and res
 
 r = ask("packages.plan_remove", name="cowsay")
 check("cowsay is gone", r.get("error", {}).get("code") == "not-installed", r)
+
+# Updates
+prompts = answer["prompts"]
+r = ask("packages.updates")
+updates = {u["name"]: u for u in r.get("result", {}).get("updates", [])}
+check(f"updates list {signed} and {unsigned}, with the installed versions", signed in updates and unsigned in updates
+      and updates[signed]["installed"] == version(signed) and updates[signed]["security"] in ("yes", "no", "unknown"), r)
+print(f"     {len(updates)} updates; {signed} {updates[signed]['installed']} → {updates[signed]['version']} from {updates[signed]['repo']}"
+      + (f"; {r['result']['refresh_problem']}" if r["result"].get("refresh_problem") else ""))
+for bad in ([], ["-x;1;noarch;r"], ["a;1;x86_64;r\n"]):
+    r = ask("packages.plan_update", ids=bad)
+    check(f"refuses the ids {bad!r}", r.get("error", {}).get("code") == "bad-request", r)
+fake = f"{signed};999-1;{updates[signed]['arch']};{updates[signed]['repo']}"
+r = ask("packages.plan_update", ids=[fake])
+check("an update that isn't offered is refused", r.get("error", {}).get("code") == "changed", r)
+
+r = ask("packages.plan_update", ids=[updates[unsigned]["id"]])
+check(f"{unsigned}, from a repository without signature checks, is blocked", any("Signature checking is turned off" in b for b in r.get("result", {}).get("blocked", [])), r)
+print("     " + " | ".join(r["result"]["blocked"]))
+r = ask("packages.update", ids=[updates[unsigned]["id"]], expect=[p["id"] for p in r["result"]["plan"]])
+check(f"updating {unsigned} is refused before any password prompt", r.get("error", {}).get("code") == "blocked" and answer["prompts"] == prompts and version(unsigned) == updates[unsigned]["installed"], r)
+
+r = ask("packages.plan_update", ids=[updates[signed]["id"]])
+plan = r.get("result", {})
+check(f"plan for {signed}: not blocked, an update", plan.get("blocked") == [] and any(p["id"] == updates[signed]["id"] and p["action"] == "update" for p in plan.get("plan", [])), r)
+expect = [p["id"] for p in plan["plan"]]
+r = ask("packages.update", ids=[updates[signed]["id"]], expect=expect + ["extra;1;noarch;x"])
+check("an update plan that differs from the reviewed one is refused", r.get("error", {}).get("code") == "changed" and answer["prompts"] == prompts, r)
+
+answer["password"] = "wrong"
+r = ask("packages.update", ids=[updates[signed]["id"]], expect=expect)
+check("wrong password: not updated", r.get("error", {}).get("code") == "not-authorized" and answer["prompts"] > prompts and version(signed) == updates[signed]["installed"], r)
+answer["password"] = password
+r = ask("packages.update", ids=[updates[signed]["id"]], expect=expect)
+res = r.get("result", {})
+check("right password: updated and verified", res.get("updated") == [updates[signed]["id"]] and res.get("not_updated") == [] and version(signed) == updates[signed]["version"].split(":")[-1], r)
+r = ask("packages.updates")
+check(f"{signed} is no longer offered; {unsigned} still is", signed not in {u["name"] for u in r["result"]["updates"]} and unsigned in {u["name"] for u in r["result"]["updates"]}, r)
 sidecar.stdin.close()
 sidecar.wait(timeout=30)
 print("packagekit container test passed")

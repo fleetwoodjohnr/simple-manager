@@ -16,6 +16,8 @@ export interface Settings {
   updateChannel: UpdateChannel
   lastUpdateCheck: number
   onboarded: boolean
+  /** Updates the user skipped, as `<update key>@<version>`: offered again when a newer version appears. */
+  skippedUpdates: string[]
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -27,7 +29,8 @@ export const DEFAULT_SETTINGS: Settings = {
   updateCheck: true,
   updateChannel: 'stable',
   lastUpdateCheck: 0,
-  onboarded: false
+  onboarded: false,
+  skippedUpdates: []
 }
 
 /** The status vocabulary used everywhere (spec §5). No numeric health scores. */
@@ -120,6 +123,74 @@ export interface NftState {
   inputChains?: { family: string; table: string; name: string; policy: string }[]
   /** Legacy iptables tables are loaded: rules nft can't see. */
   legacyIptables?: boolean
+}
+
+export type UpdateSource = 'packagekit' | 'flatpak' | 'brew'
+/** One available update, from the source that installed it. */
+export interface UpdateItem {
+  /** Names this exact update; a newer version gets a new id. */
+  id: string
+  /** The same across versions: what "skip this version" remembers. */
+  key: string
+  source: UpdateSource
+  name: string
+  kind: 'app' | 'runtime' | 'system' | 'tool'
+  installed: string | null
+  available: string | null
+  /** The repository or remote it comes from. */
+  origin: string
+  /** `unknown` when the package manager doesn't say (dnf5 never does without CVEs). */
+  security: 'yes' | 'no' | 'unknown'
+  restart: 'app' | 'session' | 'system' | null
+  notes: string
+  issued: string | null
+  size: string | null
+  /** Advisory, bug and CVE links. */
+  links: string[]
+  /** Why it can't be updated from here; null when it can. */
+  blocked: string | null
+  skipped: boolean
+  experimental: boolean
+}
+export interface UpdateList {
+  items: UpdateItem[]
+  /** Sources that couldn't be checked, or only partly, and why. */
+  problems: string[]
+  checkedAt: number
+}
+export interface UpdatePlanPackage {
+  name: string
+  version: string
+  arch: string
+  repo: string
+  action: 'update' | 'install' | 'remove'
+  /** Chosen by the user, or brought along by the package manager. */
+  role: 'selected' | 'other'
+}
+/** What one source would do; runs only if `blocked` is empty. */
+export interface UpdatePlanGroup {
+  source: UpdateSource
+  title: string
+  packages: UpdatePlanPackage[]
+  blocked: string[]
+  notes: string[]
+  needsPassword: boolean
+  experimental: boolean
+}
+export interface UpdatePlan {
+  token: string
+  groups: UpdatePlanGroup[]
+}
+export interface UpdateOutcome {
+  source: UpdateSource
+  title: string
+  outcome: 'updated' | 'partly' | 'not-updated' | 'cancelled' | 'failed' | 'blocked'
+  message: string
+}
+export interface UpdateResult {
+  outcomes: UpdateOutcome[]
+  /** What is still offered afterwards: the check that the updates are installed. */
+  list: Checked<UpdateList>
 }
 
 /** A Flatpak sandbox permission list; `revoked` entries are `!`-negated in the keyfile. */
@@ -236,6 +307,14 @@ export interface SimpleManagerApi {
   appsPlanRemoval(appId: string): Promise<Checked<RemovalPlan>>
   /** Runs a reviewed plan (it may ask for an administrator password), then scans again to confirm. */
   appsRemove(token: string): Promise<RemovalResult>
+  /** Every available update; `refresh` checks again (it can take a minute). */
+  updatesList(refresh?: boolean): Promise<Checked<UpdateList>>
+  /** What updating these would do, per source, without changing anything. */
+  updatesPlan(ids: string[]): Promise<Checked<UpdatePlan>>
+  /** Runs a reviewed plan, one source at a time; a failure in one doesn't stop the others. Then checks again. */
+  updatesApply(token: string): Promise<UpdateResult>
+  /** Skips this version of an update (`skip: false` offers it again). */
+  updatesSkip(id: string, skip: boolean): Promise<Checked<UpdateList>>
   /** A Flatpak's sandbox permissions, after applying `change` to your own overrides if given. */
   appsFlatpakPermissions(appId: string, change?: PermChange): Promise<Checked<FlatpakPermissions>>
   activityList(): Promise<ActivityEntry[]>

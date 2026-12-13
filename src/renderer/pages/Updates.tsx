@@ -1,0 +1,312 @@
+import { useEffect, useMemo, useState } from 'react'
+import { ExternalLink, FlaskConical, Loader2, RefreshCw } from 'lucide-react'
+import type { UpdateItem, UpdateList, UpdatePlan, UpdateResult, UpdateSource } from '../../shared/ipc-types'
+import { Btn, Card, Modal, PageHeader, Segmented, cx } from '../ui'
+
+type Show = 'all' | 'security' | 'apps' | 'system' | 'skipped'
+const SOURCE: Record<UpdateSource, string> = { packagekit: 'System package', flatpak: 'Flatpak', brew: 'Homebrew' }
+const RESTART = { app: 'Restart the app afterwards', session: 'Sign out and back in afterwards', system: 'Restart the computer afterwards' }
+const SECURITY = { yes: 'Yes', no: 'Not marked as a security fix', unknown: 'The package manager doesn’t say' }
+
+const versions = (u: UpdateItem) =>
+  u.available && u.available === u.installed ? `${u.available}, newer build` : u.installed && u.available ? `${u.installed} → ${u.available}` : u.available ? `version ${u.available}` : 'newer build'
+
+export function UpdatesPage() {
+  const [list, setList] = useState<UpdateList | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [show, setShow] = useState<Show>('all')
+  const [chosen, setChosen] = useState<Set<string>>(new Set())
+  const [current, setCurrent] = useState<string | null>(null)
+  const [plan, setPlan] = useState<UpdatePlan | null>(null)
+  const [planning, setPlanning] = useState(false)
+
+  const load = async (refresh: boolean) => {
+    setBusy(true)
+    const r = await window.simpleManager.updatesList(refresh)
+    setBusy(false)
+    if (r.ok) {
+      setList(r.value)
+      setError(null)
+      setChosen((c) => new Set([...c].filter((id) => r.value.items.some((i) => i.id === id))))
+    } else setError(r.message)
+  }
+  useEffect(() => void load(false), [])
+
+  const shown = useMemo(
+    () =>
+      (list?.items ?? []).filter((u) =>
+        show === 'skipped' ? u.skipped : !u.skipped && (show === 'all' || (show === 'security' ? u.security === 'yes' : show === 'apps' ? u.kind === 'app' : u.kind !== 'app'))
+      ),
+    [list, show]
+  )
+  const selectable = shown.filter((u) => !u.blocked && !u.skipped)
+  const allChosen = selectable.length > 0 && selectable.every((u) => chosen.has(u.id))
+  const item = list?.items.find((u) => u.id === current) ?? null
+  const toggle = (id: string) => setChosen((c) => (c.has(id) ? new Set([...c].filter((x) => x !== id)) : new Set([...c, id])))
+
+  const review = async () => {
+    setPlanning(true)
+    const r = await window.simpleManager.updatesPlan([...chosen])
+    setPlanning(false)
+    if (r.ok) setPlan(r.value)
+    else setError(r.message)
+  }
+
+  return (
+    <>
+      <PageHeader
+        title="Updates"
+        description="Updates for this computer, from the package manager or store that installed each app. Simple Manager shows what each update would do before anything changes."
+        actions={
+          <Btn onClick={() => void load(true)} disabled={busy}>
+            <RefreshCw className={cx('size-3.5', busy && 'animate-spin')} />
+            Check again
+          </Btn>
+        }
+      />
+      {error && (
+        <p role="alert" className="mb-3 rounded-lg border border-border bg-panel p-3 text-[13px] text-[var(--st-bad)]">
+          {error}
+        </p>
+      )}
+      {!list && !error && (
+        <p role="status" className="flex items-center gap-2 text-[13px] text-text-2">
+          <Loader2 className="size-4 animate-spin" /> Checking for updates… this can take a minute.
+        </p>
+      )}
+      {list && (
+        <>
+          {list.problems.length > 0 && (
+            <ul className="mb-3 list-disc pl-5 text-[12px] text-text-2">
+              {list.problems.map((p) => (
+                <li key={p}>{p}</li>
+              ))}
+            </ul>
+          )}
+          <div className="mb-3 flex flex-wrap items-center gap-3">
+            <Segmented
+              label="Show"
+              value={show}
+              onChange={setShow}
+              options={[
+                { value: 'all', label: 'All' },
+                { value: 'security', label: 'Security' },
+                { value: 'apps', label: 'Apps' },
+                { value: 'system', label: 'System and runtimes' },
+                { value: 'skipped', label: 'Skipped' }
+              ]}
+            />
+            <span className="text-[12px] text-text-3" role="status">
+              {list.items.filter((u) => !u.skipped).length === 0 ? 'Everything is up to date.' : `${list.items.filter((u) => !u.skipped).length} available · checked ${new Date(list.checkedAt).toLocaleTimeString()}`}
+            </span>
+            <Btn variant="primary" className="ml-auto" disabled={chosen.size === 0 || planning} onClick={() => void review()}>
+              {planning && <Loader2 className="size-3.5 animate-spin" />}
+              {planning ? 'Checking what would change…' : `Review ${chosen.size || ''} update${chosen.size === 1 ? '' : 's'}…`}
+            </Btn>
+          </div>
+          <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
+            <div className="overflow-hidden rounded-xl border border-border bg-panel">
+              {selectable.length > 0 && (
+                <label className="flex items-center gap-2 border-b border-border px-3 py-2 text-[12.5px] text-text-2">
+                  <input type="checkbox" checked={allChosen} onChange={() => setChosen(allChosen ? new Set() : new Set([...chosen, ...selectable.map((u) => u.id)]))} />
+                  Choose all shown
+                </label>
+              )}
+              <ul aria-label="Available updates" className="divide-y divide-border">
+                {shown.length === 0 && <li className="p-4 text-[13px] text-text-3">Nothing here.</li>}
+                {shown.map((u) => (
+                  <li key={u.id} className={cx('flex items-center gap-3 px-3 py-2', u.id === current && 'bg-accent-soft')}>
+                    <input type="checkbox" aria-label={`Update ${u.name}`} checked={chosen.has(u.id)} disabled={!!u.blocked || u.skipped} onChange={() => toggle(u.id)} />
+                    <button onClick={() => setCurrent(u.id)} aria-current={u.id === current} className="min-w-0 flex-1 text-left">
+                      <span className="block truncate text-[13px] font-medium">{u.name}</span>
+                      <span className={cx('block truncate text-[11.5px]', u.id === current ? 'text-text-2' : 'text-text-3')}>
+                        {SOURCE[u.source]} · {versions(u)}
+                        {u.security === 'yes' ? ' · security' : ''}
+                        {u.blocked ? ' · can’t update from here' : ''}
+                      </span>
+                    </button>
+                    {u.size && <span className={cx('shrink-0 text-[12px]', u.id === current ? 'text-text-2' : 'text-text-3')}>{u.size}</span>}
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div className="lg:sticky lg:top-0 lg:self-start">
+              {item ? <UpdateDetails u={item} onSkip={(l) => setList(l)} /> : <Card><p className="text-[13px] text-text-3">Choose an update to see what changed.</p></Card>}
+            </div>
+          </div>
+        </>
+      )}
+      {plan && (
+        <UpdateDialog
+          plan={plan}
+          onClose={(after) => {
+            setPlan(null)
+            if (after?.list.ok) {
+              setList(after.list.value)
+              setChosen(new Set())
+            }
+          }}
+        />
+      )}
+    </>
+  )
+}
+
+function UpdateDetails({ u, onSkip }: { u: UpdateItem; onSkip: (l: UpdateList) => void }) {
+  const [error, setError] = useState<string | null>(null)
+  const skip = async (on: boolean) => {
+    const r = await window.simpleManager.updatesSkip(u.id, on)
+    if (r.ok) onSkip(r.value)
+    else setError(r.message)
+  }
+  return (
+    <Card title={u.name}>
+      <dl className="grid grid-cols-[110px_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-[12.5px]">
+        <dt className="text-text-3">From</dt>
+        <dd className="min-w-0 break-words">
+          {SOURCE[u.source]}
+          {u.origin ? ` · ${u.origin}` : ''}
+        </dd>
+        <dt className="text-text-3">Installed</dt>
+        <dd>{u.installed ?? 'Unknown'}</dd>
+        <dt className="text-text-3">Available</dt>
+        <dd>{u.available ?? 'A newer build (no version number given)'}</dd>
+        {u.issued && (
+          <>
+            <dt className="text-text-3">Released</dt>
+            <dd>{u.issued}</dd>
+          </>
+        )}
+        {u.size && (
+          <>
+            <dt className="text-text-3">Download</dt>
+            <dd>{u.size}</dd>
+          </>
+        )}
+        <dt className="text-text-3">Security fix</dt>
+        <dd>{SECURITY[u.security]}</dd>
+        {u.restart && (
+          <>
+            <dt className="text-text-3">Afterwards</dt>
+            <dd>{RESTART[u.restart]}</dd>
+          </>
+        )}
+      </dl>
+      {u.blocked && <p className="mt-3 text-[12.5px] text-[var(--st-bad)]">{u.blocked}</p>}
+      {u.experimental && (
+        <p className="mt-2 flex items-center gap-1.5 text-[11.5px] text-text-3">
+          <FlaskConical className="size-3.5" /> Experimental on this system: not yet tested end to end.
+        </p>
+      )}
+      {u.notes && <p className="mt-3 max-h-48 overflow-auto whitespace-pre-wrap text-[12px] text-text-2">{u.notes}</p>}
+      {u.links.length > 0 && (
+        <ul className="mt-2 space-y-0.5 text-[12px]">
+          {u.links.slice(0, 8).map((l) => (
+            <li key={l}>
+              <button className="inline-flex max-w-full items-center gap-1 text-accent hover:underline" onClick={() => void window.simpleManager.openExternal(l)}>
+                <ExternalLink className="size-3 shrink-0" />
+                <span className="truncate">{l}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="mt-4 border-t border-border pt-3">
+        <Btn size="sm" variant="secondary" onClick={() => void skip(!u.skipped)}>
+          {u.skipped ? 'Offer this version again' : 'Skip this version'}
+        </Btn>
+        {error && (
+          <p role="alert" className="mt-2 text-[12.5px] text-[var(--st-bad)]">
+            {error}
+          </p>
+        )}
+      </div>
+    </Card>
+  )
+}
+
+const ACTION = { update: 'update', install: 'install', remove: 'remove' }
+const OUTCOME = { updated: 'Installed', partly: 'Partly installed', 'not-updated': 'Not updated', cancelled: 'Cancelled', failed: 'Failed', blocked: 'Not run' }
+
+function UpdateDialog({ plan, onClose }: { plan: UpdatePlan; onClose: (after: UpdateResult | null) => void }) {
+  const [running, setRunning] = useState(false)
+  const [result, setResult] = useState<UpdateResult | null>(null)
+  const runnable = plan.groups.filter((g) => g.blocked.length === 0)
+  const go = async () => {
+    setRunning(true)
+    setResult(await window.simpleManager.updatesApply(plan.token))
+    setRunning(false)
+  }
+  return (
+    <Modal
+      open
+      onOpenChange={(o) => !o && !running && onClose(result)}
+      title="Review updates"
+      description="Each source runs on its own, one after another. If one fails, the others still run."
+      width={560}
+      footer={
+        result ? (
+          <Btn variant="primary" onClick={() => onClose(result)}>
+            Close
+          </Btn>
+        ) : (
+          <>
+            <Btn variant="ghost" disabled={running} onClick={() => onClose(null)}>
+              Cancel
+            </Btn>
+            <Btn variant="primary" disabled={running || runnable.length === 0} onClick={() => void go()}>
+              {running && <Loader2 className="size-3.5 animate-spin" />}
+              {running ? 'Updating…' : 'Update'}
+            </Btn>
+          </>
+        )
+      }
+    >
+      <div className="max-h-[52vh] space-y-4 overflow-auto px-6 pb-2 text-[12.5px]">
+        {plan.groups.map((g) => {
+          const outcome = result?.outcomes.find((o) => o.source === g.source)
+          return (
+            <section key={g.source} aria-label={g.title}>
+              <h3 className="font-medium">
+                {g.title} ({g.packages.length})
+              </h3>
+              <ul className="mt-1 space-y-0.5">
+                {g.packages.slice(0, 50).map((p) => (
+                  <li key={`${p.name}-${p.arch}-${p.version}-${p.action}`} className="flex justify-between gap-2">
+                    <span className={cx('min-w-0 truncate', p.role === 'other' && 'text-text-2')}>{p.name}</span>
+                    <span className={cx('shrink-0', p.action === 'remove' ? 'text-[var(--st-bad)]' : 'text-text-3')}>
+                      {ACTION[p.action]} {p.version}
+                    </span>
+                  </li>
+                ))}
+                {g.packages.length > 50 && <li className="text-text-3">…and {g.packages.length - 50} more</li>}
+              </ul>
+              {g.blocked.length > 0 && (
+                <ul role="alert" className="mt-1 list-disc pl-5 text-[var(--st-bad)]">
+                  {g.blocked.map((b) => (
+                    <li key={b}>{b}</li>
+                  ))}
+                </ul>
+              )}
+              {g.notes.length > 0 && (
+                <ul className="mt-1 list-disc pl-5 text-text-2">
+                  {g.notes.map((n) => (
+                    <li key={n}>{n}</li>
+                  ))}
+                  {g.experimental && <li>Experimental on this system: not yet tested end to end.</li>}
+                </ul>
+              )}
+              {outcome && (
+                <p role="status" className={cx('mt-1 font-medium', outcome.outcome === 'updated' ? 'text-[var(--st-good)]' : 'text-[var(--st-bad)]')}>
+                  {OUTCOME[outcome.outcome]}: {outcome.message}
+                </p>
+              )}
+            </section>
+          )
+        })}
+        {running && <p role="status">Updating. Keep Simple Manager open; your system may ask for your password.</p>}
+      </div>
+    </Modal>
+  )
+}

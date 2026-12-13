@@ -85,7 +85,7 @@ jobs:
 
       - name: Test tools (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y xvfb rpm python3-gi
+        run: sudo apt-get update && sudo apt-get install -y xvfb rpm python3-gi flatpak
 
       - run: npm ci
       # Runtime dependencies ship inside the app: a known high-severity hole there stops the build.

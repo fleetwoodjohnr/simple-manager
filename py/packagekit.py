@@ -10,7 +10,15 @@ Verified in Fedora 45 and Debian 13 containers (scripts/test-packagekit-containe
 - dnf5 answers a removal it refuses (dnf5, systemd, glibc…) with an *empty* plan and success, not an error, so a plan
   that leaves out a selected package is a refusal;
 - Debian's apt backend refuses essential packages with an error.
+
+Updates work the same way: the list, its details and a simulation need no password; the update runs only if a fresh
+simulation matches the reviewed one, with PackageKit's only-trusted flag. That flag is not enough on its own: dnf5's
+backend installed a package from a repository with `gpgcheck=0`, and apt's from one marked `[trusted=yes]`, so updates
+from such repositories are refused here.
+dnf5 also reports every update as plain "available", without bugfix/security types: security is then *unknown*
+unless the advisory lists CVEs.
 """
+import configparser
 import os
 import re
 import subprocess
@@ -22,8 +30,16 @@ TX = PK + ".Transaction"
 
 # PackageKit enums (pk-enum.h), as bit positions or values.
 FILTER_INSTALLED = 1 << 2
+FLAG_ONLY_TRUSTED = 1 << 1
 FLAG_SIMULATE = 1 << 2
+INFO_AVAILABLE = 2
+INFO_SECURITY = 8
+INFO_UPDATING = 11
+INFO_INSTALLING = 12
 INFO_REMOVING = 13
+INFO_OBSOLETING = 15
+INFO_DOWNGRADING = 20
+RESTART = {2: "app", 3: "session", 4: "system", 5: "session", 6: "system"}
 EXIT_SUCCESS = 1
 ERROR_NOT_AUTHORIZED = 48
 READ_TIMEOUT = 300  # seconds, for resolving and simulating
@@ -35,6 +51,11 @@ NAME_RE = re.compile(r"^[A-Za-z0-9_+.@:][A-Za-z0-9_+.@:~-]{0,255}$")
 DNF_PROTECTED = "/etc/dnf/protected.d"
 DNF5_CONF_DIRS = ["/usr/share/dnf5/libdnf.conf.d", "/etc/dnf/libdnf.conf.d"]
 DNF_CONF_FILES = ["/etc/dnf/dnf.conf"]
+DNF_REPO_DIRS = ["/etc/yum.repos.d"]
+APT_SOURCES = ["/etc/apt/sources.list", "/etc/apt/sources.list.d"]
+APT_GET = "/usr/bin/apt-get"
+# A package-id PackageKit gave us: name;version;arch;data
+ID_RE = re.compile(r"^[A-Za-z0-9_+.@:][A-Za-z0-9_+.@:~-]{0,255};[A-Za-z0-9_.+:~^-]{1,128};[A-Za-z0-9_]{0,32};[A-Za-z0-9_.:@+-]{0,256}$")
 
 
 class Error(Exception):
@@ -220,6 +241,10 @@ def transaction(method, signature, args, interactive, on_done):
             out["packages"].append(v)
         elif name == "ErrorCode":
             out["error"] = v
+        elif name == "UpdateDetail":
+            out.setdefault("details", []).append(v)
+        elif name == "RequireRestart":
+            out.setdefault("restart", []).append(v)
         elif name == "Finished":
             out["exit"] = v[0]
             finish(out)
@@ -276,7 +301,7 @@ def drive(gen, done):
 
 def check_name(params):
     name = params.get("name")
-    if not isinstance(name, str) or not NAME_RE.match(name):
+    if not isinstance(name, str) or not NAME_RE.fullmatch(name):
         raise Error("bad-request", "not a package name")
     return name
 
@@ -346,3 +371,266 @@ def remove(params, done):
     if not isinstance(expect, list) or not expect or not all(isinstance(x, str) for x in expect):
         raise Error("bad-request", "expect must list the package-ids of the reviewed plan")
     drive(_remove(check_name(params), expect), done)
+
+
+# Updates
+
+
+def _on(value):
+    return str(value).strip().lower() in ("1", "true", "yes", "on")
+
+
+def dnf_unsigned_repos(repo_dirs=DNF_REPO_DIRS, conf_files=DNF_CONF_FILES):
+    """Repository ids whose package signatures dnf doesn't check (`gpgcheck`/`pkg_gpgcheck` off; dnf5's default is
+    off, so a repository that doesn't turn it on is unsigned unless dnf.conf does)."""
+    default = False
+    for f in conf_files:
+        c = configparser.ConfigParser(interpolation=None, strict=False)
+        try:
+            c.read(f, encoding="utf-8")
+        except configparser.Error:
+            continue
+        for key in ("gpgcheck", "pkg_gpgcheck"):
+            if c.has_option("main", key):
+                default = _on(c.get("main", key))
+    unsigned = set()
+    for d in repo_dirs:
+        try:
+            files = sorted(os.path.join(d, f) for f in os.listdir(d) if f.endswith(".repo"))
+        except OSError:
+            continue
+        for f in files:
+            c = configparser.ConfigParser(interpolation=None, strict=False)
+            try:
+                c.read(f, encoding="utf-8")
+            except configparser.Error:
+                continue
+            for repo in c.sections():
+                checked = default
+                for key in ("gpgcheck", "pkg_gpgcheck"):
+                    if c.has_option(repo, key):
+                        checked = _on(c.get(repo, key))
+                if not checked:
+                    unsigned.add(repo)
+    return unsigned
+
+
+def parse_apt_sources(files):
+    """URIs of apt sources whose signatures apt doesn't check: `deb [trusted=yes] uri …` lines and deb822 stanzas with
+    `Trusted: yes`."""
+    uris = []
+    for path, text in files:
+        if path.endswith(".sources"):
+            for stanza in re.split(r"\n\s*\n", text):
+                fields = {}
+                for line in stanza.splitlines():
+                    key, sep, value = line.partition(":")
+                    if sep and not line.startswith(("#", " ", "\t")):
+                        fields[key.strip().lower()] = value.strip()
+                if _on(fields.get("trusted", "")) and _on(fields.get("enabled", "yes")):
+                    uris += fields.get("uris", "").split()
+        else:
+            for line in text.splitlines():
+                m = re.match(r"^\s*deb\s+\[([^\]]*)\]\s+(\S+)", line)
+                if m and any(o.strip() == "trusted=yes" for o in re.split(r"\s+", m.group(1))):
+                    uris.append(m.group(2))
+    return [u.rstrip("/") for u in uris]
+
+
+def apt_source_files(paths=APT_SOURCES):
+    out = []
+    for p in paths:
+        files = [p] if os.path.isfile(p) else [os.path.join(p, f) for f in sorted(os.listdir(p)) if f.endswith((".list", ".sources"))] if os.path.isdir(p) else []
+        out += [(f, "\n".join(_lines(f))) for f in files]
+    return out
+
+
+def parse_print_uris(text):
+    """`apt-get download --print-uris` lines → {file name: URI}."""
+    out = {}
+    for line in text.splitlines():
+        m = re.match(r"^'([^']+)'\s+(\S+)\s", line)
+        if m:
+            out[m.group(2)] = m.group(1)
+    return out
+
+
+def apt_unverified(packages, untrusted):
+    """{package-id: source URI} for plan packages apt would fetch from an unchecked source. Raises Error if apt can't
+    say where they come from."""
+    if not untrusted or not packages:
+        return {}
+    try:
+        r = subprocess.run([APT_GET, "download", "--print-uris", "--", *[f"{p['name']}={p['version']}" for p in packages]],
+                           capture_output=True, text=True, timeout=60, cwd="/", env={"PATH": "/usr/bin:/bin", "LC_ALL": "C.UTF-8"})
+    except (OSError, subprocess.SubprocessError) as e:
+        raise Error("failed", f"Couldn't check where the packages come from: {e}")
+    if r.returncode != 0:
+        raise Error("failed", f"Couldn't check where the packages come from: {(r.stderr or r.stdout).strip()[:300]}")
+    out = {}
+    for name, uri in parse_print_uris(r.stdout).items():
+        base = next((u for u in untrusted if uri == u or uri.startswith(u + "/")), None)
+        p = next((p for p in packages if name.startswith(p["name"] + "_")), None)
+        if base and p:
+            out[p["id"]] = base
+    return out
+
+
+def unverified_sources(plan):
+    """{package-id: source} for what the plan would install from a repository without signature checks."""
+    fetched = [p for p in plan if p["action"] in ("update", "install")]
+    if os.path.exists(APT_GET):
+        return apt_unverified(fetched, parse_apt_sources(apt_source_files()))
+    unsigned = dnf_unsigned_repos()
+    return {p["id"]: p["repo"] for p in fetched if p["repo"] in unsigned}
+
+
+def security_of(info, cves):
+    """'yes' when the package manager says so or the advisory lists CVEs; 'no' only when it gave the update a type
+    that isn't security; otherwise 'unknown' (dnf5 gives none)."""
+    if info == INFO_SECURITY or cves:
+        return "yes"
+    return "unknown" if info == INFO_AVAILABLE else "no"
+
+
+def describe_updates(packages, details, installed):
+    """GetUpdates' packages + GetUpdateDetail's details + installed versions ({(name, arch): version}) → the list."""
+    by_id = {d[0]: d for d in details}
+    out = []
+    for info, pid, summary in packages:
+        p = split_id(pid)
+        d = by_id.get(pid)
+        cves = list(d[5]) if d else []
+        out.append({
+            **p,
+            "summary": summary,
+            "installed": installed.get((p["name"], p["arch"])),
+            "security": security_of(info, cves),
+            "cves": cves,
+            "bugs": list(d[4]) if d else [],
+            "restart": RESTART.get(d[6]) if d else None,
+            "notes": (d[7] or d[8] or "").strip()[:4000] if d else "",
+            "issued": d[10] if d else "",
+        })
+    out.sort(key=lambda u: (u["security"] != "yes", u["name"], u["arch"]))
+    return out
+
+
+def _updates(force):
+    # force: download fresh lists even if the cached ones haven't expired (a repository's metadata can be a day or
+    # two old by its own settings: seen with a third-party repository whose new build the dnf command already saw).
+    ref = yield ("RefreshCache", "(b)", (force,), False)
+    refresh = None
+    if ref["error"]:
+        why = "it needs an administrator password here" if ref["error"][0] == ERROR_NOT_AUTHORIZED else ref["error"][1].strip()
+        refresh = f"Couldn't download fresh package lists ({why}), so this is what the system downloaded last."
+    r = yield ("GetUpdates", "(t)", (0,), False)
+    if r["error"]:
+        raise Error("failed", r["error"][1].strip())
+    ids = [pid for _i, pid, _s in r["packages"]]
+    details = []
+    for i in range(0, len(ids), 200):
+        d = yield ("GetUpdateDetail", "(as)", (ids[i:i + 200],), False)
+        details += d.get("details", [])
+    names = sorted({split_id(pid)["name"] for pid in ids})
+    installed = {}
+    if names:
+        inst = yield ("Resolve", "(tas)", (FILTER_INSTALLED, names), False)
+        installed = {(split_id(pid)["name"], split_id(pid)["arch"]): split_id(pid)["version"] for _i, pid, _s in inst["packages"]}
+    return {"updates": describe_updates(r["packages"], details, installed), "refresh_problem": refresh}
+
+
+def list_updates(params, done):
+    drive(_updates(params.get("force") is True), done)
+
+
+def assess_update(selected, packages, error, protected, essential, unverified=lambda plan: {}, kernel=None):
+    """The update plan and every reason it must not run: what the package manager refused, removals of protected or
+    essential packages or of the running kernel, and anything from a repository without signature checks."""
+    plan, blocked, seen = [], [], set()
+    actions = {INFO_UPDATING: "update", INFO_INSTALLING: "install", INFO_REMOVING: "remove", INFO_OBSOLETING: "remove", INFO_DOWNGRADING: "downgrade"}
+    for info, pid, summary in packages:
+        if pid in seen or info not in actions:
+            continue
+        seen.add(pid)
+        p = split_id(pid)
+        p.update(summary=summary, action=actions[info], role="selected" if pid in selected else "other")
+        plan.append(p)
+    if error:
+        blocked.append(f"The package manager refused: {error[1].strip()}")
+    missing = sorted(set(selected) - {p["id"] for p in plan})
+    if missing and not error:
+        blocked.append(f"The package manager won't update {', '.join(split_id(i)['name'] for i in missing)} now.")
+    gone = {p["name"] for p in plan if p["action"] == "remove"}
+    hits = sorted(gone & protected)
+    if hits:
+        blocked.append(f"It would remove packages the system's package manager protects: {', '.join(hits)}.")
+    hits = sorted(gone & essential)
+    if hits:
+        blocked.append(f"It would remove packages essential to the operating system: {', '.join(hits)}.")
+    hits = sorted(running_kernel_packages([p for p in plan if p["action"] == "remove"], kernel))
+    if hits:
+        blocked.append(f"It would remove the kernel this computer is running now: {', '.join(hits)}.")
+    if any(p["action"] == "downgrade" for p in plan):
+        blocked.append("It would downgrade packages.")
+    bad = unverified(plan)
+    if bad:
+        names = ", ".join(sorted({split_id(i)["name"] for i in bad}))
+        blocked.append(f"Signature checking is turned off for {', '.join(sorted(set(bad.values())))}, so {names} can't be verified.")
+    plan.sort(key=lambda p: (p["role"] != "selected", p["action"] != "update", p["name"], p["arch"]))
+    return {"plan": plan, "blocked": blocked}
+
+
+def check_ids(params):
+    ids = params.get("ids")
+    if not isinstance(ids, list) or not ids or len(ids) > 5000 or not all(isinstance(i, str) and ID_RE.fullmatch(i) for i in ids):
+        raise Error("bad-request", "ids must list package-ids")
+    return sorted(set(ids))
+
+
+def _plan_update(ids):
+    # Only what PackageKit itself lists as an update now can be chosen.
+    r = yield ("GetUpdates", "(t)", (0,), False)
+    offered = {pid for _i, pid, _s in r["packages"]}
+    gone = [i for i in ids if i not in offered]
+    if gone:
+        raise Error("changed", f"{', '.join(split_id(i)['name'] for i in gone)}: no longer offered as an update. Check again.")
+    sim = yield ("UpdatePackages", "(tas)", (FLAG_ONLY_TRUSTED | FLAG_SIMULATE, ids), False)
+    names = {split_id(pid)["name"] for _i, pid, _s in sim["packages"]}
+    result = assess_update(ids, sim["packages"], sim["error"], dnf_protected(), dpkg_essential(names), unverified_sources)
+    result["selected"] = ids
+    return result
+
+
+def plan_update(params, done):
+    drive(_plan_update(check_ids(params)), done)
+
+
+def _update(ids, expect):
+    plan = yield from _plan_update(ids)
+    if plan["blocked"]:
+        raise Error("blocked", " ".join(plan["blocked"]), plan)
+    if sorted(p["id"] for p in plan["plan"]) != sorted(expect):
+        raise Error("changed", "What this update would do has changed since you reviewed it. Review it again.", plan)
+    r = yield ("UpdatePackages", "(tas)", (FLAG_ONLY_TRUSTED, ids), True)
+    if r["error"] and r["error"][0] == ERROR_NOT_AUTHORIZED:
+        raise Error("not-authorized", "Not updated: the administrator password was not given.")
+    names = sorted({split_id(i)["name"] for i in ids})
+    after = yield ("Resolve", "(tas)", (FILTER_INSTALLED, names), False)
+    now = {(split_id(pid)["name"], split_id(pid)["arch"]): split_id(pid)["version"] for _i, pid, _s in after["packages"]}
+    ok = [i for i in ids if now.get((split_id(i)["name"], split_id(i)["arch"])) == split_id(i)["version"]]
+    restart = sorted({RESTART[t] for t, _pid in r.get("restart", []) if t in RESTART})
+    return {
+        "updated": ok,
+        "not_updated": [i for i in ids if i not in ok],
+        "error": r["error"][1].strip() if r["error"] else None,
+        "restart": restart,
+    }
+
+
+def update(params, done):
+    ids = check_ids(params)
+    expect = params.get("expect")
+    if not isinstance(expect, list) or not expect or not all(isinstance(x, str) for x in expect):
+        raise Error("bad-request", "expect must list the package-ids of the reviewed plan")
+    drive(_update(ids, expect), done)

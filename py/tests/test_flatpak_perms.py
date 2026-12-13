@@ -79,10 +79,10 @@ class FlatpakPermissionTests(unittest.TestCase):
             flatpak_perms.change_argv(s, "org.example.App", "sockets", "ssh-auth", True)
 
     def test_refuses_bad_input(self):
-        for cat, item, allow in (("sockets", "x11", False), ("nope", "x", False), ("sockets", "--evil", False), ("filesystems", "home;host", False), ("sockets", "a b", False)):
+        for cat, item, allow in (("sockets", "x11", False), ("nope", "x", False), ("sockets", "--evil", False), ("filesystems", "home;host", False), ("sockets", "a b", False), ("sockets", "x11\n", False)):
             with self.assertRaises(flatpak_perms.Error, msg=f"{cat} {item}"):
                 flatpak_perms.change_argv(self.state(), "org.example.App", cat, item, allow)
-        for bad in ("org.example", "-org.x.y", "org.x.y;rm", "../../x.y.z", ""):
+        for bad in ("org.example", "-org.x.y", "org.x.y;rm", "../../x.y.z", "", "org.x.y\n"):
             with self.assertRaises(flatpak_perms.Error, msg=bad):
                 flatpak_perms.check_app_id({"app_id": bad})
         self.assertEqual(flatpak_perms.check_app_id({"app_id": "com.brave.Browser"}), "com.brave.Browser")

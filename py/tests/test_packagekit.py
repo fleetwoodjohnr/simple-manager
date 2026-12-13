@@ -23,8 +23,10 @@ class PackageKitTests(unittest.TestCase):
     def test_names(self):
         for ok in ("cowsay", "perl-Text-Tabs+Wrap", "libstdc++", "python3.12", "gcc-c++"):
             self.assertTrue(packagekit.NAME_RE.match(ok), ok)
-        for bad in ("-rf", "a b", "x;y", "", "../etc", "a\nb", "x" * 300):
-            self.assertFalse(packagekit.NAME_RE.match(bad), bad)
+        for bad in ("-rf", "a b", "x;y", "", "../etc", "a\nb", "x" * 300, "cowsay\n"):
+            self.assertFalse(packagekit.NAME_RE.fullmatch(bad), bad)
+            with self.assertRaises(packagekit.Error):
+                packagekit.check_name({"name": bad})
 
     def test_roles_and_order(self):
         pkgs = [(R, "perl;5;x86_64;installed:fedora", "Perl"), (R, SEL, "cow"), (R, "cowthink;1;noarch;installed:fedora", "x"), (R, SEL, "cow")]
@@ -87,3 +89,64 @@ class PackageKitTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+TZ = "tzdata;2026f-1.fc45;noarch;updates"
+# GetUpdateDetail as seen from Fedora 45's dnf5 backend (container probe)
+TZ_DETAIL = (TZ, [], [], [], ["https://bugzilla.redhat.com/show_bug.cgi?id=2562623"], [], 1, "Update to tzdata-2026f", "", 1, "2026-11-07", "2026-11-07")
+
+
+@unittest.skipIf(packagekit is None, "python3-gobject is not installed")
+class UpdateTests(unittest.TestCase):
+    def test_security_is_unknown_when_untyped(self):
+        self.assertEqual(packagekit.security_of(2, []), "unknown")  # dnf5: no type at all
+        self.assertEqual(packagekit.security_of(2, ["https://cve/1"]), "yes")
+        self.assertEqual(packagekit.security_of(8, []), "yes")
+        self.assertEqual(packagekit.security_of(6, []), "no")  # a bugfix, as typed by the package manager
+
+    def test_describe(self):
+        u = packagekit.describe_updates([(2, TZ, "Timezone data")], [TZ_DETAIL], {("tzdata", "noarch"): "2026c-2.fc45"})[0]
+        self.assertEqual((u["name"], u["version"], u["installed"], u["repo"], u["security"], u["restart"], u["issued"]),
+                         ("tzdata", "2026f-1.fc45", "2026c-2.fc45", "updates", "unknown", None, "2026-11-07"))
+        self.assertEqual(u["notes"], "Update to tzdata-2026f")
+
+    def test_update_plan_blocks(self):
+        none = packagekit.assess_update([TZ], [(11, TZ, "tz")], None, set(), set())
+        self.assertEqual((none["blocked"], [p["action"] for p in none["plan"]]), ([], ["update"]))
+        b = packagekit.assess_update([TZ], [(11, TZ, "tz"), (15, "sudo;1;x86_64;installed:fedora", "s")], None, {"sudo"}, set())["blocked"]
+        self.assertTrue(any("protects: sudo" in x for x in b), b)
+        b = packagekit.assess_update(["x;2;noarch;smtest"], [(11, "x;2;noarch;smtest", "x")], None, set(), set(), lambda plan: {p["id"]: p["repo"] for p in plan})["blocked"]
+        self.assertIn("Signature checking is turned off for smtest, so x can't be verified.", b)
+        b = packagekit.assess_update([TZ], [], None, set(), set())["blocked"]
+        self.assertEqual(b, ["The package manager won't update tzdata now."])
+        b = packagekit.assess_update([TZ], [(20, TZ, "tz")], None, set(), set())["blocked"]
+        self.assertIn("It would downgrade packages.", b)
+
+    def test_unsigned_repos(self):
+        with tempfile.TemporaryDirectory() as d:
+            repos = os.path.join(d, "yum.repos.d")
+            os.mkdir(repos)
+            with open(os.path.join(repos, "a.repo"), "w") as f:
+                f.write("[fedora]\ngpgcheck=1\n[smtest]\ngpgcheck=0\n[plain]\nname=x\n[new]\npkg_gpgcheck=True\n")
+            conf = os.path.join(d, "dnf.conf")
+            with open(conf, "w") as f:
+                f.write("[main]\n")
+            self.assertEqual(packagekit.dnf_unsigned_repos([repos], [conf]), {"smtest", "plain"})
+            with open(conf, "w") as f:
+                f.write("[main]\ngpgcheck=True\n")
+            self.assertEqual(packagekit.dnf_unsigned_repos([repos], [conf]), {"smtest"})
+
+    def test_apt_sources(self):
+        files = [
+            ("/etc/apt/sources.list.d/a.list", "deb [trusted=yes] file:/repo ./\n# deb [trusted=yes] http://x/\ndeb [arch=amd64 signed-by=/k.gpg] https://ok/ x main\n"),
+            ("/etc/apt/sources.list.d/b.sources", "Types: deb\nURIs: http://deb.debian.org/debian\nSuites: trixie\nSigned-By: /k\n\nTypes: deb\nURIs: https://bad.example/ https://bad2.example\nTrusted: yes\n\nURIs: https://off.example\nTrusted: yes\nEnabled: no\n"),
+        ]
+        self.assertEqual(packagekit.parse_apt_sources(files), ["file:/repo", "https://bad.example", "https://bad2.example"])
+        uris = packagekit.parse_print_uris("'file:/repo/./sm-unsigned_2_all.deb' sm-unsigned_2_all.deb 652 SHA256:4c05\n'http://deb.debian.org/debian-security/pool/x/libzstd1_1.5.7_amd64.deb' libzstd1_1.5.7_amd64.deb 1 SHA256:aa\n")
+        self.assertEqual(uris["sm-unsigned_2_all.deb"], "file:/repo/./sm-unsigned_2_all.deb")
+
+    def test_ids(self):
+        self.assertEqual(packagekit.check_ids({"ids": [TZ, TZ]}), [TZ])
+        for bad in ([], ["tzdata"], ["-x;1;noarch;r"], ["a;1;x86_64;r;extra"], [TZ + "\n"], "x"):
+            with self.assertRaises(packagekit.Error, msg=repr(bad)):
+                packagekit.check_ids({"ids": bad})

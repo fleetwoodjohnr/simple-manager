@@ -2,7 +2,7 @@
 
 The persistent checklist for the milestones in the plan. ✅ = built and verified by the tests named; 🟡 = built, not verified on that platform; ⬜ = not built yet. Nothing is ticked without a test or a recorded manual check.
 
-Last updated: 2026-12-13, version 0.3.0.
+Last updated: 2026-12-13, version 0.3.0 (0.4.0 in progress).
 
 ## M0 — Foundation ✅
 
@@ -46,7 +46,16 @@ Last updated: 2026-12-13, version 0.3.0.
 - Not removable here, with the reason shown: hand-installed programs, source checkouts, Chocolatey (needs an administrator prompt), Scoop, and Simple Manager itself.
 - ✅ **Flatpak permissions** (`py/flatpak_perms.py`, parsing by Package Center's `override_parser`, unchanged): what the app came with, your own overrides, and the result; take one away, give back one you took away, undo all your changes, all with `flatpak override --user`. It can never widen a sandbox: “give back” is refused unless your own override removed it and the app came with it. Your overrides' environment variables and your own grants are shown, so “undo” hides nothing. e2e against a real system Flatpak with overrides in a throwaway home (this machine's own overrides are compared before and after); real overrides read back (OrcaSlicer's). D-Bus names are shown, not editable. System-wide and global overrides are counted in the result but not editable.
 - Supply chain: `native/Cargo.lock` with `--locked`; RustSec audit in CI (`scripts/audit-native.sh`), with two advisories ignored in crypto crates the binary doesn't contain (unstripped build checked for their symbols).
-## M4 — Universal updates ⬜
+## M4 — Universal updates (in progress)
+
+Part 1, updates from the sources that installed each app:
+
+- ✅ **Updates page**: every available update, with installed and new version, source and repository, release notes, advisory/bug/CVE links, release date, download size, whether it is a security fix, and what to restart. Filters: all, security, apps, system and runtimes, skipped. *Skip this version* (offered again when a newer one appears). *Check again* downloads fresh package lists even if the cached ones haven't expired (seen on this machine: PackageKit's copy of a third-party repository was a day old and missed an update that `dnf check-upgrade` showed; a forced refresh found it).
+- ✅ **System packages through PackageKit** (`py/packagekit.py`): list, details and a simulated plan without a password; the update runs only if a fresh simulation equals the reviewed plan, with PackageKit's only-trusted flag, authorized by PackageKit's own polkit action; installed versions are checked afterwards. Blocked: removals of protected or essential packages or the running kernel, downgrades, and anything from a repository whose signatures aren't checked — **PackageKit's only-trusted flag doesn't stop those**: in containers, dnf5's backend installed from a `gpgcheck=0` repository and apt's from a `[trusted=yes]` one. Simple Manager reads dnf's repository settings and apt's sources (with `apt-get download --print-uris` for where each package comes from) and refuses them. Security: *yes* when the package manager marks it or the advisory lists CVEs; dnf5's backend never gives a type, so otherwise it is *the package manager doesn't say*, never "not a security fix". Tested as a user typing a password in Fedora 45 and Debian 13 containers (`scripts/test-packagekit-container.sh`): signed update planned, changed plan refused, wrong password changes nothing, right password updates and verifies; unsigned repository refused before any prompt. On this machine only read: the list matched `pkcon get-updates` and, after a forced refresh, `dnf check-upgrade`.
+- ✅ **Flatpak** (apps and runtimes, for you and for everyone): `flatpak remote-ls --updates`, `flatpak update -y --noninteractive --user|--system -- <refs>`; remotes with `no-gpg-verify` are blocked. e2e: a real update in a throwaway home from a local repository signed with a throwaway key, an unsigned remote blocked, confirmed by checking again; this machine's own installations compared before and after. System-wide Flatpak updates (Flatpak's own polkit prompt) are not tested end to end.
+- 🧪 **Homebrew** (macOS): `brew outdated --json=v2`, `brew upgrade [--cask] -- <names>`; pinned formulae blocked. Unit-tested parsing; never run.
+- Sources run one at a time; a failure in one doesn't stop the others; each result is decided by checking again, then recorded in Activity.
+- ⬜ Next: GitHub apps (Simple Setup's asset picking and checksum verification; downloaded rpm/deb through PackageKit `InstallFiles`, never `pkexec`), Simple Suite apps, Windows (winget), developer tools, automatic update policies, custom update sources. Simple Setup's `installers` module is not reused for privileged installs: it runs `sudo`/`pkexec` with the package manager. Discovery's GitHub links (AppStream, home pages) are evidence only: an app's own package manager stays its update source, and a GitHub source needs your confirmation.
 ## M5 — Security Center, Firewall, DNS, Encryption, Privacy ⬜
 ## M6 — Storage, Performance, Hardware, Startup ⬜
 ## M7 — Desktop & CLIVE ⬜

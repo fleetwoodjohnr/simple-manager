@@ -1,0 +1,314 @@
+// Updates from the sources that installed each app: PackageKit (Linux system packages, through the sidecar),
+// Flatpak, and Homebrew (macOS, experimental). The same path as removals: list → plan (bound to a token, 15 minutes,
+// used once) → run one source at a time → check again, which is what decides whether each update is installed.
+import { randomUUID } from 'node:crypto'
+import type { Checked, UpdateItem, UpdateList, UpdateOutcome, UpdatePlan, UpdatePlanGroup, UpdatePlanPackage, UpdateResult, UpdateSource } from '../shared/ipc-types'
+import * as activity from './activity'
+import { inventory, safeArg } from './apps'
+import { run, systemTool } from './exec'
+import { call, SidecarError } from './sidecar'
+import { getSettings, setSettings } from './store'
+
+const str = (v: unknown): string => (typeof v === 'string' ? v : '')
+const strs = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [])
+
+// --- PackageKit (Linux)
+
+interface PkUpdate { id: string; name: string; version: string; arch: string; repo: string; summary: string; installed: string | null; security: string; cves: string[]; bugs: string[]; restart: string | null; notes: string; issued: string }
+
+export function fromPackageKit(raw: unknown): UpdateItem[] {
+  return (Array.isArray(raw) ? (raw as PkUpdate[]) : []).map((u) => ({
+    id: `packagekit:${str(u.id)}`,
+    key: `packagekit:${str(u.name)};${str(u.arch)}`,
+    source: 'packagekit',
+    name: str(u.name),
+    kind: 'system',
+    installed: str(u.installed) || null,
+    available: str(u.version) || null,
+    origin: str(u.repo),
+    security: u.security === 'yes' || u.security === 'no' ? u.security : 'unknown',
+    restart: u.restart === 'app' || u.restart === 'session' || u.restart === 'system' ? u.restart : null,
+    notes: str(u.notes) || str(u.summary),
+    issued: str(u.issued) || null,
+    size: null,
+    links: [...strs(u.cves), ...strs(u.bugs)],
+    blocked: null,
+    skipped: false,
+    experimental: false
+  }))
+}
+
+// --- Flatpak
+
+type Scope = 'user' | 'system'
+const SCOPES: Scope[] = ['user', 'system']
+
+/** `flatpak remote-ls --updates --columns=application,version,branch,arch,origin,ref,commit,download-size` rows,
+ * with `flatpak list --columns=ref,version` (its refs have no app/ or runtime/ prefix) and the remotes that don't
+ * check signatures. */
+export function fromFlatpak(scope: Scope, updates: string, installed: string, unverified: Set<string>, names: Map<string, string>): UpdateItem[] {
+  const have = new Map(installed.split('\n').map((l) => l.split('\t')).filter((c) => c.length >= 2).map(([ref, v]) => [ref.trim(), v.trim()]))
+  const out: UpdateItem[] = []
+  for (const line of updates.split('\n')) {
+    const [app, version, branch, , origin, ref, commit, size] = line.split('\t').map((c) => c?.trim() ?? '')
+    if (!ref || !/^(app|runtime)\/[^/\s]+\/[^/\s]+\/[^/\s]+$/.test(ref) || !safeArg(ref)) continue
+    const isApp = ref.startsWith('app/')
+    out.push({
+      id: `flatpak:${scope}:${ref}@${commit || version}`,
+      key: `flatpak:${scope}:${ref}`,
+      source: 'flatpak',
+      name: isApp ? (names.get(app) ?? app) : `${app} ${branch}`,
+      kind: isApp ? 'app' : 'runtime',
+      installed: have.get(ref.replace(/^(app|runtime)\//, '')) || null,
+      available: version || null,
+      origin,
+      security: 'unknown',
+      restart: isApp ? 'app' : null,
+      notes: '',
+      issued: null,
+      size: size || null,
+      links: [],
+      blocked: unverified.has(origin) ? `Signature checking is turned off for the Flatpak remote ${origin}, so this update can’t be verified.` : null,
+      skipped: false,
+      experimental: false
+    })
+  }
+  return out
+}
+
+async function flatpakItems(): Promise<{ items: UpdateItem[]; problems: string[] }> {
+  const flatpak = systemTool('flatpak')
+  if (!flatpak) return { items: [], problems: [] }
+  const inv = await inventory()
+  const names = new Map(inv.ok ? inv.value.apps.filter((a) => a.source === 'flatpak').map((a) => [a.nativeId, a.name] as const) : [])
+  const items: UpdateItem[] = []
+  const problems: string[] = []
+  for (const scope of SCOPES) {
+    const [ls, list, remotes] = await Promise.all([
+      run(flatpak, ['remote-ls', '--updates', `--${scope}`, '--columns=application,version,branch,arch,origin,ref,commit,download-size'], { timeoutMs: 180_000 }),
+      run(flatpak, ['list', `--${scope}`, '--columns=ref,version']),
+      run(flatpak, ['remotes', `--${scope}`, '--columns=name,options'])
+    ])
+    if (ls.code !== 0) {
+      const why = (ls.stderr || ls.stdout).trim().split('\n').pop()
+      if (why && !/no remotes|not installed|doesn.t exist/i.test(why)) problems.push(`Flatpak (${scope === 'user' ? 'just for you' : 'for everyone'}): ${why}`)
+      continue
+    }
+    const unverified = new Set(remotes.stdout.split('\n').map((l) => l.split('\t')).filter((c) => /no-gpg-verify/.test(c[1] ?? '')).map((c) => c[0].trim()))
+    items.push(...fromFlatpak(scope, ls.stdout, list.stdout, unverified, names))
+  }
+  return { items, problems }
+}
+
+// --- Homebrew (macOS, experimental)
+
+export function fromBrew(json: string): UpdateItem[] {
+  let data: { formulae?: unknown; casks?: unknown }
+  try {
+    data = JSON.parse(json)
+  } catch {
+    return []
+  }
+  const items: UpdateItem[] = []
+  for (const [kind, list] of [['formula', data.formulae], ['cask', data.casks]] as const) {
+    for (const f of Array.isArray(list) ? (list as Record<string, unknown>[]) : []) {
+      const name = str(f.name)
+      if (!safeArg(name)) continue
+      const available = str(f.current_version) || null
+      items.push({
+        id: `brew:${kind}:${name}@${available}`,
+        key: `brew:${kind}:${name}`,
+        source: 'brew',
+        name,
+        kind: kind === 'cask' ? 'app' : 'tool',
+        installed: strs(f.installed_versions).join(', ') || null,
+        available,
+        origin: 'Homebrew',
+        security: 'unknown',
+        restart: kind === 'cask' ? 'app' : null,
+        notes: '',
+        issued: null,
+        size: null,
+        links: [],
+        blocked: f.pinned === true ? 'Pinned in Homebrew (brew unpin to allow updates).' : null,
+        skipped: false,
+        experimental: true
+      })
+    }
+  }
+  return items
+}
+
+// --- The list
+
+let listing: Promise<Checked<UpdateList>> | null = null
+
+/** `refresh` checks again; `force` (the user asked to) also downloads package lists whose cached copy hasn't expired. */
+export function list(refresh = false, force = refresh): Promise<Checked<UpdateList>> {
+  if (!listing || refresh) listing = check(force)
+  return listing
+}
+
+async function check(force: boolean): Promise<Checked<UpdateList>> {
+  const items: UpdateItem[] = []
+  const problems: string[] = []
+  if (process.platform === 'linux') {
+    const [pk, fp] = await Promise.all([
+      call<{ updates: unknown; refresh_problem: string | null }>('packages.updates', { force }, 10 * 60_000).then(
+        (r) => {
+          if (r.refresh_problem) problems.push(`System packages: ${r.refresh_problem}`)
+          return fromPackageKit(r.updates)
+        },
+        (e: Error) => {
+          problems.push(`System packages: ${e.message}`)
+          return []
+        }
+      ),
+      flatpakItems()
+    ])
+    items.push(...pk, ...fp.items)
+    problems.push(...fp.problems)
+  } else if (process.platform === 'darwin') {
+    const brew = systemTool('brew')
+    if (brew) {
+      const r = await run(brew, ['outdated', '--json=v2'], { timeoutMs: 180_000 })
+      if (r.code === 0) items.push(...fromBrew(r.stdout))
+      else problems.push(`Homebrew: ${(r.stderr || r.stdout).trim().split('\n').pop()}`)
+    }
+  }
+  const skipped = new Set((await getSettings()).skippedUpdates)
+  for (const i of items) i.skipped = skipped.has(`${i.key}@${i.available}`)
+  return { ok: true, value: { items, problems, checkedAt: Date.now() } }
+}
+
+export async function skip(id: string, on: boolean): Promise<Checked<UpdateList>> {
+  const l = await list()
+  const item = l.ok ? l.value.items.find((i) => i.id === id) : undefined
+  if (!l.ok || !item) return { ok: false, message: 'That update is not in the list any more. Check again.' }
+  const mark = `${item.key}@${item.available}`
+  const current = (await getSettings()).skippedUpdates.filter((s) => s !== mark)
+  await setSettings({ skippedUpdates: (on ? [...current, mark] : current).slice(-500) })
+  item.skipped = on
+  activity.record('updates', `${on ? 'Skipped' : 'Offered again:'} ${item.name} ${item.available ?? ''}`.trim(), 'ok')
+  return l
+}
+
+// --- Plans
+
+interface Run {
+  group: UpdatePlanGroup
+  items: UpdateItem[]
+  /** PackageKit: the reviewed plan's package-ids; others: fixed argv per command. */
+  expect?: string[]
+  commands?: { tool: string; args: string[] }[]
+}
+const pending = new Map<string, { runs: Run[]; expires: number }>()
+const PLAN_LIFETIME = 15 * 60_000
+const TITLE: Record<UpdateSource, string> = { packagekit: 'System packages', flatpak: 'Flatpak', brew: 'Homebrew' }
+
+const pkg = (i: UpdateItem, role: 'selected' | 'other' = 'selected'): UpdatePlanPackage => ({ name: i.name, version: i.available ?? '', arch: '', repo: i.origin, action: 'update', role })
+
+async function planSource(source: UpdateSource, items: UpdateItem[]): Promise<Run> {
+  const group: UpdatePlanGroup = { source, title: TITLE[source], packages: items.map((i) => pkg(i)), blocked: [], notes: [], needsPassword: false, experimental: source === 'brew' }
+  for (const i of items) if (i.blocked) group.blocked.push(`${i.name}: ${i.blocked}`)
+  if (source === 'packagekit') {
+    group.needsPassword = true
+    try {
+      const r = await call<{ plan: Record<string, unknown>[]; blocked: unknown }>('packages.plan_update', { ids: items.map((i) => i.id.slice('packagekit:'.length)) }, 10 * 60_000)
+      group.packages = (r.plan ?? []).map((p) => ({ name: str(p.name), version: str(p.version), arch: str(p.arch), repo: str(p.repo), action: p.action === 'remove' || p.action === 'install' ? p.action : 'update', role: p.role === 'selected' ? 'selected' : 'other' }))
+      group.blocked.push(...strs(r.blocked))
+      group.notes.push('Your system may ask for your administrator password.')
+      return { group, items, expect: (r.plan ?? []).map((p) => str(p.id)) }
+    } catch (e) {
+      group.blocked.push((e as Error).message)
+      return { group, items }
+    }
+  }
+  const tool = systemTool(source === 'flatpak' ? 'flatpak' : 'brew')
+  if (!tool) {
+    group.blocked.push(`${TITLE[source]} is not installed.`)
+    return { group, items }
+  }
+  const commands: { tool: string; args: string[] }[] = []
+  if (source === 'flatpak') {
+    for (const scope of SCOPES) {
+      const refs = items.filter((i) => i.key.startsWith(`flatpak:${scope}:`)).map((i) => i.key.slice(`flatpak:${scope}:`.length))
+      if (refs.length) commands.push({ tool, args: ['update', '-y', '--noninteractive', `--${scope}`, '--', ...refs] })
+      if (refs.length && scope === 'system') group.needsPassword = true
+    }
+    group.notes.push('Flatpak may also update or install the runtimes these apps need. Apps that are open use the new version after they restart.')
+  } else {
+    for (const kind of ['formula', 'cask'] as const) {
+      const names = items.filter((i) => i.key.startsWith(`brew:${kind}:`)).map((i) => i.name)
+      if (names.length) commands.push({ tool, args: ['upgrade', ...(kind === 'cask' ? ['--cask'] : []), '--', ...names] })
+    }
+  }
+  return { group, items, commands }
+}
+
+export async function plan(ids: unknown): Promise<Checked<UpdatePlan>> {
+  if (!Array.isArray(ids) || ids.length === 0 || !ids.every((i) => typeof i === 'string')) return { ok: false, message: 'Choose at least one update.' }
+  const l = await list()
+  if (!l.ok) return l
+  const chosen = l.value.items.filter((i) => ids.includes(i.id))
+  if (chosen.length !== new Set(ids).size) return { ok: false, message: 'Some of these updates are not in the list any more. Check again.' }
+  const runs: Run[] = []
+  for (const source of ['packagekit', 'flatpak', 'brew'] as const) {
+    const items = chosen.filter((i) => i.source === source)
+    if (items.length) runs.push(await planSource(source, items))
+  }
+  for (const [k, p] of pending) if (p.expires < Date.now()) pending.delete(k)
+  const token = randomUUID()
+  pending.set(token, { runs, expires: Date.now() + PLAN_LIFETIME })
+  return { ok: true, value: { token, groups: runs.map((r) => r.group) } }
+}
+
+async function execute(r: Run): Promise<UpdateOutcome | null> {
+  const { group } = r
+  if (group.source === 'packagekit') {
+    try {
+      const res = await call<{ not_updated: string[]; error: string | null }>('packages.update', { ids: r.items.map((i) => i.id.slice('packagekit:'.length)), expect: r.expect ?? [] }, 4 * 60 * 60_000)
+      if (res.error && res.not_updated.length) return { source: group.source, title: group.title, outcome: 'failed', message: res.error }
+      return null
+    } catch (e) {
+      const err = e as Error
+      if (err instanceof SidecarError && err.code === 'not-authorized') return { source: group.source, title: group.title, outcome: 'cancelled', message: err.message }
+      if (err instanceof SidecarError && (err.code === 'changed' || err.code === 'blocked')) return { source: group.source, title: group.title, outcome: 'not-updated', message: err.message }
+      return { source: group.source, title: group.title, outcome: 'failed', message: err.message }
+    }
+  }
+  for (const c of r.commands ?? []) {
+    const res = await run(c.tool, c.args, { timeoutMs: 2 * 60 * 60_000 })
+    if (res.code !== 0) {
+      const why = (res.stderr || res.stdout).trim().split('\n').slice(-3).join(' ').slice(0, 400)
+      return { source: group.source, title: group.title, outcome: 'failed', message: res.timedOut ? 'It took more than two hours and was stopped.' : why || `It stopped with code ${res.code}.` }
+    }
+  }
+  return null
+}
+
+export async function apply(token: unknown): Promise<UpdateResult> {
+  const p = typeof token === 'string' ? pending.get(token) : undefined
+  if (typeof token === 'string') pending.delete(token)
+  if (!p || p.expires < Date.now()) return { outcomes: [], list: { ok: false, message: 'That review has expired. Review the updates again.' } }
+  const failed = new Map<Run, UpdateOutcome>()
+  for (const r of p.runs) {
+    // One source at a time: they would otherwise compete for the same package manager locks.
+    const out = r.group.blocked.length ? { source: r.group.source, title: r.group.title, outcome: 'blocked' as const, message: r.group.blocked.join(' ') } : await execute(r)
+    if (out) failed.set(r, out)
+  }
+  const after = await list(true, false)
+  const still = new Set(after.ok ? after.value.items.map((i) => i.id) : [])
+  const outcomes = p.runs.map((r): UpdateOutcome => {
+    const left = r.items.filter((i) => still.has(i.id))
+    const f = failed.get(r)
+    let o: UpdateOutcome
+    if (!after.ok) o = f ?? { source: r.group.source, title: r.group.title, outcome: 'failed', message: `It finished, but Simple Manager could not check the result: ${after.message}` }
+    else if (left.length === 0) o = { source: r.group.source, title: r.group.title, outcome: 'updated', message: `${r.items.length === 1 ? r.items[0].name : `${r.items.length} updates`}: installed.` }
+    else if (left.length < r.items.length) o = { source: r.group.source, title: r.group.title, outcome: 'partly', message: `Still offered: ${left.map((i) => i.name).join(', ')}.${f ? ` ${f.message}` : ''}` }
+    else o = f ?? { source: r.group.source, title: r.group.title, outcome: 'failed', message: 'It finished, but these updates are still offered.' }
+    activity.record('updates', o.outcome === 'updated' ? `Updated ${r.group.title}: ${r.items.map((i) => i.name).join(', ')}` : `Update ${r.group.title}`, o.outcome === 'updated' ? 'ok' : o.outcome === 'cancelled' ? 'cancelled' : 'failed', o.message)
+    return o
+  })
+  return { outcomes, list: after }
+}

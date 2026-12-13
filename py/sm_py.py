@@ -127,6 +127,30 @@ def packages_plan_remove(params, done):
     packagekit.plan_remove(params, done)
 
 
+@method("packages.updates")
+def packages_updates(params, done):
+    """System package updates, with details (PackageKit; no password)."""
+    import packagekit
+
+    packagekit.list_updates(params, done)
+
+
+@method("packages.plan_update")
+def packages_plan_update(params, done):
+    """What updating these packages would do, and why it must not run (PackageKit's simulation)."""
+    import packagekit
+
+    packagekit.plan_update(params, done)
+
+
+@method("packages.update")
+def packages_update(params, done):
+    """Updates system packages through PackageKit, only if a fresh simulation matches the reviewed plan."""
+    import packagekit
+
+    packagekit.update(params, done)
+
+
 @method("packages.remove")
 def packages_remove(params, done):
     """Removes one system package through PackageKit, only if a fresh simulation matches the reviewed plan."""

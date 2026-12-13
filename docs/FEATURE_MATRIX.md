@@ -30,7 +30,10 @@ Legend: **✅ Implemented** (tested on that platform) · **🧪 Implemented, CI-
 | Applications: remove Flatpak, cargo, pipx, npm (home) | ✅ cargo (e2e, stand-in tool) · Flatpak, pipx, npm: 🧪 | 🧪 cargo, pipx, npm | 🧪 cargo, pipx, npm |
 | Applications: Flatpak sandbox permissions (your overrides) | ✅ | — | — |
 | Applications: other removals | 🧪 Snap · AppImage to Trash | 🧪 winget | 🧪 Homebrew · app bundles to Trash |
-| Updates (universal) | ⬜ M4 | ⬜ M4 | ⬜ M4 |
+| Updates: system packages (PackageKit) | ✅ (Fedora/dnf5 and Debian/apt in containers) | — | — |
+| Updates: Flatpak | ✅ user installs (e2e) · system installs 🧪 | — | — |
+| Updates: Homebrew | — | — | 🧪 |
+| Updates: GitHub, Simple Suite, winget, developer tools, automatic | ⬜ M4 | ⬜ M4 | ⬜ M4 |
 | Storage & Cleanup | ⬜ M6 | ⬜ M6 | ⬜ M6 |
 | Performance | ⬜ M6 | ⬜ M6 | ⬜ M6 |
 | Hardware | ⬜ M6 | ⬜ M6 | ⬜ M6 |
