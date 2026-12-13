@@ -20,6 +20,8 @@ deb and rpm builds use fpm's bundled Ruby, which needs `libcrypt.so.1` (`sudo dn
 4. CI builds, tests and installs everything, then creates a **draft** release with the installers, `latest*.yml`, the SBOM and provenance attestations. `scripts/release.ts verify` checks that every expected file is there and that each update feed names only files in the release.
 5. On the computer with the release key: `scripts/sign-release.sh v<version>`. It verifies every file's provenance (built by this repository's CI from this tag), writes and signs `release-meta.json`, uploads it with `SHA256SUMS`, and publishes. 0.x and `-suffix` versions become pre-releases.
 
+To rebuild a release, re-run the tag's own workflow run (*Re-run all jobs*). A manual *Run workflow* with a tag builds from the right commit, but its provenance names the branch, not the tag, so `sign-release.sh` refuses it.
+
 Until step 5, the draft is invisible to users and the updater. Copies of the app refuse a release that lacks `release-meta.json`.
 
 ## The release key

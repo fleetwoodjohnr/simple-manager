@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { launch, quit, tempDir } from './helpers'
 
@@ -14,6 +14,10 @@ const linuxAppImage = (): Record<string, string> => {
   writeFileSync(file, '')
   return { APPIMAGE: file }
 }
+
+/** Update bytes: on Linux a script, so installing (which runs the new AppImage once) leaves a mark beside it. */
+const updatePayload = () =>
+  Buffer.concat([Buffer.from('#!/bin/sh\ntouch "$(dirname "$0")/installed-copy-ran"\nexit 0\n#'), Buffer.from(randomBytes(2048).toString('hex'))])
 
 // The updater against a local release feed. Packaged builds only: development builds never check.
 test.skip(!process.env.SM_PACKAGED, 'set SM_PACKAGED to the packaged executable')
@@ -78,9 +82,8 @@ for (const meta of ['missing', 'untrusted-key'] as const) {
 for (const variant of ['good', 'tampered'] as const)
 test(`a signed update is downloaded, verified and offered for restart (${variant})`, async () => {
   test.skip(!process.env.SM_REHEARSAL_KEY, 'set SM_REHEARSAL_KEY to a private key the packaged build trusts')
-  const { readFileSync } = await import('node:fs')
   const key = readFileSync(process.env.SM_REHEARSAL_KEY!, 'utf8')
-  const payload = randomBytes(4096)
+  const payload = updatePayload()
   const sha512 = createHash('sha512').update(payload).digest('base64')
   const names = ['AppImage', 'deb', 'rpm', 'exe', 'zip'].map((ext) => `simple-manager-99.0.0.${ext}`)
   const feed = `version: 99.0.0\nfiles:\n${names.map((n) => `  - url: ${n}\n    sha512: ${sha512}\n    size: ${payload.length}`).join('\n')}\npath: ${names[4]}\nsha512: ${sha512}\nreleaseDate: '2026-01-01T00:00:00.000Z'\n`
@@ -99,7 +102,8 @@ test(`a signed update is downloaded, verified and offered for restart (${variant
     res.end()
   })
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
-  const { app, page } = await launch({ settings: { updateCheck: false }, env: { SM_UPDATE_URL: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, ...linuxAppImage() } })
+  const appImage = linuxAppImage()
+  const { app, page } = await launch({ settings: { updateCheck: false }, env: { SM_UPDATE_URL: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, ...appImage } })
   try {
     await app.evaluate(({ dialog }) => {
       const log: string[] = []
@@ -122,8 +126,14 @@ test(`a signed update is downloaded, verified and offered for restart (${variant
       expect(entries[0]).toMatchObject({ module: 'updates', action: 'Refused Simple Manager 99.0.0', outcome: 'failed' })
       expect(entries[0].detail).toMatch(/does not match the signed release/)
     }
-    // Don't install on exit.
-    await app.evaluate(({ app }) => app.exit(0)).catch(() => {})
+    if (variant === 'good' && appImage.APPIMAGE) {
+      // "Later": closing the window installs the verified update (here: replaces the stand-in AppImage) and quits.
+      const closed = app.waitForEvent('close')
+      await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close())
+      await closed
+      expect(readFileSync(appImage.APPIMAGE)).toEqual(payload)
+      expect(existsSync(path.join(path.dirname(appImage.APPIMAGE), 'installed-copy-ran'))).toBe(true)
+    }
   } finally {
     await quit(app)
     server.close()

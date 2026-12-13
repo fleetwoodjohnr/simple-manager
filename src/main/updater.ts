@@ -174,8 +174,15 @@ export async function checkForUpdates(win: BrowserWindow | null, manual: boolean
 /** Called once the window has closed: installs a verified download (relaunching if asked). False if there is none. */
 export function installIfRequested(): boolean {
   if (!verifiedPending) return false
+  verifiedPending = false
+  // A failed install emits 'error' synchronously and does not quit: then the caller quits normally.
+  let failure: Error | null = null
+  const onError = (e: Error) => void (failure = e)
+  autoUpdater.on('error', onError)
   autoUpdater.quitAndInstall(true, restartRequested)
-  return true
+  autoUpdater.off('error', onError)
+  if (failure) activity.record('updates', 'Could not install the update', 'failed', (failure as Error).message)
+  return !failure
 }
 
 /** The automatic check: shortly after startup, at most once a day, unless turned off in Settings. */
