@@ -55,18 +55,22 @@ jobs:
             os: ubuntu-latest
             builder-args: --linux --x64
             packaged: release/linux-unpacked/simple-manager
+            native-arches: x64
           - name: Linux ARM64
             os: ubuntu-24.04-arm
             builder-args: --linux --arm64
             packaged: release/linux-arm64-unpacked/simple-manager
+            native-arches: arm64
           - name: Windows
             os: windows-latest
             builder-args: --win
             packaged: release/win-unpacked/Simple Manager.exe
+            native-arches: x64 arm64
           - name: macOS
             os: macos-latest
             builder-args: --mac
             packaged: release/mac-arm64/Simple Manager.app/Contents/MacOS/Simple Manager
+            native-arches: arm64 x64
     runs-on: ${{ matrix.os }}
     env:
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
@@ -86,6 +90,15 @@ jobs:
       - run: npm ci
       # Runtime dependencies ship inside the app: a known high-severity hole there stops the build.
       - run: npm audit --omit=dev --audit-level=high
+      - name: Rust dependency audit (sm-native)
+        if: runner.os == 'Linux' && runner.arch == 'X64'
+        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: cargo-audit
+      - if: runner.os == 'Linux' && runner.arch == 'X64'
+        run: scripts/audit-native.sh
+      - name: sm-native, the app inventory (Rust; static on Linux)
+        run: node scripts/build-native.ts ${{ matrix.native-arches }}
       - run: npm run typecheck
       - run: npm test
       - name: Python tests (sidecar, helper, reused firewall code)
@@ -94,6 +107,9 @@ jobs:
       - name: Administrator helper against real nftables, as root in a container
         if: runner.os == 'Linux' && runner.arch == 'X64'
         run: scripts/test-helper-container.sh
+      - name: Removing system packages through PackageKit, as a user with a password, in Fedora and Debian containers
+        if: runner.os == 'Linux' && runner.arch == 'X64'
+        run: scripts/test-packagekit-container.sh
       - run: npm run build
 
       - name: End-to-end tests
@@ -103,6 +119,8 @@ jobs:
 
       - name: Installers
         run: npx electron-builder ${{ matrix.builder-args }} --publish never
+      - name: Each app carries sm-native for its own architecture
+        run: node scripts/check-native-arch.ts
 
       - name: End-to-end tests against the packaged app (including update refusal)
         shell: bash
@@ -173,6 +191,10 @@ jobs:
           "$h" version | grep -q '"protocol": 1'
           test -f /usr/share/polkit-1/actions/app.simplemanager.helper.policy
           echo '{"id":1,"method":"hello"}' | python3 -I "/opt/Simple Manager/resources/py/sm_py.py" | grep -q '"gi":true'
+      - name: The app inventory runs here (a static binary, whatever the C library)
+        run: |
+          "/opt/Simple Manager/resources/native/sm-native" version
+          "/opt/Simple Manager/resources/native/sm-native" inventory | python3 -c "import json, sys; d = json.load(sys.stdin); print(len(d['apps']), 'apps,', d['hidden_packages'], 'other packages'); assert d['device']['platform']['os'] == 'linux' and d['hidden_packages'] > 0"
 
   release:
     if: needs.prepare.outputs.tag != ''

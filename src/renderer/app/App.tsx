@@ -6,6 +6,7 @@ import { SECTIONS, sectionById } from './sections'
 import { Palette } from './Palette'
 import { Overview } from '../pages/Overview'
 import { ActivityPage } from '../pages/Activity'
+import { ApplicationsPage } from '../pages/Applications'
 import { SettingsPage } from '../pages/Settings'
 import { NotAvailable } from '../pages/NotAvailable'
 
@@ -97,6 +98,7 @@ function Sidebar() {
 function Page({ id }: { id: string }) {
   const s = sectionById(id)
   if (!s.available) return <NotAvailable section={s} />
+  if (id === 'applications') return <ApplicationsPage />
   if (id === 'activity') return <ActivityPage />
   if (id === 'settings') return <SettingsPage />
   return <Overview />

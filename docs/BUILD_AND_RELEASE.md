@@ -3,12 +3,14 @@
 ## Local builds
 
 ```sh
-npm ci && npm run build
+npm ci && npm run build:native && npm run build   # build:native needs Rust (rustup) and the musl target on Linux
 npx electron-builder --linux            # AppImage, deb, rpm → release/
 npx electron-builder --linux dir        # unpacked only (fast; what the packaged tests use)
 ```
 
 deb and rpm builds use fpm's bundled Ruby, which needs `libcrypt.so.1` (`sudo dnf install libxcrypt-compat` on Fedora). CI builds them anyway. Windows and macOS installers are built in CI.
+
+`npm run build:native` builds `sm-native` (`native/`, Rust) into `native/dist/<arch>/`, where packaging picks it up; `node scripts/build-native.ts x64 arm64` builds both architectures (Windows and macOS can cross-build; Linux builds are static musl binaries, so one runs on every distribution). `scripts/audit-native.sh` checks its locked dependencies against RustSec (needs `cargo install cargo-audit`).
 
 `npm audit` reports issues in electron-builder's own build tooling (devDependencies, not shipped). CI gates on `npm audit --omit=dev --audit-level=high`, which covers what is inside the app.
 

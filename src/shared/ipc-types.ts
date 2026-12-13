@@ -122,6 +122,78 @@ export interface NftState {
   legacyIptables?: boolean
 }
 
+/** How an app can be removed here; `none` says why not. */
+export type RemovalHow = 'packagekit' | 'flatpak' | 'snap' | 'cargo' | 'pipx' | 'npm' | 'winget' | 'brew' | 'trash'
+export type RemovalSupport = { how: RemovalHow; experimental?: boolean } | { how: 'none'; reason: string }
+
+/** One installed app, from sm-native's inventory (Simple Setup's discovery engine). */
+export interface InstalledApp {
+  /** `<source>:<native id>`, unique on this computer. */
+  id: string
+  name: string
+  version: string | null
+  /** Discovery's source: rpm, dpkg, flatpak, snap, app_image, cargo, arp, brew_cask, app_bundle… */
+  source: string
+  /** Package name, Flatpak ID, registry key or path. */
+  nativeId: string
+  kind: 'desktop' | 'command_line' | 'source_build'
+  /** Came with the operating system. */
+  system: boolean
+  repository: string | null
+  size: number | null
+  path: string | null
+  publisher: string | null
+  category: string | null
+  /** `owner/name` when it comes from a GitHub project. */
+  github: string | null
+  confidence: 'unknown' | 'probable' | 'confirmed'
+  /** Why it was identified this way, in plain language. */
+  evidence: string[]
+  /** Settings and data folders found for it. */
+  dataFolders: string[]
+  removal: RemovalSupport
+}
+
+export interface Inventory {
+  scannedAt: string
+  apps: InstalledApp[]
+  /** Libraries and other packages that aren't shown as apps. */
+  hiddenPackages: number
+  /** Parts of the scan that were unavailable or failed. */
+  notes: string[]
+}
+
+export interface PlanPackage {
+  name: string
+  version: string
+  arch: string
+  repo: string
+  summary: string
+  /** selected: what you chose; dependent: needs it, so goes too; unused: nothing else needs it any more. */
+  role: 'selected' | 'dependent' | 'unused' | 'other'
+}
+
+/** What a removal would do, reviewed before it runs. Only main keeps what is needed to run it (by token). */
+export interface RemovalPlan {
+  token: string
+  appId: string
+  appName: string
+  how: RemovalHow
+  packages: PlanPackage[]
+  /** Reasons it must not run; it can't while any are listed. */
+  blocked: string[]
+  notes: string[]
+  needsPassword: boolean
+  experimental: boolean
+}
+
+export interface RemovalResult {
+  outcome: 'removed' | 'not-removed' | 'cancelled' | 'failed'
+  message: string
+  /** The plan changed since it was reviewed: this is the new one. */
+  plan?: RemovalPlan
+}
+
 export interface ActivityEntry {
   id: string
   time: number
@@ -141,6 +213,12 @@ export interface SimpleManagerApi {
   firewallDetails(): Promise<Checked<FirewallDetails> | null>
   /** Asks for the administrator password, then reads the nftables ruleset (installed rpm/deb only). */
   firewallCheckNft(): Promise<Checked<NftState>>
+  /** Every installed app; `refresh` scans again (a few seconds). */
+  appsInventory(refresh?: boolean): Promise<Checked<Inventory>>
+  /** Finds out what removing an app would do, without changing anything. */
+  appsPlanRemoval(appId: string): Promise<Checked<RemovalPlan>>
+  /** Runs a reviewed plan (it may ask for an administrator password), then scans again to confirm. */
+  appsRemove(token: string): Promise<RemovalResult>
   activityList(): Promise<ActivityEntry[]>
   /** Asks where to save, then writes the activity history as JSON or CSV. Null when cancelled. */
   activityExport(format: 'json' | 'csv'): Promise<string | null>

@@ -13,16 +13,26 @@
 5. **Authorization uses the system's own prompt.** That means polkit on Linux, where `auth_admin_keep` lets a multi-step change prompt once, and UAC on Windows. Simple Manager never sees or stores the password.
 6. **Reading is unprivileged** wherever the system allows it. Opening a page never asks for a password.
 
-## What runs where (0.1.0)
+## What runs where (0.3.0)
 
 | Operation | Runs as | How |
 |---|---|---|
 | firewalld zones | user | sidecar → firewalld D-Bus (read methods only) |
 | nftables state | root | `pkexec simple-manager-helper nft-state`, on request only |
 | Capability detection | user | files under `/sys`, `/proc`, `/etc/os-release`; `systemctl is-active`, `id -Gn`, `rpm -qf`, `netsh`, `whoami`, `sw_vers`, `socketfilterfw` through `exec.ts` |
+| Installed apps | user | `sm-native inventory`: the package managers' own list commands and files they own |
+| What removing a system package would do (Linux) | user | sidecar → PackageKit D-Bus: `Resolve`, `RemovePackages` with the *simulate* flag, `RequiredBy`/`DependsOn` one level at a time. No password |
+| Removing a system package (Linux) | root, inside PackageKit | sidecar → PackageKit `RemovePackages`, only when a fresh simulation equals the plan the user reviewed and nothing in it is protected. PackageKit's own polkit action (`org.freedesktop.packagekit.package-remove`) asks for the password. Simple Manager runs no root code for it |
+| Removing a Flatpak | user; system installs through `flatpak-system-helper` | `flatpak uninstall -y --user\|--system -- <id>`; system installs ask through Flatpak's own polkit action |
+| Removing a Snap (experimental) | snapd | `snap remove -- <name>` |
+| Removing cargo, pipx and npm tools | user | `<tool> uninstall [--global] -- <name>`; npm only when its prefix is inside your home folder |
+| Removing apps on Windows (experimental) | user; the app's uninstaller elevates itself | `winget uninstall --product-code <key> --exact` |
+| Removing apps on macOS (experimental) | user | `brew uninstall [--cask] -- <name>`; app bundles in an Applications folder go to the Trash |
 | Live statistics | user | `os`, `fs.statfs`, `/proc/meminfo`, `/sys/class/power_supply` |
 | Settings, history | user | files in the user data folder, mode 0600 |
 | Self-update install | user → system installer | AppImage: replaced in place. deb/rpm: electron-updater runs the system's package installer through pkexec. NSIS: the installer's own UAC prompt. Only after verification ([UPDATE_SECURITY.md](UPDATE_SECURITY.md)) |
+
+Removing apps goes through the system's own software services (PackageKit, Flatpak's system helper, snapd, an app's own uninstaller) and their own password prompts. Simple Manager's code never runs elevated for it, and those services are open to any program the user runs, so removal also works from the AppImage: it adds no ability a user program doesn't already have. The view-only rule for AppImage and portable copies is about Simple Manager's own helper, which only an installed package can provide.
 
 ## Helper verbs (0.2.0)
 

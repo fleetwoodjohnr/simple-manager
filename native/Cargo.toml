@@ -1,0 +1,22 @@
+[package]
+name = "sm-native"
+version = "0.3.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+
+[[bin]]
+name = "sm-native"
+path = "src/main.rs"
+
+[dependencies]
+# Public repo, pinned to the v0.5.0 tag's commit: discovery is reused as-is (docs/CODE_REUSE.md).
+simple-setup-core = { git = "https://github.com/fleetwoodjohnr/simple-setup", rev = "11774ac4741163961e9e719b94a4826950ae22e2" }
+serde_json = "1"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

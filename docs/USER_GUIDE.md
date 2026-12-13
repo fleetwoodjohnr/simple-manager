@@ -18,6 +18,23 @@ The first page shows what your computer is and how it is doing:
 
 **Check again** re-reads everything.
 
+## Applications
+
+Every app on this computer, whatever installed it: system packages (DNF/RPM, APT, pacman), Flatpaks, Snaps, AppImages, tools installed with cargo, pipx or npm, and on Windows and macOS the installed-apps list, Homebrew and app bundles. **Apps**, **Command-line tools** or **Everything**; search by name, package or publisher. Libraries and other packages that aren't apps are counted, not listed.
+
+Choose an app to see where it came from: what installed it, the package name, version, size, publisher, its settings and data folders, and **How Simple Manager knows** (the evidence, such as “RPM package … owns shortcut …”).
+
+**Remove…** changes nothing yet. It asks the package manager what removing the app would do and shows the whole plan:
+
+- **What you chose**;
+- **These need it, so they are removed too**;
+- **Nothing else needs these any more** (dependencies only this app used);
+- **Also removed**: anything else the package manager would remove.
+
+Removal is refused, with the reason, when the package manager won't do it (for example, other packages need it) or when anything in the plan is protected by the system, essential to it, or the kernel you are running. Then **Remove** runs it: system packages through PackageKit, which asks for your administrator password in your system's own window; Flatpaks, Snaps and tools through their own commands. If the plan changed since you reviewed it, nothing is removed and the new plan is shown. Afterwards Simple Manager scans again and only says **removed** if the app is really gone. Your settings and files in your home folder are kept.
+
+Apps installed by hand (a program in a folder, a source checkout) can't be removed from here: there is no package manager to ask what they own. Simple Manager says so instead of guessing.
+
 ## Simple and Advanced
 
 **Settings → Interface mode**. Simple mode explains things in plain words. Advanced mode adds the raw evidence behind every result, such as the detected data, tool paths and versions. Both modes follow the same safety rules.

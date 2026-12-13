@@ -11,6 +11,7 @@ It is being built to replace a drawer of single-purpose tools: a firewall manage
 - **Overview**: your system, desktop, processor, storage, memory and battery, read live from the system. It also shows the firewall and, on Linux with firewalld, what each network zone lets in; SELinux/AppArmor; Secure Boot; where your software comes from (DNF, APT, Flatpak, Snap, WinGet, Homebrew…), and whether this copy can change system settings.
 - **Command palette** (Ctrl+K / ⌘K): type what you want, like “free up storage” or “check my battery”.
 - **Simple and Advanced modes**: Advanced shows the raw evidence behind every result. Both modes follow exactly the same safety rules.
+- **Applications**: every installed app, whatever installed it: system packages, Flatpaks, Snaps, AppImages, cargo/pipx/npm tools, Windows installers, Homebrew and app bundles, with where each came from and how Simple Manager knows. **Remove** first shows exactly what would go, including packages that need it and ones nothing else needs any more, and refuses anything the system protects. On Linux, system packages are removed by PackageKit, which asks for your password itself; Simple Manager runs no administrator code for it. Afterwards a fresh scan confirms the app is gone.
 - **Activity & History**: everything Simple Manager has done, searchable, and exportable as CSV or JSON. Passwords, keys and tokens are removed before anything is written.
 - **Accessibility**: high contrast, larger text, reduced motion, full keyboard use and screen-reader labels. Every page is checked with axe in light and dark.
 - **Self-update** from GitHub Releases. Nothing is installed unless it matches release information signed with a key that never leaves the maintainer's computer ([docs/UPDATE_SECURITY.md](docs/UPDATE_SECURITY.md)).
@@ -30,7 +31,7 @@ Download the file for your system from the [releases page](https://github.com/fl
 |---|---|---|
 | Fedora, RHEL, openSUSE | `simple-manager-<version>.x86_64.rpm` (ARM: `.aarch64.rpm`) | `sudo dnf install ./simple-manager-*.rpm` |
 | Ubuntu, Debian, Mint, Pop!_OS | `simple-manager_<version>_amd64.deb` (ARM: `_arm64.deb`) | `sudo apt install ./simple-manager_*.deb` |
-| Any Linux | `Simple-Manager-<version>.AppImage` | `chmod +x` it and run it. It can view system settings but not change them. |
+| Any Linux | `Simple-Manager-<version>.AppImage` | `chmod +x` it and run it. It can view system settings but not change them. Removing apps still works: that goes through your system's software service, which asks for your password itself. |
 | Windows 10/11 (x64, ARM64) | `Simple-Manager-Setup-<version>.exe` | Run it. If SmartScreen says “Windows protected your PC”, choose **More info → Run anyway** (the builds are not code-signed). |
 | macOS (Apple Silicon, Intel) | `Simple-Manager-<version>-arm64.dmg` / `Simple-Manager-<version>.dmg` | Drag it to Applications. The first time, open **System Settings → Privacy & Security → Open Anyway**. |
 

@@ -77,10 +77,11 @@ test('advanced mode shows raw evidence; settings changes are recorded and export
 for (const theme of ['light', 'dark'] as const) {
   test(`no accessibility violations (${theme})`, async () => {
     const { app, page } = await launch({ settings: { theme } })
-    for (const name of ['Overview', 'Settings', 'Activity & History', 'Firewall']) {
+    for (const name of ['Overview', 'Applications', 'Settings', 'Activity & History', 'Firewall']) {
       await nav(page, name).click()
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(name)
       if (name === 'Overview') await expect(page.getByRole('meter').first()).toBeVisible()
+      if (name === 'Applications') await page.getByRole('list', { name: 'Installed apps' }).getByRole('button').first().click({ timeout: 120_000 })
       const r = await new AxeBuilder({ page }).setLegacyMode(true).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
       expect(r.violations.map((v) => `${name}: ${v.id} — ${v.help} (${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(' | ')})`)).toEqual([])
     }

@@ -6,7 +6,8 @@ main loop, because they are asynchronous GLib/D-Bus clients.
 
 Protocol: one JSON object per line. Request {"id": n, "method": "...", "params": {...}}; reply {"id": n, "result": ...}
 or {"id": n, "error": {"code": "...", "message": "..."}}. `hello` returns PROTOCOL; the main process refuses a sidecar
-whose protocol differs from its own. Methods only read; nothing here changes the system.
+whose protocol differs from its own. Methods only read, except `packages.remove`, which asks PackageKit (and through
+it the user's administrator password) to remove what the user reviewed; see packagekit.py.
 """
 import os
 
@@ -25,7 +26,9 @@ import json  # noqa: E402
 import platform  # noqa: E402
 import sys  # noqa: E402
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "vendor"))
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "vendor"))
+sys.path.insert(0, HERE)
 
 PROTOCOL = 1
 
@@ -115,6 +118,22 @@ def firewall_summary(_params, done):
     client.connect_async(connected)
 
 
+@method("packages.plan_remove")
+def packages_plan_remove(params, done):
+    """What removing one system package would remove, and why it must not run (PackageKit's simulation)."""
+    import packagekit
+
+    packagekit.plan_remove(params, done)
+
+
+@method("packages.remove")
+def packages_remove(params, done):
+    """Removes one system package through PackageKit, only if a fresh simulation matches the reviewed plan."""
+    import packagekit
+
+    packagekit.remove(params, done)
+
+
 def dispatch(line):
     try:
         req = json.loads(line)
@@ -131,7 +150,10 @@ def dispatch(line):
         if error is None:
             send({"id": rid, "result": result})
         else:
-            send({"id": rid, "error": {"code": getattr(error, "code", "failed"), "message": str(error)}})
+            err = {"code": getattr(error, "code", "failed"), "message": str(error)}
+            if getattr(error, "data", None) is not None:
+                err["data"] = error.data
+            send({"id": rid, "error": err})
         STATE["in_flight"] -= 1
         if STATE["eof"] and STATE["in_flight"] == 0 and STATE["loop"]:
             STATE["loop"].quit()
@@ -147,7 +169,7 @@ def dispatch(line):
     try:
         fn(params, done)
     except Exception as e:  # a bug in one method must not take the sidecar down
-        done(error=Error("failed", f"{type(e).__name__}: {e}"))
+        done(error=e if isinstance(getattr(e, "code", None), str) else Error("failed", f"{type(e).__name__}: {e}"))
 
 
 def main():

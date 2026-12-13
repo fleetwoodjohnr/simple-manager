@@ -1,0 +1,306 @@
+// Applications: every installed app, from sm-native (native/, Simple Setup's discovery engine), and removing them.
+// Linux system packages are removed by PackageKit through the sidecar, after its simulated plan was shown; everything
+// else runs a fixed argv as the user. Nothing here runs as root (docs/PRIVILEGE_MODEL.md).
+import { app, shell } from 'electron'
+import { randomUUID } from 'node:crypto'
+import os from 'node:os'
+import path from 'node:path'
+import type { Checked, InstalledApp, Inventory, PlanPackage, RemovalHow, RemovalPlan, RemovalResult, RemovalSupport } from '../shared/ipc-types'
+import * as activity from './activity'
+import { anyTool, run } from './exec'
+import { call, SidecarError } from './sidecar'
+
+const exe = process.platform === 'win32' ? 'sm-native.exe' : 'sm-native'
+export const nativePath = () => (app.isPackaged ? path.join(process.resourcesPath, 'native', exe) : path.join(app.getAppPath(), 'native', 'dist', process.arch, exe))
+
+const str = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null)
+const strs = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [])
+
+/** Something passed to a package manager after `--`: one plain value, never an option. */
+export const safeArg = (v: string) => v.length > 0 && v.length <= 512 && !v.startsWith('-') && !/[\0-\x1f\x7f]/.test(v)
+
+export function removalSupport(source: string, nativeId: string, appPath: string | null, platform: NodeJS.Platform = process.platform, name = ''): RemovalSupport {
+  const none = (reason: string): RemovalSupport => ({ how: 'none', reason })
+  if (!safeArg(nativeId)) return none('Its name can’t be passed safely to a package manager.')
+  if (nativeId === 'simple-manager' || nativeId === 'app.simplemanager.desktop' || name === 'Simple Manager') return none('This is Simple Manager itself. Remove it with your system’s software tool.')
+  const linux = platform === 'linux'
+  switch (source) {
+    case 'rpm':
+    case 'dpkg':
+    case 'pacman':
+    case 'apk':
+      return linux ? { how: 'packagekit' } : none('Not supported on this system.')
+    case 'flatpak':
+      return { how: 'flatpak' }
+    case 'snap':
+      return { how: 'snap', experimental: true }
+    case 'cargo':
+    case 'pipx':
+    case 'npm':
+      return { how: source }
+    case 'arp':
+      return platform === 'win32' ? { how: 'winget', experimental: true } : none('Not supported on this system.')
+    case 'brew':
+    case 'brew_cask':
+      return platform === 'darwin' ? { how: 'brew', experimental: true } : none('Not supported on this system.')
+    case 'app_bundle':
+      return platform === 'darwin' && appPath && /\/Applications\/[^/]+\.app$/.test(appPath) ? { how: 'trash', experimental: true } : none('Only apps in an Applications folder can be moved to the Trash from here.')
+    case 'app_image':
+      return appPath && /\.appimage$/i.test(appPath) && appPath !== process.env.APPIMAGE ? { how: 'trash' } : none('Its file could not be found.')
+    case 'choco':
+      return none('Chocolatey removes apps only from an administrator command prompt, which Simple Manager doesn’t run.')
+    case 'scoop':
+      return none('Remove it with “scoop uninstall” in a terminal.')
+    case 'custom':
+      return none('It wasn’t installed by a package manager, so there is no safe way to remove it from here. Remove it the way it was installed.')
+    default:
+      return none('There is no supported way to remove this kind of app yet.')
+  }
+}
+
+/** sm-native's JSON, checked field by field; settings-only entries (shell dotfiles) are not apps. */
+export function toInventory(raw: unknown, platform: NodeJS.Platform = process.platform): Inventory {
+  const r = (raw ?? {}) as Record<string, unknown>
+  const apps: InstalledApp[] = []
+  for (const a of Array.isArray(r.apps) ? (r.apps as Record<string, unknown>[]) : []) {
+    const kind = a?.kind
+    if (kind !== 'desktop' && kind !== 'command_line' && kind !== 'source_build') continue
+    const id = str(a.id)
+    const nativeId = str(a.native_id)
+    const source = str(a.source)
+    if (!id || !nativeId || !source) continue
+    const appPath = str(a.path)
+    const gh = (a.github ?? null) as Record<string, unknown> | null
+    const conf = a.confidence
+    apps.push({
+      id,
+      name: str(a.name) ?? nativeId,
+      version: str(a.version),
+      source,
+      nativeId,
+      kind,
+      system: a.system === true,
+      repository: str(a.repository),
+      size: typeof a.install_size === 'number' ? a.install_size : null,
+      path: appPath,
+      publisher: str(a.publisher),
+      category: str(a.category),
+      github: gh ? str(gh.repo) : null,
+      confidence: conf === 'confirmed' || conf === 'probable' ? conf : 'unknown',
+      evidence: strs(a.evidence),
+      dataFolders: Array.isArray(a.locations) ? (a.locations as Record<string, unknown>[]).map((l) => str(l?.path)).filter((p): p is string => !!p) : [],
+      removal: removalSupport(source, nativeId, appPath, platform, str(a.name) ?? '')
+    })
+  }
+  return {
+    scannedAt: str(r.scanned_at) ?? new Date().toISOString(),
+    apps,
+    hiddenPackages: typeof r.hidden_packages === 'number' ? r.hidden_packages : 0,
+    notes: strs(r.notes)
+  }
+}
+
+let current: Inventory | null = null
+let scanning: Promise<Checked<Inventory>> | null = null
+
+async function scan(): Promise<Checked<Inventory>> {
+  // The scan waits up to 90 s for a package manager that is busy (dnf during automatic updates)
+  const r = await run(nativePath(), ['inventory'], { timeoutMs: 180_000, maxBytes: 64 * 1024 * 1024 }).catch((e: Error) => ({ code: null, stdout: '', stderr: e.message, timedOut: false }))
+  if (r.code !== 0) return { ok: false, message: r.timedOut ? 'The app scan took more than three minutes and was stopped.' : `The app scan failed: ${(r.stderr || 'no output').trim().slice(0, 300)}` }
+  try {
+    current = toInventory(JSON.parse(r.stdout))
+    return { ok: true, value: current }
+  } catch {
+    return { ok: false, message: 'The app scan gave an answer Simple Manager could not read.' }
+  }
+}
+
+export function inventory(refresh = false): Promise<Checked<Inventory>> {
+  if (current && !refresh) return Promise.resolve({ ok: true, value: current })
+  scanning ??= scan().finally(() => (scanning = null))
+  return scanning
+}
+
+// ---- removal ----
+
+interface Pending {
+  plan: RemovalPlan
+  app: InstalledApp
+  argv?: { tool: string; args: string[] }
+  expect?: string[]
+  expires: number
+}
+const pending = new Map<string, Pending>()
+const PLAN_LIFETIME = 15 * 60_000
+
+/** The fixed argv for removals that run as the user. `scope` is the Flatpak installation. */
+export function removalArgv(how: RemovalHow, source: string, nativeId: string, scope: 'user' | 'system' = 'user'): string[] | null {
+  if (!safeArg(nativeId)) return null
+  switch (how) {
+    case 'flatpak':
+      return ['uninstall', '-y', `--${scope}`, '--', nativeId]
+    case 'snap':
+      return ['remove', '--', nativeId]
+    case 'cargo':
+    case 'pipx':
+      return ['uninstall', '--', nativeId]
+    case 'npm':
+      return ['uninstall', '--global', '--', nativeId]
+    case 'brew':
+      return source === 'brew_cask' ? ['uninstall', '--cask', '--', nativeId] : ['uninstall', '--', nativeId]
+    case 'winget':
+      return ['uninstall', '--product-code', nativeId, '--exact', '--accept-source-agreements', '--disable-interactivity']
+    default:
+      return null
+  }
+}
+
+const TOOL: Partial<Record<RemovalHow, string>> = { flatpak: 'flatpak', snap: 'snap', cargo: 'cargo', pipx: 'pipx', npm: 'npm', brew: 'brew', winget: 'winget' }
+
+function toPlanPackages(raw: unknown): PlanPackage[] {
+  return (Array.isArray(raw) ? (raw as Record<string, unknown>[]) : []).map((p) => {
+    const role = p?.role
+    return {
+      name: String(p?.name ?? ''),
+      version: String(p?.version ?? ''),
+      arch: String(p?.arch ?? ''),
+      repo: String(p?.repo ?? ''),
+      summary: String(p?.summary ?? ''),
+      role: role === 'selected' || role === 'dependent' || role === 'unused' ? role : 'other'
+    }
+  })
+}
+
+async function flatpakScope(id: string): Promise<'user' | 'system' | null> {
+  const t = anyTool('flatpak')
+  if (!t) return null
+  const r = await run(t.path, ['list', '--app', '--columns=application,installation'])
+  for (const line of r.stdout.split('\n')) {
+    const [app, inst] = line.split('\t')
+    if (app === id) return inst?.trim() === 'user' ? 'user' : 'system'
+  }
+  return null
+}
+
+async function buildPlan(a: InstalledApp): Promise<Checked<Omit<Pending, 'expires'>>> {
+  if (a.removal.how === 'none') return { ok: false, message: a.removal.reason }
+  const how = a.removal.how
+  const plan: RemovalPlan = {
+    token: randomUUID(),
+    appId: a.id,
+    appName: a.name,
+    how,
+    packages: [{ name: a.nativeId, version: a.version ?? '', arch: '', repo: a.repository ?? '', summary: a.name, role: 'selected' }],
+    blocked: [],
+    notes: [],
+    needsPassword: false,
+    experimental: a.removal.experimental === true
+  }
+  if (how === 'packagekit') {
+    try {
+      const r = await call<{ plan: unknown; blocked: unknown; selected: unknown }>('packages.plan_remove', { name: a.nativeId }, 6 * 60_000)
+      plan.packages = toPlanPackages(r.plan)
+      plan.blocked = strs(r.blocked)
+      plan.needsPassword = true
+      plan.notes.push('Your settings and files in your home folder are kept.')
+      return { ok: true, value: { plan, app: a, expect: (Array.isArray(r.plan) ? (r.plan as { id?: unknown }[]) : []).map((p) => String(p.id)) } }
+    } catch (e) {
+      return { ok: false, message: (e as Error).message }
+    }
+  }
+  if (how === 'trash') {
+    plan.notes.push(`Moves ${a.path} to the Trash. You can put it back from there.`)
+    return { ok: true, value: { plan, app: a } }
+  }
+  const tool = anyTool(TOOL[how]!)
+  if (!tool) return { ok: false, message: `${TOOL[how]} is not installed, so it can’t remove this.` }
+  let scope: 'user' | 'system' = 'user'
+  if (how === 'flatpak') {
+    const s = await flatpakScope(a.nativeId)
+    if (!s) return { ok: false, message: `${a.name} is no longer installed. Scan again.` }
+    scope = s
+    plan.needsPassword = s === 'system'
+    plan.notes.push(`Its settings and data in ~/.var/app/${a.nativeId} are kept.`, 'Runtimes it used stay installed; other apps may share them.')
+  }
+  if (how === 'npm') {
+    const prefix = (await run(tool.path, ['config', 'get', 'prefix'])).stdout.trim()
+    const home = os.homedir()
+    if (!prefix || !(prefix === home || prefix.startsWith(home + path.sep))) plan.blocked.push(`It is installed for everyone (in ${prefix || 'an unknown folder'}). Simple Manager only removes npm tools installed in your home folder.`)
+  }
+  if (tool.scope === 'system' && (how === 'cargo' || how === 'pipx')) plan.notes.push(`Runs ${tool.path} as you.`)
+  if (how === 'snap') plan.needsPassword = true
+  const args = removalArgv(how, a.source, a.nativeId, scope)
+  if (!args) return { ok: false, message: 'Its name can’t be passed safely to a package manager.' }
+  return { ok: true, value: { plan, app: a, argv: { tool: tool.path, args } } }
+}
+
+export async function planRemoval(appId: string): Promise<Checked<RemovalPlan>> {
+  const inv = await inventory()
+  const a = inv.ok ? inv.value.apps.find((x) => x.id === appId) : undefined
+  if (!a) return { ok: false, message: 'That app is not in the list any more. Scan again.' }
+  const r = await buildPlan(a)
+  if (!r.ok) return r
+  for (const [k, p] of pending) if (p.expires < Date.now()) pending.delete(k)
+  pending.set(r.value.plan.token, { ...r.value, expires: Date.now() + PLAN_LIFETIME })
+  return { ok: true, value: r.value.plan }
+}
+
+async function execute(p: Pending): Promise<RemovalResult | null> {
+  const { plan, app: a } = p
+  if (plan.how === 'packagekit') {
+    try {
+      const r = await call<{ success: boolean; error: string | null; still_installed: boolean }>('packages.remove', { name: a.nativeId, expect: p.expect ?? [] }, 60 * 60_000)
+      if (!r.success && r.still_installed) return { outcome: 'failed', message: r.error ?? 'The package manager did not remove it.' }
+      return null
+    } catch (e) {
+      const err = e as Error
+      if (err instanceof SidecarError && err.code === 'not-authorized') return { outcome: 'cancelled', message: err.message }
+      if (err instanceof SidecarError && (err.code === 'changed' || err.code === 'blocked')) return { outcome: 'not-removed', message: err.message }
+      return { outcome: 'failed', message: err.message }
+    }
+  }
+  if (plan.how === 'trash') {
+    try {
+      await shell.trashItem(a.path!)
+      return null
+    } catch (e) {
+      return { outcome: 'failed', message: `Could not move it to the Trash: ${(e as Error).message}` }
+    }
+  }
+  const r = await run(p.argv!.tool, p.argv!.args, { timeoutMs: 30 * 60_000 })
+  if (r.code !== 0) {
+    const why = (r.stderr || r.stdout).trim().split('\n').slice(-3).join(' ').slice(0, 400)
+    return { outcome: 'failed', message: r.timedOut ? 'It took more than 30 minutes and was stopped.' : why || `It stopped with code ${r.code}.` }
+  }
+  return null
+}
+
+export async function remove(token: unknown): Promise<RemovalResult> {
+  const p = typeof token === 'string' ? pending.get(token) : undefined
+  if (typeof token === 'string') pending.delete(token)
+  if (!p || p.expires < Date.now()) return { outcome: 'not-removed', message: 'That review has expired. Review the removal again.' }
+  if (p.plan.blocked.length) return { outcome: 'not-removed', message: p.plan.blocked.join(' ') }
+  const name = p.app.name
+  const failed = await execute(p)
+  if (failed) {
+    activity.record('applications', `Remove ${name}`, failed.outcome === 'cancelled' ? 'cancelled' : 'failed', failed.message)
+    if (failed.outcome === 'not-removed') {
+      const again = await planRemoval(p.app.id)
+      if (again.ok) failed.plan = again.value
+    }
+    return failed
+  }
+  // Removed only if a fresh scan agrees
+  const inv = await inventory(true)
+  if (!inv.ok) {
+    activity.record('applications', `Remove ${name}`, 'info', `The package manager finished, but the check afterwards failed: ${inv.message}`)
+    return { outcome: 'failed', message: `The removal finished, but Simple Manager could not check the result: ${inv.message}` }
+  }
+  if (inv.value.apps.some((x) => x.id === p.app.id)) {
+    activity.record('applications', `Remove ${name}`, 'failed', 'Finished, but it is still installed')
+    return { outcome: 'failed', message: `The removal finished, but ${name} is still installed.` }
+  }
+  const extra = p.plan.packages.length - 1
+  activity.record('applications', `Removed ${name}`, 'ok', `${p.plan.how}${extra > 0 ? `, with ${extra} other package${extra === 1 ? '' : 's'}` : ''}`)
+  return { outcome: 'removed', message: `${name} was removed.` }
+}

@@ -25,7 +25,10 @@ Legend: **✅ Implemented** (tested on that platform) · **🧪 Implemented, CI-
 | Firewall | ⬜ M5 | ⬜ M5 | ⬜ M5 |
 | Network & Internet, DNS | ⬜ M5 | ⬜ M5 | ⬜ M5 |
 | Privacy | ⬜ M5 | ⬜ M5 | ⬜ M5 |
-| Applications | ⬜ M3 | ⬜ M3 | ⬜ M3 |
+| Applications: inventory | ✅ (Fedora 45 host; Ubuntu, Debian, Fedora in CI) | 🧪 | 🧪 |
+| Applications: remove system packages | ✅ PackageKit (Fedora/dnf5 and Debian/apt in containers) | — | — |
+| Applications: remove Flatpak, cargo, pipx, npm (home) | ✅ cargo (e2e, stand-in tool) · Flatpak, pipx, npm: 🧪 | 🧪 cargo, pipx, npm | 🧪 cargo, pipx, npm |
+| Applications: other removals | 🧪 Snap · AppImage to Trash | 🧪 winget | 🧪 Homebrew · app bundles to Trash |
 | Updates (universal) | ⬜ M4 | ⬜ M4 | ⬜ M4 |
 | Storage & Cleanup | ⬜ M6 | ⬜ M6 | ⬜ M6 |
 | Performance | ⬜ M6 | ⬜ M6 | ⬜ M6 |

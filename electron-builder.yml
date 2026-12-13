@@ -18,6 +18,10 @@ files:
   # the Linux window icon (src/main/index.ts imports it with ?asset); build resources aren't packed unless listed
   - resources/icon.png
 asar: true
+# sm-native, the app inventory (native/), built per architecture by scripts/build-native.ts
+extraResources:
+  - from: native/dist/${arch}
+    to: native
 linux:
   # deb and rpm take the maintainer and homepage from package.json; rpm also needs rpmbuild
   target: [AppImage, deb, rpm]
@@ -29,7 +33,7 @@ linux:
   extraResources:
     - from: py
       to: py
-      filter: ['sm_py.py', 'vendor/**/*.py']
+      filter: ['sm_py.py', 'packagekit.py', 'vendor/**/*.py']
 deb:
   # electron-builder's default list plus ALSA and GBM, which Electron links against (absent on minimal installs);
   # then the sidecar (python3, GObject) and the administrator helper (pkexec)

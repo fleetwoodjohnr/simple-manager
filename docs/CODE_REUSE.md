@@ -15,16 +15,19 @@ The original repositories are never modified. Code is copied at the commit below
 | Fedora Firewall GUI `5307b4d` | same | tests `test_security_findings.py`, `test_protonvpn.py` | `py/tests/firewall_gui/` | none |
 | Fedora Firewall GUI `5307b4d` | same | `firewall-gui-helper` design and rules, polkit policy | `packaging/helper/simple-manager-helper`, `packaging/polkit/app.simplemanager.helper.policy` | New verbs (`version`, `nft-state`); its DNS/crypto/SSH verbs arrive in M5; policy limited to active sessions |
 
+| Simple Setup `11774ac` (tag v0.5.0) | MIT OR Apache-2.0 | `simple-setup-core`: `discovery::scan` (every OS: package managers, Flatpak, Snap, AppImages, cargo/pipx/npm, Windows installed apps, Homebrew, app bundles; deduplication, evidence, confidence) | `native/` (`sm-native inventory`), a git dependency pinned by commit | Used unchanged. The crate also brings encryption and pairing code (age, spake2, mdns-sd) that `sm-native` never calls: the linker drops it (an unstripped build has none of their symbols), which is why `scripts/audit-native.sh` ignores two advisories in those crates |
+| Package Uninstaller GUI `07e51ba` | GPL-3.0-or-later (relicensed by author) | `dependency_graph._read_protected` (`/etc/dnf/protected.d`) | `py/packagekit.py` `dnf_protected` | Also reads dnf5's `protected_packages` drop-ins, which PackageKit's dnf5 backend doesn't enforce. The rest of the uninstaller is superseded rather than copied: the list comes from Simple Setup's discovery; what a removal does comes from PackageKit's simulation (the real transaction, on any distribution, rather than an estimate from the rpm graph); user-level removals are one fixed argv each (`src/main/apps.ts`). Its `pkexec dnf5` and `pkexec npm` paths are deliberately not reused (arbitrary privileged commands) |
+
 Planned reuse, added to this table as each piece is copied:
 
 | Source (commit) | License | What | Milestone |
 |---|---|---|---|
 | Fedora Firewall GUI `5307b4d` | GPL-3.0-or-later (relicensed by author) | the helper's DNS, crypto-policy and SSH verbs; `test_local_names.py` | M5 |
-| Package Uninstaller GUI `07e51ba` | GPL-3.0-or-later (relicensed by author) | `pkgcenter/backends/*`, `dependency_graph.py`, `permissions/*`, `command_runner.py` | M2, M3 |
+| Package Uninstaller GUI `07e51ba` | GPL-3.0-or-later (relicensed by author) | `permissions/*` (Flatpak permission overrides) | M3 |
 | Desktop Studio `52ad632` | GPL-3.0-or-later | GNOME Shell extension, `desktop-studiod`, `customize/*`, CLIVE | M7 |
-| Simple Setup `356dd18` | MIT OR Apache-2.0 | `simple-setup-core` crate as a pinned git dependency | M3, M4 |
+| Simple Setup (public tag) | MIT OR Apache-2.0 | `simple-setup-core` `catalog` (GitHub asset picking, version comparison, verified downloads) and `installers` | M4 |
 | Windows Firewall & Hardening `71a5560` | MIT (© 2026 jrf) | Windows Firewall, Defender and hardening logic | M5 |
 
 ## Third-party dependencies
 
-Runtime: `electron-updater` (MIT). Everything else is bundled at build time: React, Radix, zustand, lucide-react (all MIT/ISC). Each release includes a CycloneDX SBOM (`simple-manager-sbom.cdx.json`) listing exact versions.
+Runtime: `electron-updater` (MIT). Everything else is bundled at build time: React, Radix, zustand, lucide-react (all MIT/ISC). Each release includes a CycloneDX SBOM (`simple-manager-sbom.cdx.json`) listing exact versions of the JavaScript dependencies. `sm-native`'s Rust dependencies are pinned in `native/Cargo.lock` (built with `--locked`) and audited against RustSec in CI (`scripts/audit-native.sh`); the SBOM does not list them yet.

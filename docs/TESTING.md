@@ -7,8 +7,10 @@
 | Types | `npm run typecheck` | main/preload (`tsconfig.node.json`) and renderer, shared code and tests (`tsconfig.web.json`) |
 | Python | `npm run test:py` | the sidecar protocol, the helper's ruleset summary and argument refusal, and 29 original tests of the reused firewall code |
 | Helper (container) | `scripts/test-helper-container.sh` | `simple-manager-helper nft-state` as root in a throwaway Fedora container with its own network namespace, against real rulesets |
-| Unit | `npm test` | detection parsers, settings validation, redaction, CSV, palette search, statuses, signed release information, version ordering |
-| End-to-end | `npm run e2e:headless` | the built app under Xvfb: Overview facts, 17 sections, unbuilt sections have no controls, palette, Advanced mode, activity + CSV export + persistence after restart, axe WCAG 2.2 AA in light and dark (screenshots with `SM_SHOTS=<dir>`) |
+| PackageKit (containers) | `scripts/test-packagekit-container.sh [fedora\|debian]` | as an ordinary user, with a text polkit agent answering for the sidecar: name checks, plans (dependents, packages nothing else needs), refusals by the package manager and by Simple Manager's own checks before any prompt, a changed plan refused, a wrong password removing nothing, the right one removing and verifying. Fedora 45 (dnf5) and Debian 13 (apt) |
+| Rust audit | `scripts/audit-native.sh` | RustSec advisories for `native/Cargo.lock` (two documented exceptions in code the binary doesn't contain) |
+| Unit | `npm test` | detection parsers, settings validation, redaction, CSV, palette search, statuses, signed release information, version ordering, inventory mapping, removal support and argv, packaged binary architecture |
+| End-to-end | `npm run e2e:headless` (needs `npm run build:native` once) | the built app under Xvfb: Overview facts, 17 sections, unbuilt sections have no controls, palette, Advanced mode, activity + CSV export + persistence after restart, Applications (real inventory; removing a cargo tool in a throwaway home with a stand-in `cargo` that records its arguments), axe WCAG 2.2 AA in light and dark (screenshots with `SM_SHOTS=<dir>`) |
 | Packaged | `SM_PACKAGED=<executable> xvfb-run -a npx playwright test` | the same against a packaged build, plus update refusal: missing release information, untrusted key; neither downloads the installer |
 | Real update | `SM_REAL_UPDATE_APPIMAGE=<older published AppImage> SM_REAL_UPDATE_EXPECT=<new version> xvfb-run -a npx playwright test real-update` | after publishing: the older release updates itself from GitHub with the offline key, and the installed file matches the new `SHA256SUMS` |
 | Update rehearsal | `scripts/update-rehearsal.sh` | the full update path with a throwaway trusted key: a good release is verified and offered for restart, and closing the window installs it (Linux: replaces a stand-in AppImage and runs the new copy); a tampered download is refused. Run before each release |
@@ -17,11 +19,11 @@ Tests run with a throwaway user data folder (`SIMPLE_MANAGER_USER_DATA`) and the
 
 ## The rule for disruptive tests
 
-Anything that changes the firewall, DNS, packages, encryption, boot settings or system services is tested in a podman container or a qemu/libvirt VM, **never on the development machine**. That covers the privileged helper (M2 onward), the package backends and the firewall round trips. Each milestone adds its container recipe here.
+Anything that changes the firewall, DNS, packages, encryption, boot settings or system services is tested in a podman container or a qemu/libvirt VM, **never on the development machine**. That covers the privileged helper (M2 onward), the package backends and the firewall round trips. Each milestone adds its container recipe here: M2 `test-helper-container.sh`, M3 `test-packagekit-container.sh`. On the host, the Applications tests only read the real inventory; the removal test runs in a throwaway home with a stand-in tool.
 
 ## CI
 
-`.github/workflows/ci.yml` runs every suite above, except the rehearsal, on Linux x64, Linux ARM64, Windows and macOS. It then installs the deb and rpm into clean Ubuntu 22.04/24.04, Debian 13 and Fedora 44/45 containers and checks that every shared library resolves.
+`.github/workflows/ci.yml` runs every suite above, except the rehearsal, on Linux x64, Linux ARM64, Windows and macOS (the containers and the Rust audit on Linux x64). It builds `sm-native` for each architecture (Windows arm64 and macOS x64 cross-built) and reads each packaged binary's header to check it matches its app. It then installs the deb and rpm into clean Ubuntu 22.04/24.04, Debian 13 and Fedora 44/45 containers, checks that every shared library resolves, and runs the inventory there.
 
 ## Manual checks recorded
 
@@ -35,3 +37,6 @@ Anything that changes the firewall, DNS, packages, encryption, boot settings or 
 | 2026-12-13 | v0.1.0 release: `sign-release.sh` provenance check | 21/21 files verified |
 | 2026-12-13 | v0.1.0 published `release-meta.json` against the built-in key; AppImage against `SHA256SUMS` | valid; OK |
 | 2026-12-13 | Real update: published 0.1.0 AppImage → 0.2.0 from GitHub (`real-update.spec.ts`) | pass; no files written outside the AppImage's folder |
+| 2026-12-13 | `sm-native inventory` on Fedora 45: 79 apps in 3 s, against `rpm -qa`, `flatpak list` and `~/.cargo/.crates2.json` | match |
+| 2026-12-13 | PackageKit probes (Fedora 45, Debian 13 containers): unprivileged simulate works; the real removal prompts only with interactive authorization; dnf5 answers refused removals with an empty plan; recursive `RequiredBy` spins forever on dnf5 | recorded in `py/packagekit.py` |
+| 2026-12-13 | Applications screenshots read back (list, details, removal review) | correct |
