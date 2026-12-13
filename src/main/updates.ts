@@ -191,7 +191,7 @@ async function check(force: boolean, refresh: boolean): Promise<Checked<UpdateLi
   // GitHub apps need the installed versions: a fresh scan when checking again (after an update, too)
   const inv = await inventory(refresh)
   if (inv.ok) {
-    const gh = await github.items(inv.value.apps)
+    const gh = await github.items(inv.value.apps, refresh)
     items.push(...gh.items)
     problems.push(...gh.problems)
     checked.push('GitHub and Simple Suite apps')

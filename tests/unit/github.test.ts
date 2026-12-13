@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { InstalledApp } from '../../src/shared/ipc-types'
-import { movedId, parseRepo, target, upstreamVersion } from '../../src/main/github'
+import { movedId, parseRepo, target, upstreamVersion, versionIn } from '../../src/main/github'
 
 const app = (o: Partial<InstalledApp>): InstalledApp => ({ id: 'x', name: 'X', version: '1.0', source: 'rpm', nativeId: 'x', kind: 'desktop', system: false, repository: null, size: null, path: null, publisher: null, category: null, github: null, confidence: 'probable', evidence: [], dataFolders: [], removal: { how: 'none', reason: '' }, ...o })
 
@@ -17,6 +17,14 @@ describe('GitHub apps', () => {
     expect(upstreamVersion('2:1.4.0-3.fc45', 'rpm')).toBe('1.4.0')
     expect(upstreamVersion('1.2.3-1ubuntu2', 'dpkg')).toBe('1.2.3')
     expect(upstreamVersion('1.0.0-beta.1', 'app_image')).toBe('1.0.0-beta.1')
+  })
+
+  it('finds the release version in a signed file name, whole', () => {
+    expect(versionIn('Simple-Vault_1.4.0_linux-x86_64.AppImage', '1.4.0')).toBe(true)
+    expect(versionIn('simple-pod-0.5.0-1.x86_64.rpm', '0.5.0')).toBe(true)
+    expect(versionIn('Simple-Vault_1.3.0_linux-x86_64.AppImage', '1.4.0')).toBe(false) // an old release re-tagged
+    expect(versionIn('Simple-Vault_1.4.0_linux-x86_64.AppImage', '1.4')).toBe(false)
+    expect(versionIn('Simple-Vault_11.4.0_linux-x86_64.AppImage', '1.4.0')).toBe(false)
   })
 
   it('follows an AppImage to its new file name', () => {

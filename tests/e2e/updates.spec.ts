@@ -215,3 +215,61 @@ test('github app: add, refuse a file that fails its checksum, update an AppImage
   expect(readdirSync(path.join(userData, 'downloads'))).toEqual([]) // the checked download is gone once installed
   await quit(app)
 })
+
+test('simple suite: a release is used only through its signed checksum list', async () => {
+  test.skip(process.platform !== 'linux', 'AppImages are Linux-only')
+  test.setTimeout(600_000)
+  // Simple Vault 1.4.0's real SHA256SUMS and minisign signature; the AppImage itself is a stand-in (its checksum can't match)
+  const fixture = (f: string) => readFileSync(path.join(__dirname, '..', 'unit', 'fixtures', 'signatures', f))
+  const sums = fixture('vault.sums'), sig = fixture('vault.minisig')
+  const arch = process.arch === 'arm64' ? 'aarch64' : 'x86_64'
+  const home = tempDir('sm-home-')
+  const apps = path.join(home, 'Applications')
+  mkdirSync(apps, { recursive: true })
+  const old = path.join(apps, `Simple-Vault_1.3.0_linux-${arch}.AppImage`)
+  writeFileSync(old, '#!/bin/sh\n', { mode: 0o755 })
+  const userData = tempDir('sm-profile-')
+  writeFileSync(path.join(userData, 'github-apps.json'), JSON.stringify([{ repo: 'fleetwoodjohnr/simple-vault', appId: `appimage:${old}`, name: 'Simple Vault', channel: 'stable', pattern: null, version: null }]))
+  const base = 'https://github.com/fleetwoodjohnr/simple-vault/releases/download'
+  const release = (tag: string, file: string) => ({
+    tag_name: tag, draft: false, prerelease: false, body: '', published_at: '2026-12-01T00:00:00Z', html_url: `https://github.com/fleetwoodjohnr/simple-vault/releases/tag/${tag}`,
+    assets: [
+      { name: file, size: 4096, digest: null, browser_download_url: `${base}/${tag}/${file}` },
+      { name: 'SHA256SUMS', size: sums.length, digest: null, browser_download_url: `${base}/${tag}/SHA256SUMS` },
+      { name: 'SHA256SUMS.minisig', size: sig.length, digest: null, browser_download_url: `${base}/${tag}/SHA256SUMS.minisig` }
+    ]
+  })
+  const file = `Simple-Vault_1.4.0_linux-${arch}.AppImage`
+  const files = (tag: string, list: Buffer) => ({ [`${base}/${tag}/SHA256SUMS`]: list.toString('base64'), [`${base}/${tag}/SHA256SUMS.minisig`]: sig.toString('base64'), [`${base}/${tag}/${file}`]: Buffer.from('stand-in').toString('base64') })
+  const { app, page } = await launch({ userData, env: { HOME: home, XDG_DATA_HOME: path.join(home, '.local', 'share') } })
+  const offer = async (rel: unknown, f: Record<string, string>) => {
+    await app.evaluate((_e, d) => Object.assign((globalThis as unknown as { smGithub: typeof d }).smGithub, d), { releases: { 'fleetwoodjohnr/simple-vault': [rel] }, files: f })
+  }
+  await fakeGithub(app, {})
+  const review = async (tag: string, expected: string | RegExp) => {
+    await page.getByRole('button', { name: 'Check again' }).click()
+    await expect(page.getByRole('button', { name: `Simple-Vault GitHub release · 1.3.0 → ${tag}` })).toBeVisible({ timeout: 300_000 }) // the name the AppImage gives
+    const mine = page.getByRole('checkbox', { name: 'Update Simple-Vault' })
+    await mine.check()
+    await page.getByRole('button', { name: 'Review 1 update…' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Review updates' })
+    await expect(dialog.getByRole('region', { name: 'GitHub' })).toContainText(expected, { timeout: 120_000 })
+    await expect(dialog.getByRole('button', { name: 'Update', exact: true })).toBeDisabled()
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+  }
+  await page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: /^Updates/ }).click()
+  await expect(page.getByText(/available · checked|No updates from .+ · checked/)).toBeVisible({ timeout: 300_000 })
+
+  // A changed list: the signature fails, nothing is downloaded
+  const changed = Buffer.from(sums.toString('utf8').replace(/^[0-9a-f]{8}/, '00000000'))
+  await offer(release('v1.4.0', file), files('v1.4.0', changed))
+  await review('v1.4.0', 'The v1.4.0 checksum list isn’t signed with Simple Vault’s key, so the release isn’t used.')
+  // The signed 1.4.0 files re-tagged as 1.5.0: refused, the tag isn't signed but the file names are
+  await offer(release('v1.5.0', file), files('v1.5.0', sums))
+  await review('v1.5.0', `${file} isn’t a file of version 1.5.0, so it isn’t used.`)
+  // The real release: the signed list is used, and the stand-in file fails its signed checksum
+  await offer(release('v1.4.0', file), files('v1.4.0', sums))
+  await review('v1.4.0', 'doesn’t match its published checksum, so it was deleted and not used')
+  expect(statSync(old).isFile()).toBe(true)
+  await app.close()
+})

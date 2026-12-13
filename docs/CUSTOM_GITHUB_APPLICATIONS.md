@@ -43,7 +43,7 @@ Checked without adding them, on the stable channel: Simple Cell, Docs, Viz, CAD,
 ## Not yet
 
 - Private repositories (needs a token you give, kept with the system's secret storage).
-- Release signatures and trusted signing keys: downloads are trusted on GitHub's digest and the release's checksum list. Simple Suite apps that publish signed release information (Simple Vault's `release-meta.json`) aren't checked against their keys yet.
+- Signatures for projects you add: their downloads are trusted on GitHub's digest and the release's checksum list. Only the Simple Suite projects that sign their releases (Simple Vault, Simple Budget, SimpleCAD, Simple Pod) are checked against signing keys, pinned in Simple Manager (see UPDATE_SECURITY.md).
 - Coordinating with an app's own updater: nothing stops an app from updating itself at the same moment (PackageKit's lock keeps package installs one at a time).
 - Recognizing Simple Suite apps on Windows and macOS (only RPMs, debs and AppImages on Linux), and installing release files there.
 - Update frequency and automatic updates (M4, later parts).

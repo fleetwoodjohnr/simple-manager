@@ -68,7 +68,9 @@ Part 2, GitHub and Simple Suite apps:
 - ✅ **GitHub apps dialog**: a GitHub address → the installed app it updates (apps that name the project first), channel, optional file pattern, the version for apps that don't say → the release, the file, why it was chosen and what it is checked against → added. Only apps a release file can replace: RPMs installed from a file (not from a repository), debs, AppImages; Flatpaks, Snaps and Homebrew keep their own updates.
 - ✅ **Simple Suite apps** are checked without being added: Simple Cell, Docs, Viz, CAD, Setup, Budget, Vault and Pod, when the package's own metadata names the same repository (all but Budget, Connect and Share do on this machine).
 - 🧪 Windows and macOS: GitHub apps are checked and listed (experimental); installing their files isn't built yet, so they are marked as such.
-- Not yet: release signatures and trusted signing keys (Simple Suite's signed release information), coordinating with an app's own updater, Simple Suite apps on Windows and macOS.
+- ✅ **Signed Simple Suite releases**: Simple Vault, Simple Budget, SimpleCAD and Simple Pod releases are used only through their signed checksum list, against keys pinned in Simple Manager (minisign, Ed25519, SSHSIG); a re-tagged old release is refused. Unit tests with each project's real signatures; e2e with Simple Vault 1.4.0's: a changed list refused, the release re-tagged as 1.5.0 refused, the signed checksum used.
+- ✅ **Check again** asks GitHub again (with the ETag, so an unchanged list doesn't count against the rate limit) instead of using the 10-minute cache.
+- Not yet: coordinating with an app's own updater, Simple Suite apps on Windows and macOS.
 - ⬜ Next: private repositories (a token you give, kept with the system's secret storage), Windows (winget), developer tools, automatic update policies, custom update sources.
 ## M5 — Security Center, Firewall, DNS, Encryption, Privacy ⬜
 ## M6 — Storage, Performance, Hardware, Startup ⬜

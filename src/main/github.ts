@@ -13,6 +13,7 @@ import type { Checked, GithubApp, GithubLookup, InstalledApp, UpdateItem, Update
 import { inventory, nativePath } from './apps'
 import { run } from './exec'
 import { call, SidecarError } from './sidecar'
+import { listed, SIGNERS, signed, type Signer } from './signatures'
 import { atomicWrite, readJson, userFile } from './store'
 
 export const REPO_RE = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9._-]{1,100}$/
@@ -168,8 +169,46 @@ export async function choose(repo: string, opts: { channel: 'stable' | 'beta'; p
   return c
 }
 
-/** The SHA-256 to trust, from GitHub's digest and/or the release's checksum list (they must agree). */
-async function checksum(c: Choice): Promise<{ sha256: string; by: string }> {
+const signerOf = (repo: string): Signer | undefined => SIGNERS[repo.toLowerCase()]
+
+async function bytes(url: string, limit: number): Promise<Buffer> {
+  if (!/^https:\/\/github\.com\//.test(url)) throw new Error('The release file is not on github.com.')
+  const r = await get(url, 'application/octet-stream', limit)
+  const b = r.ok ? Buffer.from(await r.arrayBuffer()) : null
+  if (!b || b.length > limit) throw new Error(`Couldn’t download ${url.split('/').pop()} (${r.status}).`)
+  return b
+}
+
+/** A pinned project's file: only through its signed checksum list, and only if the signed file name carries the
+ * release's version (the tag isn't signed: an old signed release re-tagged as newer is refused). */
+async function signedChecksum(repo: string, s: Signer, c: Choice): Promise<{ sha256: string; by: string }> {
+  const version = c.tag.replace(/^v/i, '')
+  const { sums: sumsName, sig: sigName } = s.files(version)
+  const rel = (await releases(repo)).find((r) => (r as { tag_name?: unknown }).tag_name === c.tag) as { assets?: { name: string; browser_download_url: string }[] } | undefined
+  const url = (n: string) => rel?.assets?.find((a) => a.name === n)?.browser_download_url
+  const sumsUrl = url(sumsName), sigUrl = url(sigName)
+  if (!sumsUrl || !sigUrl) throw new Error(`The ${c.tag} release has no signed checksum list (${sumsName} and ${sigName}), so it isn’t used.`)
+  const [sums, sig] = await Promise.all([bytes(sumsUrl, 1024 * 1024), bytes(sigUrl, 64 * 1024)])
+  if (!signed(s, sums, sig)) throw new Error(`The ${c.tag} checksum list isn’t signed with ${s.name}’s key, so the release isn’t used.`)
+  const sha = listed(sums, c.asset.name)
+  if (!sha) throw new Error(`${s.name}’s signed checksum list doesn’t name ${c.asset.name}, so it isn’t used.`)
+  const digest = c.asset.sha256.replace(/^sha256:/, '').toLowerCase()
+  if (digest && digest !== sha) throw new Error(`GitHub’s digest and ${s.name}’s signed checksum list disagree about ${c.asset.name}; it isn’t used.`)
+  if (!versionIn(c.asset.name, version)) throw new Error(`${c.asset.name} isn’t a file of version ${version}, so it isn’t used.`)
+  return { sha256: sha, by: `${s.name}’s signed checksum list` }
+}
+
+/** The version appears in the file name as a whole version (1.4 is not in 1.4.0). */
+export function versionIn(name: string, version: string): boolean {
+  const v = version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return new RegExp(`(?<![0-9A-Za-z.])${v}(?![.]?[0-9A-Za-z])`).test(name)
+}
+
+/** The SHA-256 to trust: a pinned project's signed checksum list; otherwise GitHub's digest and/or the release's
+ * checksum list (they must agree). */
+async function checksum(repo: string, c: Choice): Promise<{ sha256: string; by: string }> {
+  const s = signerOf(repo)
+  if (s) return signedChecksum(repo, s, c)
   let list: string | null = null
   if (c.asset.sums_url) {
     const r = await get(c.asset.sums_url, 'application/octet-stream', 1024 * 1024)
@@ -225,7 +264,8 @@ const found = new Map<string, Found>()
 const mb = (n: number | null) => (n === null ? null : `${(n / 1e6).toFixed(1)} MB`)
 
 /** Updates for tracked GitHub apps and recognized Simple Suite apps. */
-export async function items(apps: InstalledApp[]): Promise<{ items: UpdateItem[]; problems: string[] }> {
+export async function items(apps: InstalledApp[], fresh = false): Promise<{ items: UpdateItem[]; problems: string[] }> {
+  if (fresh) for (const c of cache.values()) c.at = 0 // checking again asks GitHub again (with the ETag: an unchanged list doesn't count against the limit)
   const wanted: { a: InstalledApp; g: Pick<GithubApp, 'repo' | 'channel' | 'pattern' | 'version'> }[] = []
   const mine = await tracked()
   const problems: string[] = []
@@ -275,7 +315,7 @@ export async function items(apps: InstalledApp[]): Promise<{ items: UpdateItem[]
         issued: c.published_at,
         size: mb(c.asset.size),
         links: c.html_url ? [c.html_url] : [],
-        blocked: !c.asset.sha256 && !c.asset.sums_url ? `The project publishes no checksum for ${c.asset.name}, so Simple Manager can’t check it.` : t.how ? null : 'Simple Manager can’t install release files on this system yet. Get it from the release page.',
+        blocked: !signerOf(g.repo) && !c.asset.sha256 && !c.asset.sums_url ? `The project publishes no checksum for ${c.asset.name}, so Simple Manager can’t check it.` : t.how ? null : 'Simple Manager can’t install release files on this system yet. Get it from the release page.',
         skipped: false,
         experimental: process.platform !== 'linux'
       })
@@ -300,7 +340,7 @@ export async function plan(chosen: UpdateItem[], group: UpdatePlanGroup): Promis
       continue
     }
     try {
-      const { sha256, by } = await checksum(f.choice)
+      const { sha256, by } = await checksum(f.repo, f.choice)
       const file = await download(f.choice, sha256)
       group.notes.push(`${item.name}: ${f.choice.asset.name}, downloaded and checked against ${by}.`)
       if (f.target.note) group.notes.push(`${item.name}: ${f.target.note}`)
@@ -400,7 +440,8 @@ export async function lookup(input: unknown): Promise<Checked<GithubLookup>> {
     if (refusal) throw new Error(refusal)
     const c = await choose(repo, { channel, pattern, format: t?.format ?? null, installed: version })
     if (t?.format && c.asset.format !== t.format) throw new Error(`${c.asset.name} isn’t ${t.format === 'appimage' ? 'an AppImage' : `a .${t.format} package`}, which is how ${chosen!.name} is installed. Change the file pattern.`)
-    const sums = c.asset.sha256 ? 'GitHub’s digest' + (c.asset.sums_url ? ' (and the release’s checksum list, when updating)' : '') : c.asset.sums_url ? 'the release’s checksum list' : null
+    const signer = signerOf(repo)
+    const sums = signer ? `${signer.name}’s signed checksum list, when updating` : c.asset.sha256 ? 'GitHub’s digest' + (c.asset.sums_url ? ' (and the release’s checksum list, when updating)' : '') : c.asset.sums_url ? 'the release’s checksum list' : null
     return { ok: true, value: { repo, appId: chosen?.id ?? null, candidates, release: c.tag, prerelease: c.prerelease, file: c.asset.name, detail: c.asset.detail, checksum: sums, installed: version, order: c.order, how: t?.how ?? null } }
   } catch (e) {
     return { ok: true, value: { repo, appId: chosen?.id ?? null, candidates, release: null, prerelease: false, file: null, detail: (e as Error).message, checksum: null, installed: version, order: null, how: t?.how ?? null } }
