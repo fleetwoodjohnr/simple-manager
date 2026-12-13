@@ -36,8 +36,8 @@ electron-updater's sha512 comes from the same release as the download. Anyone wh
 
 Simple Manager updates an app only through the source that installed it, and trusts that source's own signatures:
 
-- **System packages** (Linux): PackageKit, with its only-trusted flag. Because that flag still accepts repositories configured without signature checks (`gpgcheck=0`, `[trusted=yes]`), Simple Manager reads the repository settings itself and refuses updates from them. The plan is PackageKit's own simulation, shown before anything changes, and re-checked right before the update.
-- **Flatpak**: Flatpak verifies its remotes' GPG signatures; remotes with signature checks turned off (`no-gpg-verify`) are refused.
+- **System packages** (Linux): PackageKit, with its only-trusted flag. Because that flag still accepts repositories configured without signature checks (`gpgcheck=0`, `[trusted=yes]`), Simple Manager checks each repository itself and fails closed: an update is allowed only when dnf5's effective settings (`dnf5 --dump-repo-config`, which covers every repository folder and drop-in) say package signatures are checked, or, with apt, when the package's source isn't marked trusted and no insecure option is set. A repository it can't find is refused too. The plan is PackageKit's own simulation, shown before anything changes, and re-checked right before the update.
+- **Flatpak**: Flatpak verifies its remotes' GPG signatures; remotes with signature checks turned off (`no-gpg-verify`) are refused. The review reads the exact commit offered and compares its sandbox permissions with the installed version's; new access is listed, and the update installs that commit (`flatpak update --commit=`) and is checked afterwards, so a newer one published in the meantime isn't taken unreviewed.
 - **Homebrew** (experimental): Homebrew's own checksums.
 
 Nothing is matched by name: each update comes from the package manager that owns the app. GitHub and Simple Suite sources, which Simple Manager has to verify itself, come later in M4.

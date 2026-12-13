@@ -274,7 +274,7 @@ const CATEGORY: [PermCategory, string][] = [
   ['devices', 'Devices'],
   ['features', 'Other']
 ]
-function permLabel(category: PermCategory, item: string): string {
+export function permLabel(category: PermCategory, item: string): string {
   const [base, mode] = category === 'filesystems' ? item.split(/:(?=ro$|rw$|create$)/) : [item]
   const name = PERM[`${category}:${base}`] ?? base
   return mode === 'ro' ? `${name} (read only)` : mode === 'create' ? `${name} (created if missing)` : name

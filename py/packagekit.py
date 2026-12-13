@@ -14,7 +14,8 @@ Verified in Fedora 45 and Debian 13 containers (scripts/test-packagekit-containe
 Updates work the same way: the list, its details and a simulation need no password; the update runs only if a fresh
 simulation matches the reviewed one, with PackageKit's only-trusted flag. That flag is not enough on its own: dnf5's
 backend installed a package from a repository with `gpgcheck=0`, and apt's from one marked `[trusted=yes]`, so updates
-from such repositories are refused here.
+are refused here unless the repository's settings (dnf5's effective configuration; apt's sources and options) show that
+signatures are checked.
 dnf5 also reports every update as plain "available", without bugfix/security types: security is then *unknown*
 unless the advisory lists CVEs.
 """
@@ -51,9 +52,9 @@ NAME_RE = re.compile(r"^[A-Za-z0-9_+.@:][A-Za-z0-9_+.@:~-]{0,255}$")
 DNF_PROTECTED = "/etc/dnf/protected.d"
 DNF5_CONF_DIRS = ["/usr/share/dnf5/libdnf.conf.d", "/etc/dnf/libdnf.conf.d"]
 DNF_CONF_FILES = ["/etc/dnf/dnf.conf"]
-DNF_REPO_DIRS = ["/etc/yum.repos.d"]
-APT_SOURCES = ["/etc/apt/sources.list", "/etc/apt/sources.list.d"]
 APT_GET = "/usr/bin/apt-get"
+APT_CONFIG = "/usr/bin/apt-config"
+DNF5 = "/usr/bin/dnf5"
 # A package-id PackageKit gave us: name;version;arch;data
 ID_RE = re.compile(r"^[A-Za-z0-9_+.@:][A-Za-z0-9_+.@:~-]{0,255};[A-Za-z0-9_.+:~^-]{1,128};[A-Za-z0-9_]{0,32};[A-Za-z0-9_.:@+-]{0,256}$")
 
@@ -380,39 +381,39 @@ def _on(value):
     return str(value).strip().lower() in ("1", "true", "yes", "on")
 
 
-def dnf_unsigned_repos(repo_dirs=DNF_REPO_DIRS, conf_files=DNF_CONF_FILES):
-    """Repository ids whose package signatures dnf doesn't check (`gpgcheck`/`pkg_gpgcheck` off; dnf5's default is
-    off, so a repository that doesn't turn it on is unsigned unless dnf.conf does)."""
-    default = False
-    for f in conf_files:
-        c = configparser.ConfigParser(interpolation=None, strict=False)
-        try:
-            c.read(f, encoding="utf-8")
-        except configparser.Error:
+def parse_dnf5_repo_dump(text):
+    """`dnf5 --dump-repo-config='*'` → {repo id: whether package signatures are checked} (dnf5's effective settings,
+    wherever the repository is defined: /etc/yum.repos.d, /etc/distro.repos.d, /usr/share/dnf5/repos.d…)."""
+    out, repo = {}, None
+    for line in text.splitlines():
+        m = re.match(r'^=+ "(.+)" repository configuration: =+$', line)
+        if m:
+            repo = m.group(1)
+            out[repo] = False
             continue
-        for key in ("gpgcheck", "pkg_gpgcheck"):
-            if c.has_option("main", key):
-                default = _on(c.get("main", key))
-    unsigned = set()
-    for d in repo_dirs:
-        try:
-            files = sorted(os.path.join(d, f) for f in os.listdir(d) if f.endswith(".repo"))
-        except OSError:
-            continue
-        for f in files:
-            c = configparser.ConfigParser(interpolation=None, strict=False)
-            try:
-                c.read(f, encoding="utf-8")
-            except configparser.Error:
-                continue
-            for repo in c.sections():
-                checked = default
-                for key in ("gpgcheck", "pkg_gpgcheck"):
-                    if c.has_option(repo, key):
-                        checked = _on(c.get(repo, key))
-                if not checked:
-                    unsigned.add(repo)
-    return unsigned
+        key, sep, value = line.partition("=")
+        if repo and sep and key.strip() == "pkg_gpgcheck":
+            out[repo] = _on(value)
+    return out
+
+
+def dnf5_repo_signing():
+    try:
+        r = subprocess.run([DNF5, "--dump-repo-config=*"], capture_output=True, text=True, timeout=60,
+                           env={"PATH": "/usr/bin:/bin", "LC_ALL": "C.UTF-8"})
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    return parse_dnf5_repo_dump(r.stdout) if r.returncode == 0 else {}
+
+
+def parse_apt_config(text):
+    """`apt-config dump` lines (`Key "value";`) → dict."""
+    out = {}
+    for line in text.splitlines():
+        m = re.match(r'^(\S+) "(.*)";$', line)
+        if m:
+            out[m.group(1)] = m.group(2)
+    return out
 
 
 def parse_apt_sources(files):
@@ -437,7 +438,13 @@ def parse_apt_sources(files):
     return [u.rstrip("/") for u in uris]
 
 
-def apt_source_files(paths=APT_SOURCES):
+def apt_source_paths(config):
+    """Where apt reads its sources, from `apt-config dump` (default /etc/apt/sources.list and sources.list.d)."""
+    root = os.path.join(config.get("Dir", "/"), config.get("Dir::Etc", "etc/apt"))
+    return [os.path.join(root, config.get("Dir::Etc::sourcelist", "sources.list")), os.path.join(root, config.get("Dir::Etc::sourceparts", "sources.list.d"))]
+
+
+def apt_source_files(paths):
     out = []
     for p in paths:
         files = [p] if os.path.isfile(p) else [os.path.join(p, f) for f in sorted(os.listdir(p)) if f.endswith((".list", ".sources"))] if os.path.isdir(p) else []
@@ -476,13 +483,32 @@ def apt_unverified(packages, untrusted):
     return out
 
 
+INSECURE_APT = ("APT::Get::AllowUnauthenticated", "Acquire::AllowInsecureRepositories", "Acquire::AllowDowngradeToInsecureRepositories")
+
+
 def unverified_sources(plan):
-    """{package-id: source} for what the plan would install from a repository without signature checks."""
+    """{package-id: (source, why)} for what the plan would install without a signature check Simple Manager can
+    confirm. Fails closed: a repository whose settings can't be found, or a package manager this doesn't know how to
+    ask, counts as unverified."""
     fetched = [p for p in plan if p["action"] in ("update", "install")]
-    if os.path.exists(APT_GET):
-        return apt_unverified(fetched, parse_apt_sources(apt_source_files()))
-    unsigned = dnf_unsigned_repos()
-    return {p["id"]: p["repo"] for p in fetched if p["repo"] in unsigned}
+    if not fetched:
+        return {}
+    if os.path.exists(APT_GET) and os.path.exists(APT_CONFIG):
+        try:
+            r = subprocess.run([APT_CONFIG, "dump"], capture_output=True, text=True, timeout=30, env={"PATH": "/usr/bin:/bin", "LC_ALL": "C.UTF-8"})
+            config = parse_apt_config(r.stdout) if r.returncode == 0 else None
+        except (OSError, subprocess.SubprocessError):
+            config = None
+        if config is None:
+            return {p["id"]: ("apt", "unknown") for p in fetched}
+        if any(_on(config.get(k, "")) for k in INSECURE_APT):
+            return {p["id"]: ("apt", "off") for p in fetched}
+        return {pid: (uri, "off") for pid, uri in apt_unverified(fetched, parse_apt_sources(apt_source_files(apt_source_paths(config)))).items()}
+    if os.path.exists(DNF5):
+        signing = dnf5_repo_signing()
+        return {p["id"]: (p["repo"] or "an unnamed repository", "unknown" if p["repo"] not in signing else "off")
+                for p in fetched if not signing.get(p["repo"])}
+    return {p["id"]: (p["repo"] or "this system's package manager", "unknown") for p in fetched}
 
 
 def security_of(info, cves):
@@ -574,9 +600,11 @@ def assess_update(selected, packages, error, protected, essential, unverified=la
     if any(p["action"] == "downgrade" for p in plan):
         blocked.append("It would downgrade packages.")
     bad = unverified(plan)
-    if bad:
-        names = ", ".join(sorted({split_id(i)["name"] for i in bad}))
-        blocked.append(f"Signature checking is turned off for {', '.join(sorted(set(bad.values())))}, so {names} can't be verified.")
+    for why, text in (("off", "Signature checking is turned off for {src}, so {names} can't be verified."),
+                      ("unknown", "Simple Manager couldn't confirm that {src} checks signatures, so {names} can't be verified.")):
+        hits = {pid: src for pid, (src, w) in bad.items() if w == why}
+        if hits:
+            blocked.append(text.format(src=", ".join(sorted(set(hits.values()))), names=", ".join(sorted({split_id(i)["name"] for i in hits}))))
     plan.sort(key=lambda p: (p["role"] != "selected", p["action"] != "update", p["name"], p["arch"]))
     return {"plan": plan, "blocked": blocked}
 

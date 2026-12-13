@@ -156,6 +156,10 @@ export interface UpdateList {
   items: UpdateItem[]
   /** Sources that couldn't be checked, or only partly, and why. */
   problems: string[]
+  /** What was actually checked (e.g. "system packages", "Flatpak"); empty means nothing could be. */
+  checked: string[]
+  /** What this version doesn't check for updates yet, so "no updates" is never read as "up to date". */
+  notChecked: string[]
   checkedAt: number
 }
 export interface UpdatePlanPackage {
@@ -174,6 +178,8 @@ export interface UpdatePlanGroup {
   packages: UpdatePlanPackage[]
   blocked: string[]
   notes: string[]
+  /** Access an update adds (Flatpak permissions: a category such as `filesystems`, or a D-Bus bus): approved by updating. */
+  access: { app: string; category: string; item: string }[]
   needsPassword: boolean
   experimental: boolean
 }

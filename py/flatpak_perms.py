@@ -127,3 +127,51 @@ def reset(params, done):
     app_id = check_app_id(params)
     _apply([FLATPAK, "override", "--user", "--reset", "--", app_id])
     done(read(app_id))
+
+
+# Updates: what an update would change about an app's access, and exactly which commit it is.
+SCOPES = ("user", "system")
+REMOTE_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$")
+REF_RE = re.compile(r"^(app|runtime)/[A-Za-z0-9_.-]{1,255}/[A-Za-z0-9_]{1,32}/[A-Za-z0-9_.-]{1,64}$")
+COMMIT_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
+def new_access(old, new):
+    """Access the new metadata grants that the installed one doesn't: {category: [items]}, plus D-Bus names whose
+    policy is new or wider. Less access (revocations) isn't listed."""
+    out = {}
+    level = {"ro": 1, "rw": 2, "": 2, "create": 3}  # a filesystem entry without a suffix is read-write
+
+    def access(item):
+        path = _path(item)
+        return path, level.get(item[len(path) + 1:], 2)
+
+    for cat in CATEGORIES:
+        if cat == "filesystems":
+            had = dict(access(i) for i in old[cat]["granted"])
+            added = sorted(i for i in new[cat]["granted"] if access(i)[1] > had.get(access(i)[0], 0))
+        else:
+            added = sorted(set(new[cat]["granted"]) - set(old[cat]["granted"]))
+        if added:
+            out[cat] = added
+    rank = {"see": 1, "talk": 2, "own": 3}
+    for bus in ("session_bus", "system_bus"):
+        added = sorted(f"{name} ({policy})" for name, policy in new[bus].items() if rank.get(policy, 0) > rank.get(old[bus].get(name), 0))
+        if added:
+            out[bus] = added
+    return out
+
+
+def update_check(params, done):
+    scope, remote, ref = params.get("scope"), params.get("remote"), params.get("ref")
+    if scope not in SCOPES or not isinstance(remote, str) or not REMOTE_RE.fullmatch(remote) or not isinstance(ref, str) or not REF_RE.fullmatch(ref):
+        raise Error("bad-request", "not a Flatpak update")
+    c = _run("remote-info", f"--{scope}", "--show-commit", "--", remote, ref)
+    commit = c.stdout.strip()
+    if c.returncode != 0 or not COMMIT_RE.fullmatch(commit):
+        raise Error("failed", f"Couldn't read the update from {remote}: {(c.stderr or c.stdout).strip()[:300]}")
+    new = _run("remote-info", f"--{scope}", "--show-metadata", f"--commit={commit}", "--", remote, ref)
+    old = _run("info", f"--{scope}", "--show-metadata", "--", ref)
+    if new.returncode != 0 or old.returncode != 0:
+        raise Error("failed", f"Couldn't compare the update with what is installed: {(new.stderr or old.stderr).strip()[:300]}")
+    done({"commit": commit, "added": new_access(to_json(parse_context_text(old.stdout, ref)), to_json(parse_context_text(new.stdout, ref)))})

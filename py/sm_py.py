@@ -175,6 +175,14 @@ def flatpak_change(params, done):
     flatpak_perms.change(params, done)
 
 
+@method("flatpak.update_check")
+def flatpak_update_check(params, done):
+    """The exact commit an update would install, and any access it adds."""
+    import flatpak_perms
+
+    flatpak_perms.update_check(params, done)
+
+
 @method("flatpak.reset")
 def flatpak_reset(params, done):
     """Removes your overrides for one app."""

@@ -87,6 +87,20 @@ class FlatpakPermissionTests(unittest.TestCase):
                 flatpak_perms.check_app_id({"app_id": bad})
         self.assertEqual(flatpak_perms.check_app_id({"app_id": "com.brave.Browser"}), "com.brave.Browser")
 
+    def test_new_access(self):
+        parse = flatpak_perms.parse_context_text
+        old = flatpak_perms.to_json(parse(METADATA, "a"))
+        new = flatpak_perms.to_json(parse(METADATA.replace("devices=dri;", "devices=dri;all;").replace("filesystems=home;xdg-download:ro;", "filesystems=home;xdg-download;!host;")
+                                          .replace("org.freedesktop.Notifications=talk", "org.freedesktop.Notifications=own\norg.freedesktop.secrets=talk"), "a"))
+        self.assertEqual(flatpak_perms.new_access(old, new), {
+            "devices": ["all"], "filesystems": ["xdg-download"],
+            "session_bus": ["org.freedesktop.Notifications (own)", "org.freedesktop.secrets (talk)"]})
+        self.assertEqual(flatpak_perms.new_access(new, old), {})  # less access is not listed
+        for bad in ({"scope": "both", "remote": "r", "ref": "app/a.b.c/x86_64/stable"}, {"scope": "user", "remote": "-r", "ref": "app/a.b.c/x86_64/stable"},
+                    {"scope": "user", "remote": "r", "ref": "app/a.b.c/x86_64/stable\n"}, {"scope": "user", "remote": "r", "ref": "a.b.c"}):
+            with self.assertRaises(flatpak_perms.Error):
+                flatpak_perms.update_check(bad, lambda r: None)
+
 
 if __name__ == "__main__":
     unittest.main()

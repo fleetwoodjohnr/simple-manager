@@ -115,26 +115,27 @@ class UpdateTests(unittest.TestCase):
         self.assertEqual((none["blocked"], [p["action"] for p in none["plan"]]), ([], ["update"]))
         b = packagekit.assess_update([TZ], [(11, TZ, "tz"), (15, "sudo;1;x86_64;installed:fedora", "s")], None, {"sudo"}, set())["blocked"]
         self.assertTrue(any("protects: sudo" in x for x in b), b)
-        b = packagekit.assess_update(["x;2;noarch;smtest"], [(11, "x;2;noarch;smtest", "x")], None, set(), set(), lambda plan: {p["id"]: p["repo"] for p in plan})["blocked"]
+        b = packagekit.assess_update(["x;2;noarch;smtest"], [(11, "x;2;noarch;smtest", "x")], None, set(), set(), lambda plan: {p["id"]: (p["repo"], "off") for p in plan})["blocked"]
         self.assertIn("Signature checking is turned off for smtest, so x can't be verified.", b)
         b = packagekit.assess_update([TZ], [], None, set(), set())["blocked"]
         self.assertEqual(b, ["The package manager won't update tzdata now."])
         b = packagekit.assess_update([TZ], [(20, TZ, "tz")], None, set(), set())["blocked"]
         self.assertIn("It would downgrade packages.", b)
 
-    def test_unsigned_repos(self):
-        with tempfile.TemporaryDirectory() as d:
-            repos = os.path.join(d, "yum.repos.d")
-            os.mkdir(repos)
-            with open(os.path.join(repos, "a.repo"), "w") as f:
-                f.write("[fedora]\ngpgcheck=1\n[smtest]\ngpgcheck=0\n[plain]\nname=x\n[new]\npkg_gpgcheck=True\n")
-            conf = os.path.join(d, "dnf.conf")
-            with open(conf, "w") as f:
-                f.write("[main]\n")
-            self.assertEqual(packagekit.dnf_unsigned_repos([repos], [conf]), {"smtest", "plain"})
-            with open(conf, "w") as f:
-                f.write("[main]\ngpgcheck=True\n")
-            self.assertEqual(packagekit.dnf_unsigned_repos([repos], [conf]), {"smtest"})
+    def test_dnf5_repo_dump(self):
+        dump = ('======== "updates" repository configuration: ========\nbaseurl = \ngpgcheck = 1\npkg_gpgcheck = 1\n'
+                '======== "smtest" repository configuration: ========\npkg_gpgcheck = 0\n'
+                '======== "odd" repository configuration: ========\nname = no setting at all\n')
+        self.assertEqual(packagekit.parse_dnf5_repo_dump(dump), {"updates": True, "smtest": False, "odd": False})
+
+    def test_apt_config(self):
+        c = packagekit.parse_apt_config('Dir "/";\nDir::Etc "etc/apt";\nDir::Etc::sourcelist "sources.list";\nDir::Etc::sourceparts "sources.list.d";\nAcquire::AllowInsecureRepositories "0";\n')
+        self.assertEqual(packagekit.apt_source_paths(c), ["/etc/apt/sources.list", "/etc/apt/sources.list.d"])
+        self.assertFalse(any(packagekit._on(c.get(k, "")) for k in packagekit.INSECURE_APT))
+
+    def test_unverified_messages(self):
+        b = packagekit.assess_update(["x;2;noarch;gone"], [(11, "x;2;noarch;gone", "x")], None, set(), set(), lambda plan: {p["id"]: (p["repo"], "unknown") for p in plan})["blocked"]
+        self.assertEqual(b, ["Simple Manager couldn't confirm that gone checks signatures, so x can't be verified."])
 
     def test_apt_sources(self):
         files = [

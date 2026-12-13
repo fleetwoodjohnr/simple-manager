@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ExternalLink, FlaskConical, Loader2, RefreshCw } from 'lucide-react'
-import type { UpdateItem, UpdateList, UpdatePlan, UpdateResult, UpdateSource } from '../../shared/ipc-types'
+import type { PermCategory, UpdateItem, UpdateList, UpdatePlan, UpdateResult, UpdateSource } from '../../shared/ipc-types'
+import { permLabel } from './Applications'
 import { Btn, Card, Modal, PageHeader, Segmented, cx } from '../ui'
 
 type Show = 'all' | 'security' | 'apps' | 'system' | 'skipped'
@@ -8,6 +9,7 @@ const SOURCE: Record<UpdateSource, string> = { packagekit: 'System package', fla
 const RESTART = { app: 'Restart the app afterwards', session: 'Sign out and back in afterwards', system: 'Restart the computer afterwards' }
 const SECURITY = { yes: 'Yes', no: 'Not marked as a security fix', unknown: 'The package manager doesn’t say' }
 
+const and = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`)
 const versions = (u: UpdateItem) =>
   u.available && u.available === u.installed ? `${u.available}, newer build` : u.installed && u.available ? `${u.installed} → ${u.available}` : u.available ? `version ${u.available}` : 'newer build'
 
@@ -59,10 +61,13 @@ export function UpdatesPage() {
         title="Updates"
         description="Updates for this computer, from the package manager or store that installed each app. Simple Manager shows what each update would do before anything changes."
         actions={
-          <Btn onClick={() => void load(true)} disabled={busy}>
-            <RefreshCw className={cx('size-3.5', busy && 'animate-spin')} />
-            Check again
-          </Btn>
+          // Nothing to check on this system: no button that would only pretend to.
+          list && list.checked.length === 0 && list.problems.length === 0 ? undefined : (
+            <Btn onClick={() => void load(true)} disabled={busy}>
+              <RefreshCw className={cx('size-3.5', busy && 'animate-spin')} />
+              Check again
+            </Btn>
+          )
         }
       />
       {error && (
@@ -75,7 +80,15 @@ export function UpdatesPage() {
           <Loader2 className="size-4 animate-spin" /> Checking for updates… this can take a minute.
         </p>
       )}
-      {list && (
+      {list && list.checked.length === 0 && list.problems.length === 0 && (
+        <Card>
+          <p role="status" className="text-[13px]">
+            Simple Manager can’t check for updates on this system yet.
+          </p>
+          <p className="mt-1 text-[12.5px] text-text-2">Not covered yet: {and(list.notChecked)}.</p>
+        </Card>
+      )}
+      {list && (list.checked.length > 0 || list.problems.length > 0) && (
         <>
           {list.problems.length > 0 && (
             <ul className="mb-3 list-disc pl-5 text-[12px] text-text-2">
@@ -98,13 +111,18 @@ export function UpdatesPage() {
               ]}
             />
             <span className="text-[12px] text-text-3" role="status">
-              {list.items.filter((u) => !u.skipped).length === 0 ? 'Everything is up to date.' : `${list.items.filter((u) => !u.skipped).length} available · checked ${new Date(list.checkedAt).toLocaleTimeString()}`}
+              {list.items.filter((u) => !u.skipped).length === 0
+                ? list.checked.length
+                  ? `No updates from ${and(list.checked)} · checked ${new Date(list.checkedAt).toLocaleTimeString()}`
+                  : 'Nothing could be checked.'
+                : `${list.items.filter((u) => !u.skipped).length} available · checked ${new Date(list.checkedAt).toLocaleTimeString()}`}
             </span>
             <Btn variant="primary" className="ml-auto" disabled={chosen.size === 0 || planning} onClick={() => void review()}>
               {planning && <Loader2 className="size-3.5 animate-spin" />}
               {planning ? 'Checking what would change…' : `Review ${chosen.size || ''} update${chosen.size === 1 ? '' : 's'}…`}
             </Btn>
           </div>
+          <p className="-mt-1 mb-3 text-[12px] text-text-3">Not checked yet: {and(list.notChecked)}.</p>
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
             <div className="overflow-hidden rounded-xl border border-border bg-panel">
               {selectable.length > 0 && (
@@ -282,6 +300,18 @@ function UpdateDialog({ plan, onClose }: { plan: UpdatePlan; onClose: (after: Up
                 ))}
                 {g.packages.length > 50 && <li className="text-text-3">…and {g.packages.length - 50} more</li>}
               </ul>
+              {g.access.length > 0 && (
+                <div className="mt-2 rounded-lg border border-[var(--st-warn)] p-2">
+                  <p className="font-medium">New access: updating approves it</p>
+                  <ul className="mt-1 list-disc pl-5">
+                    {g.access.map((a) => (
+                      <li key={`${a.app}-${a.category}-${a.item}`}>
+                        {a.app}: {a.category.endsWith('_bus') ? `talks to ${a.item}` : permLabel(a.category as PermCategory, a.item)}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               {g.blocked.length > 0 && (
                 <ul role="alert" className="mt-1 list-disc pl-5 text-[var(--st-bad)]">
                   {g.blocked.map((b) => (

@@ -25,7 +25,7 @@
 | Removing a system package (Linux) | root, inside PackageKit | sidecar → PackageKit `RemovePackages`, only when a fresh simulation equals the plan the user reviewed and nothing in it is protected. PackageKit's own polkit action (`org.freedesktop.packagekit.package-remove`) asks for the password. Simple Manager runs no root code for it |
 | What can be updated (Linux) | user | sidecar → PackageKit `RefreshCache`, `GetUpdates`, `GetUpdateDetail`, `UpdatePackages` with *simulate*; `flatpak remote-ls --updates`. Refreshing package lists may need authorization outside an active desktop session |
 | Updating system packages (Linux) | root, inside PackageKit | sidecar → PackageKit `UpdatePackages` (only trusted), only when a fresh simulation equals the reviewed plan and nothing in it is blocked. PackageKit's polkit action `org.freedesktop.packagekit.system-update` decides whether to ask for a password (Fedora: not for the active local user) |
-| Updating Flatpaks | user; system installs through `flatpak-system-helper` | `flatpak update -y --noninteractive --user\|--system -- <refs>` |
+| Updating Flatpaks | user; system installs through `flatpak-system-helper` | `flatpak update -y --noninteractive --user\|--system --commit=<reviewed> -- <ref>`, one ref at a time |
 | Updating Homebrew packages (experimental) | user | `brew upgrade [--cask] -- <names>` |
 | Flatpak sandbox permissions | user | `flatpak override --user --no<kind>=<item> -- <id>` (or `--<kind>=` to give back what your override took away, `--reset`); writes only your own overrides |
 | Removing a Flatpak | user; system installs through `flatpak-system-helper` | `flatpak uninstall -y --user\|--system -- <id>`; system installs ask through Flatpak's own polkit action |

@@ -41,9 +41,11 @@ Apps installed by hand (a program in a folder, a source checkout) can't be remov
 
 Every update available for this computer, from the package manager or store that installed each app: system packages (through PackageKit on Linux), Flatpak apps and runtimes, and Homebrew on macOS. Each shows the installed and new version, where it comes from, the release notes and advisory links, whether it fixes a security problem (or that the package manager doesn't say), and whether anything must restart.
 
-Choose updates and **Review…**: Simple Manager asks each package manager what the update would do, including other packages it would install or remove, and shows it before anything changes. Updates are refused, with the reason, if they would remove a protected or essential package, downgrade anything, or come from a repository or Flatpak remote with signature checking turned off. **Update** runs one source at a time; if one fails, the others still run. Your system may ask for your administrator password. Afterwards Simple Manager checks again and only reports an update as installed if it is.
+Choose updates and **Review…**: Simple Manager asks each package manager what the update would do, including other packages it would install or remove, and shows it before anything changes. Updates are refused, with the reason, if they would remove a protected or essential package, downgrade anything, or come from a repository or Flatpak remote with signature checking turned off (or one whose settings Simple Manager can't read). If a Flatpak update asks for more access than the installed version has, for example the internet or your files, the review lists it under **New access**: updating approves it. Flatpak installs exactly the version you reviewed. **Update** runs one source at a time; if one fails, the others still run. Your system may ask for your administrator password. Afterwards Simple Manager checks again and only reports an update as installed if it is.
 
 **Skip this version** hides an update until a newer version appears. **Check again** downloads fresh package lists.
+
+The page says which sources it checked ("No updates from system packages and Flatpak") and which it doesn't check yet, such as Snaps, AppImages and GitHub apps. On Windows it checks nothing yet and says so.
 
 ## Simple and Advanced
 

@@ -76,13 +76,14 @@ export function fromFlatpak(scope: Scope, updates: string, installed: string, un
   return out
 }
 
-async function flatpakItems(): Promise<{ items: UpdateItem[]; problems: string[] }> {
+async function flatpakItems(): Promise<{ items: UpdateItem[]; problems: string[]; checked: boolean }> {
   const flatpak = systemTool('flatpak')
-  if (!flatpak) return { items: [], problems: [] }
+  if (!flatpak) return { items: [], problems: [], checked: false }
   const inv = await inventory()
   const names = new Map(inv.ok ? inv.value.apps.filter((a) => a.source === 'flatpak').map((a) => [a.nativeId, a.name] as const) : [])
   const items: UpdateItem[] = []
   const problems: string[] = []
+  let checked = false
   for (const scope of SCOPES) {
     const [ls, list, remotes] = await Promise.all([
       run(flatpak, ['remote-ls', '--updates', `--${scope}`, '--columns=application,version,branch,arch,origin,ref,commit,download-size'], { timeoutMs: 180_000 }),
@@ -94,10 +95,11 @@ async function flatpakItems(): Promise<{ items: UpdateItem[]; problems: string[]
       if (why && !/no remotes|not installed|doesn.t exist/i.test(why)) problems.push(`Flatpak (${scope === 'user' ? 'just for you' : 'for everyone'}): ${why}`)
       continue
     }
+    checked = true
     const unverified = new Set(remotes.stdout.split('\n').map((l) => l.split('\t')).filter((c) => /no-gpg-verify/.test(c[1] ?? '')).map((c) => c[0].trim()))
     items.push(...fromFlatpak(scope, ls.stdout, list.stdout, unverified, names))
   }
-  return { items, problems }
+  return { items, problems, checked }
 }
 
 // --- Homebrew (macOS, experimental)
@@ -152,11 +154,14 @@ export function list(refresh = false, force = refresh): Promise<Checked<UpdateLi
 async function check(force: boolean): Promise<Checked<UpdateList>> {
   const items: UpdateItem[] = []
   const problems: string[] = []
+  const checked: string[] = []
+  const notChecked: string[] = []
   if (process.platform === 'linux') {
     const [pk, fp] = await Promise.all([
       call<{ updates: unknown; refresh_problem: string | null }>('packages.updates', { force }, 10 * 60_000).then(
         (r) => {
           if (r.refresh_problem) problems.push(`System packages: ${r.refresh_problem}`)
+          checked.push('system packages')
           return fromPackageKit(r.updates)
         },
         (e: Error) => {
@@ -168,17 +173,23 @@ async function check(force: boolean): Promise<Checked<UpdateList>> {
     ])
     items.push(...pk, ...fp.items)
     problems.push(...fp.problems)
+    if (fp.checked) checked.push('Flatpak')
+    notChecked.push('Snaps', 'AppImages and apps installed by hand', 'cargo, pipx and npm tools')
   } else if (process.platform === 'darwin') {
     const brew = systemTool('brew')
     if (brew) {
       const r = await run(brew, ['outdated', '--json=v2'], { timeoutMs: 180_000 })
-      if (r.code === 0) items.push(...fromBrew(r.stdout))
-      else problems.push(`Homebrew: ${(r.stderr || r.stdout).trim().split('\n').pop()}`)
+      if (r.code === 0) {
+        items.push(...fromBrew(r.stdout))
+        checked.push('Homebrew')
+      } else problems.push(`Homebrew: ${(r.stderr || r.stdout).trim().split('\n').pop()}`)
     }
-  }
+    notChecked.push('App Store apps', 'apps installed by hand', 'macOS itself')
+  } else notChecked.push('apps from installers and winget', 'Windows itself')
+  notChecked.push('GitHub and Simple Suite apps')
   const skipped = new Set((await getSettings()).skippedUpdates)
   for (const i of items) i.skipped = skipped.has(`${i.key}@${i.available}`)
-  return { ok: true, value: { items, problems, checkedAt: Date.now() } }
+  return { ok: true, value: { items, problems, checked, notChecked, checkedAt: Date.now() } }
 }
 
 export async function skip(id: string, on: boolean): Promise<Checked<UpdateList>> {
@@ -200,7 +211,8 @@ interface Run {
   items: UpdateItem[]
   /** PackageKit: the reviewed plan's package-ids; others: fixed argv per command. */
   expect?: string[]
-  commands?: { tool: string; args: string[] }[]
+  /** `verify`: Flatpak's installed commit must be the reviewed one afterwards. */
+  commands?: { tool: string; args: string[]; verify?: { scope: Scope; ref: string; commit: string; name: string } }[]
 }
 const pending = new Map<string, { runs: Run[]; expires: number }>()
 const PLAN_LIFETIME = 15 * 60_000
@@ -209,7 +221,7 @@ const TITLE: Record<UpdateSource, string> = { packagekit: 'System packages', fla
 const pkg = (i: UpdateItem, role: 'selected' | 'other' = 'selected'): UpdatePlanPackage => ({ name: i.name, version: i.available ?? '', arch: '', repo: i.origin, action: 'update', role })
 
 async function planSource(source: UpdateSource, items: UpdateItem[]): Promise<Run> {
-  const group: UpdatePlanGroup = { source, title: TITLE[source], packages: items.map((i) => pkg(i)), blocked: [], notes: [], needsPassword: false, experimental: source === 'brew' }
+  const group: UpdatePlanGroup = { source, title: TITLE[source], packages: items.map((i) => pkg(i)), blocked: [], notes: [], access: [], needsPassword: false, experimental: source === 'brew' }
   for (const i of items) if (i.blocked) group.blocked.push(`${i.name}: ${i.blocked}`)
   if (source === 'packagekit') {
     group.needsPassword = true
@@ -229,12 +241,20 @@ async function planSource(source: UpdateSource, items: UpdateItem[]): Promise<Ru
     group.blocked.push(`${TITLE[source]} is not installed.`)
     return { group, items }
   }
-  const commands: { tool: string; args: string[] }[] = []
+  const commands: NonNullable<Run['commands']> = []
   if (source === 'flatpak') {
-    for (const scope of SCOPES) {
-      const refs = items.filter((i) => i.key.startsWith(`flatpak:${scope}:`)).map((i) => i.key.slice(`flatpak:${scope}:`.length))
-      if (refs.length) commands.push({ tool, args: ['update', '-y', '--noninteractive', `--${scope}`, '--', ...refs] })
-      if (refs.length && scope === 'system') group.needsPassword = true
+    // Exactly the commit reviewed here, one ref at a time, with any access it adds shown first: `flatpak update`
+    // alone would take whatever is newest when it runs and accept new permissions without asking.
+    for (const i of items) {
+      const [, scope, ref] = i.key.split(':') as [string, Scope, string]
+      try {
+        const r = await call<{ commit: string; added: Record<string, string[]> }>('flatpak.update_check', { scope, remote: i.origin, ref }, 5 * 60_000)
+        for (const [category, list] of Object.entries(r.added)) for (const item of list) group.access.push({ app: i.name, category, item })
+        commands.push({ tool, args: ['update', '-y', '--noninteractive', `--${scope}`, `--commit=${r.commit}`, '--', ref], verify: { scope, ref, commit: r.commit, name: i.name } })
+        if (scope === 'system') group.needsPassword = true
+      } catch (e) {
+        group.blocked.push(`${i.name}: ${(e as Error).message}`)
+      }
     }
     group.notes.push('Flatpak may also update or install the runtimes these apps need. Apps that are open use the new version after they restart.')
   } else {
@@ -282,6 +302,10 @@ async function execute(r: Run): Promise<UpdateOutcome | null> {
     if (res.code !== 0) {
       const why = (res.stderr || res.stdout).trim().split('\n').slice(-3).join(' ').slice(0, 400)
       return { source: group.source, title: group.title, outcome: 'failed', message: res.timedOut ? 'It took more than two hours and was stopped.' : why || `It stopped with code ${res.code}.` }
+    }
+    if (c.verify) {
+      const now = (await run(c.tool, ['info', `--${c.verify.scope}`, '--show-commit', '--', c.verify.ref])).stdout.trim()
+      if (now !== c.verify.commit) return { source: group.source, title: group.title, outcome: 'failed', message: `${c.verify.name}: the installed version is not the one reviewed.` }
     }
   }
   return null

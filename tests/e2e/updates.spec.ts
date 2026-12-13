@@ -11,8 +11,15 @@ test('updates: checks this computer, on every system', async () => {
   const { app, page } = await launch()
   await page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: /^Updates/ }).click()
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Updates')
-  // Either updates or "up to date": both mean every source answered or said why not (listed above the list)
-  await expect(page.getByText(/available · checked|Everything is up to date/)).toBeVisible({ timeout: 300_000 })
+  if (process.platform === 'win32') {
+    // Nothing is checked on Windows yet: it must say so, with no button pretending to check
+    await expect(page.getByText('Simple Manager can’t check for updates on this system yet.')).toBeVisible({ timeout: 300_000 })
+    await expect(page.getByRole('button', { name: 'Check again' })).toHaveCount(0)
+  } else {
+    // Updates, or "no updates from" the sources that were checked, never a bare "up to date"
+    await expect(page.getByText(/available · checked|No updates from .+ · checked|Simple Manager can’t check/)).toBeVisible({ timeout: 300_000 })
+    await expect(page.getByText(/^Not (checked|covered) yet: /)).toBeVisible()
+  }
   await expect(page.getByRole('alert')).toHaveCount(0)
   const axe = await new AxeBuilder({ page }).setLegacyMode(true).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
   expect(axe.violations.map((v) => `${v.id} — ${v.help} (${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(' | ')})`)).toEqual([])
@@ -32,6 +39,7 @@ test('flatpak update: review, update, confirm by checking again (throwaway home,
   const gnupg = path.join(home, 'gnupg')
   mkdirSync(gnupg, { mode: 0o700, recursive: true })
   const env = { ...process.env, HOME: home, XDG_DATA_HOME: data, GNUPGHOME: gnupg }
+  const arch = process.arch === 'arm64' ? 'aarch64' : 'x86_64'
   const sh = (cmd: string, args: string[]) => execFileSync(cmd, args, { env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
   const gpg = (...a: string[]) => sh('/usr/bin/gpg', ['--batch', '--quiet', '--pinentry-mode', 'loopback', '--passphrase', '', ...a])
   const flatpak = (...a: string[]) => sh('/usr/bin/flatpak', a)
@@ -47,14 +55,14 @@ test('flatpak update: review, update, confirm by checking again (throwaway home,
     }
     const runtime = (repo: string, signed: boolean) => {
       mkdirSync(path.join(home, 'rt', 'usr'), { recursive: true })
-      build(path.join(home, 'rt'), '[Runtime]\nname=org.smtest.Platform\nruntime=org.smtest.Platform/x86_64/1\nsdk=org.smtest.Platform/x86_64/1\n')
+      build(path.join(home, 'rt'), `[Runtime]\nname=org.smtest.Platform\nruntime=org.smtest.Platform/${arch}/1\nsdk=org.smtest.Platform/${arch}/1\n`)
       flatpak('build-export', ...(signed ? sign : []), '--runtime', repo, path.join(home, 'rt'), '1')
     }
     const appBuild = (repo: string, id: string, v: number, signed: boolean) => {
       const dir = path.join(home, `${id}-${v}`)
-      build(dir, `[Application]\nname=${id}\nruntime=org.smtest.Platform/x86_64/1\nsdk=org.smtest.Platform/x86_64/1\n`)
+      build(dir, `[Application]\nname=${id}\nruntime=org.smtest.Platform/${arch}/1\nsdk=org.smtest.Platform/${arch}/1\n`)
       writeFileSync(path.join(dir, 'files', 'bin', 'version'), String(v))
-      flatpak('build-finish', dir, '--command=app')
+      flatpak('build-finish', dir, '--command=app', ...(v === 2 ? ['--share=network'] : [])) // version 2 asks for more
       flatpak('build-export', ...(signed ? sign : []), repo, dir, 'stable')
     }
     const signedRepo = path.join(home, 'signed')
@@ -81,6 +89,7 @@ test('flatpak update: review, update, confirm by checking again (throwaway home,
     await page.getByRole('button', { name: 'Review 1 update…' }).click()
     const dialog = page.getByRole('dialog', { name: 'Review updates' })
     await expect(dialog.getByRole('region', { name: 'Flatpak' })).toContainText('SmUpdateTest')
+    await expect(dialog.getByText(/^(org\.smtest\.)?SmUpdateTest: Internet and local network$/)).toBeVisible() // the new access, shown before it is accepted
     expect(flatpak('remote-ls', '--updates', '--user', '--columns=application')).toContain('org.smtest.SmUpdateTest') // reviewing changes nothing
     if (shots) await page.screenshot({ path: path.join(shots, 'updates-review.png') })
     await dialog.getByRole('button', { name: 'Update', exact: true }).click()
