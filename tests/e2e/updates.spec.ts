@@ -1,7 +1,7 @@
-import { expect, test } from '@playwright/test'
+import { chromium, expect, test, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import type { ElectronApplication } from '@playwright/test'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
@@ -349,4 +349,57 @@ test('github app: a private project, with a token kept only in a keyring and sen
   expect(seen).toContain('objects.githubusercontent.com/secret/71 -')
   expect(seen.filter((s) => s.startsWith('github.com/smtest/secret'))).toEqual([])
   await app.close()
+})
+
+// Playwright's Electron launcher always adds --password-store=basic, so this test starts the app with plain Electron
+// and drives its window over the DevTools protocol
+async function plainLaunch(userData: string): Promise<{ page: Page; quit: () => Promise<void> }> {
+  writeFileSync(path.join(userData, 'settings.json'), JSON.stringify({ onboarded: true }))
+  const port = 9300 + Math.floor(Math.random() * 600)
+  const root = path.join(__dirname, '..', '..')
+  const p = spawn(path.join(root, 'node_modules', '.bin', 'electron'), ['--no-sandbox', `--remote-debugging-port=${port}`, '.'], { cwd: root, env: { ...process.env, SM_UPDATE_URL: 'http://127.0.0.1:9', SIMPLE_MANAGER_USER_DATA: userData }, stdio: 'ignore' })
+  for (let i = 0; i < 150; i++) {
+    const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`).catch(() => null)
+    const page = browser?.contexts()[0]?.pages().find((x) => !x.url().startsWith('devtools:'))
+    if (browser && page) {
+      await page.waitForLoadState('domcontentloaded')
+      return { page, quit: async () => { await browser.close().catch(() => {}); p.kill(); await new Promise((r) => p.once('exit', r)) } }
+    }
+    await browser?.close()
+    await new Promise((r) => setTimeout(r, 200))
+  }
+  p.kill()
+  throw new Error('the app did not start')
+}
+
+test('github token: saved in a real keyring, kept across restarts, removed', async () => {
+  test.skip(!process.env.SM_KEYRING, 'needs a throwaway keyring: scripts/test-keyring.sh')
+  test.setTimeout(180_000)
+  const userData = tempDir('sm-profile-')
+  const token = 'github_pat_' + 'K'.repeat(40)
+  let run = await plainLaunch(userData)
+  const open = async () => {
+    await run.page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: /^Updates/ }).click()
+    await run.page.getByRole('button', { name: 'GitHub apps…' }).click()
+    return run.page.getByRole('dialog', { name: 'GitHub apps' }).getByRole('region', { name: 'Private projects' })
+  }
+  let priv = await open()
+  await priv.getByLabel('GitHub token').fill(token)
+  await priv.getByRole('button', { name: 'Save token' }).click()
+  await expect(priv.getByRole('status')).toHaveText('The token is saved.')
+  const file = readFileSync(path.join(userData, 'github-token.bin'))
+  expect(file.subarray(0, 3).toString()).toBe('v11') // sealed with the keyring's key (v10 is Chromium's fixed one)
+  expect(file.includes(Buffer.from(token))).toBe(false)
+  expect(JSON.stringify(await run.page.evaluate(() => window.simpleManager.githubToken()))).not.toContain(token) // write-only
+  await run.quit()
+  run = await plainLaunch(userData)
+  expect(await run.page.evaluate(() => window.simpleManager.githubToken())).toEqual({ saved: true, problem: null })
+  priv = await open()
+  await priv.getByRole('button', { name: 'Remove token' }).click()
+  await expect(priv.getByRole('status')).toHaveText('The token is removed.')
+  expect(existsSync(path.join(userData, 'github-token.bin'))).toBe(false)
+  const history = await run.page.evaluate(() => window.simpleManager.activityList())
+  expect(history.slice(0, 2).map((h) => h.action)).toEqual(['GitHub token removed', 'GitHub token saved'])
+  expect(JSON.stringify(history)).not.toContain(token)
+  await run.quit()
 })

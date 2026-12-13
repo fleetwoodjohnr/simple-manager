@@ -10,6 +10,7 @@ import { createHash } from 'node:crypto'
 import { createReadStream, promises as fs } from 'node:fs'
 import path from 'node:path'
 import type { Checked, GithubApp, GithubLookup, GithubTokenStatus, InstalledApp, UpdateItem, UpdatePlanGroup, UpdatePlanPackage } from '../shared/ipc-types'
+import * as activity from './activity'
 import { inventory, nativePath } from './apps'
 import { run } from './exec'
 import { call, SidecarError } from './sidecar'
@@ -159,6 +160,7 @@ export async function setToken(t: unknown): Promise<Checked<GithubTokenStatus>> 
     if (problem) return { ok: false, message: problem }
     await atomicWrite(TOKEN_FILE(), safeStorage.encryptString(t.trim()))
   }
+  activity.record('updates', t === null ? 'GitHub token removed' : 'GitHub token saved', 'ok')
   cache.clear()
   return { ok: true, value: await tokenStatus() }
 }
@@ -200,7 +202,9 @@ async function fetchFile(repo: string, url: string, limit: number): Promise<Resp
   if (!tok) throw new Error('The GitHub token was removed. Add it again under GitHub apps.')
   const a = c.body.flatMap((r) => (r as { assets?: { id?: unknown; browser_download_url?: unknown }[] }).assets ?? []).find((x) => x.browser_download_url === url)
   if (!a || typeof a.id !== 'number' || !Number.isSafeInteger(a.id)) throw new Error('That file isn’t in the release list.')
-  const r = await authed(`${API}repos/${repo}/releases/assets/${a.id}`, tok, 'application/octet-stream', 0)
+  const r = await authed(`${API}repos/${repo}/releases/assets/${a.id}`, tok, 'application/octet-stream', 0).catch((e: Error) => {
+    throw new Error(e.message === 'GitHub sent more than expected.' ? 'GitHub sent the file itself instead of a download link, which Simple Manager doesn’t take with your token.' : e.message)
+  })
   if (!r.location?.startsWith('https://')) throw new Error(`GitHub didn’t give a download link (${r.status}).`)
   return get(r.location, 'application/octet-stream', limit)
 }
@@ -365,7 +369,7 @@ async function download(repo: string, c: Choice, sha256: string): Promise<string
 
 // --- The update list
 
-interface Found { app: InstalledApp; repo: string; choice: Choice; target: Target }
+interface Found { app: InstalledApp; repo: string; choice: Choice; target: Target; pattern: string | null }
 const found = new Map<string, Found>()
 
 const mb = (n: number | null) => (n === null ? null : `${(n / 1e6).toFixed(1)} MB`)
@@ -406,7 +410,7 @@ export async function items(apps: InstalledApp[], fresh = false): Promise<{ item
       // A file pattern replaces the format rule: the file must still be what the app is installed as.
       if (t.format && c.asset.format !== t.format) throw new Error(`The release file ${c.asset.name} isn’t ${t.format === 'appimage' ? 'an AppImage' : `a .${t.format} package`}, which is how this app is installed. Change the file pattern.`)
       const id = `github:${g.repo}:${a.id}@${c.tag}`
-      found.set(id, { app: a, repo: g.repo, choice: c, target: t })
+      found.set(id, { app: a, repo: g.repo, choice: c, target: t, pattern: g.pattern })
       out.push({
         id,
         key: `github:${g.repo}:${a.id}`,
@@ -461,7 +465,8 @@ export async function plan(chosen: UpdateItem[], group: UpdatePlanGroup): Promis
         steps.push({ item, found: f, file, sha256, expect: (r.plan ?? []).map((p) => str(p.id)) })
       } else if (f.target.how === 'appimage') {
         const old = f.app.path!
-        if (!sameApp(f.choice.asset.name, path.basename(old), f.app.name, f.choice.tag.replace(/^v/i, ''))) throw new Error(`${f.choice.asset.name} doesn’t look like the same app as ${path.basename(old)}, so it won’t replace it. If it is, choose its files with a file pattern under GitHub apps.`)
+        // A file pattern you set is your choice of file; without one the names must agree
+        if (!f.pattern && !sameApp(f.choice.asset.name, path.basename(old), f.app.name, f.choice.tag.replace(/^v/i, ''))) throw new Error(`${f.choice.asset.name} doesn’t look like the same app as ${path.basename(old)}, so it won’t replace it. If it is, remove it under GitHub apps and add it again with a file pattern that picks its files.`)
         const dest = path.join(path.dirname(old), f.choice.asset.name)
         if (path.basename(dest) !== f.choice.asset.name || /[/\\]/.test(f.choice.asset.name)) throw new Error('The release file’s name can’t be used as a file name.')
         await fs.access(path.dirname(old), fs.constants.W_OK).catch(() => {
