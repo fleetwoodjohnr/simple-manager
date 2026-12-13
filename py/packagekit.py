@@ -713,6 +713,32 @@ def assess_file(name, packages, error, protected, essential, unverified=lambda p
     return result
 
 
+def assess_new_file(packages, error, protected, essential, unverified=lambda plan: {}, kernel=None, installed=(), offered=()):
+    """A fresh install from a file: it must hold one package that isn't installed (a "new" file can name an installed
+    one, as a file calling itself sudo 99 does), and the plan may remove or downgrade nothing."""
+    files = [pid for _i, pid, _s in packages if _from_file(pid)]
+    held = sorted({split_id(pid)["name"] for pid in files})
+    name = held[0] if len(held) == 1 else None
+    check = (lambda plan: unverified([p for p in plan if not (_from_file(p["id"]) and p["name"] == name)])) if name else (lambda plan: {})
+    result = assess_update(files, packages, error, protected, essential, check, kernel)
+    result["name"] = name
+    if error:
+        return result
+    blocked = result["blocked"]
+    if not name:
+        blocked.append(f"The file holds {', '.join(held) or 'no package'}: Simple Manager installs files that hold one package.")
+    elif name in installed or not any(p["action"] == "install" and p["name"] == name and _from_file(p["id"]) for p in result["plan"]):
+        blocked.append(f"{name} is already installed, so this file isn't installed. Update it from Updates instead.")
+    elif offered:
+        # A release file doesn't take a name the distribution provides (a file calling itself sudo), and the two would
+        # fight over updates
+        blocked.append(f"{name} is offered by {'; '.join(offered[:3])}, so this file isn't installed. Install it from there.")
+    gone = sorted({p["name"] for p in result["plan"] if p["action"] == "remove"})
+    if gone:
+        blocked.append(f"It would remove other packages: {', '.join(gone)}.")
+    return result
+
+
 def parse_apt_policy(text):
     """`apt-cache policy <name>` → the sources offering it besides dpkg's status file (what is installed)."""
     out, table = set(), False
@@ -726,25 +752,31 @@ def parse_apt_policy(text):
     return sorted(out)
 
 
-def _origin(name):
-    # Who else offers this package: a release file may replace it only when no repository does (else the package
-    # manager would update it too, and the two would fight). apt: its own policy; dnf: PackageKit's Resolve.
+def _offered(name):
+    """The repositories offering `name`, whether or not it is installed: apt's own policy (empty when apt doesn't know
+    it), or PackageKit's Resolve with the not-installed filter (with no filter, dnf hides a repository's copy of the very
+    version installed: bash gave [])."""
     if os.path.exists(APT_CACHE):
         try:
             r = subprocess.run([APT_CACHE, "policy", "--", name], capture_output=True, text=True, timeout=60, env={"PATH": "/usr/bin:/bin", "LC_ALL": "C.UTF-8"})
         except (OSError, subprocess.SubprocessError) as e:
             raise Error("failed", f"Couldn't ask apt where {name} comes from: {e}")
-        if r.returncode != 0 or "Installed:" not in r.stdout:
+        if r.returncode != 0:
             raise Error("failed", f"Couldn't ask apt where {name} comes from.")
-        return {"offered_by": parse_apt_policy(r.stdout)}
-    r = yield ("Resolve", "(tas)", (FILTER_INSTALLED, [name]), False)
-    if r["error"] or not r["packages"]:
-        raise Error("failed", r["error"][1].strip() if r["error"] else f"{name} isn't installed.")
-    # Not-installed filter: with no filter, dnf hides a repository's copy of the very version installed (bash: [])
+        return parse_apt_policy(r.stdout)
     r = yield ("Resolve", "(tas)", (FILTER_NOT_INSTALLED, [name]), False)
     if r["error"]:
         raise Error("failed", r["error"][1].strip())
-    return {"offered_by": sorted({split_id(pid)["repo"] or pid.split(";")[3] for _i, pid, _s in r["packages"]})}
+    return sorted({split_id(pid)["repo"] or pid.split(";")[3] for _i, pid, _s in r["packages"]})
+
+
+def _origin(name):
+    # Who else offers this package: a release file may replace it only when no repository does (else the package
+    # manager would update it too, and the two would fight).
+    r = yield ("Resolve", "(tas)", (FILTER_INSTALLED, [name]), False)
+    if r["error"] or not r["packages"]:
+        raise Error("failed", r["error"][1].strip() if r["error"] else f"{name} isn't installed.")
+    return {"offered_by": (yield from _offered(name))}
 
 
 def origin(params, done):
@@ -754,10 +786,12 @@ def origin(params, done):
     drive(_origin(name), done)  # a generator either way: apt's answer returns without a PackageKit transaction
 
 
-def check_file(params):
+def check_file(params, new=False):
     path, name = params.get("path"), params.get("name")
     if not isinstance(path, str) or not FILE_RE.fullmatch(path) or ".." in path.split("/") or not os.path.isfile(path):
         raise Error("bad-request", "not a package file")
+    if new:
+        return path, None
     if not isinstance(name, str) or not NAME_RE.fullmatch(name):
         raise Error("bad-request", "not a package name")
     return path, name
@@ -773,26 +807,44 @@ def plan_file(params, done):
     drive(_plan_file(*check_file(params)), done)
 
 
+def _plan_new_file(path):
+    sim = yield ("InstallFiles", "(tas)", (FLAG_SIMULATE, [path]), False)
+    names = {split_id(pid)["name"] for _i, pid, _s in sim["packages"]}
+    held = sorted({split_id(pid)["name"] for _i, pid, _s in sim["packages"] if _from_file(pid)})
+    installed = set()
+    if held:
+        r = yield ("Resolve", "(tas)", (FILTER_INSTALLED, held), False)
+        installed = {split_id(pid)["name"] for _i, pid, _s in r["packages"]}
+    offered = (yield from _offered(held[0])) if len(held) == 1 and held[0] not in installed else []
+    return assess_new_file(sim["packages"], sim["error"], dnf_protected(), dpkg_essential(names), unverified_sources, installed=installed, offered=offered)
+
+
+def plan_new_file(params, done):
+    drive(_plan_new_file(check_file(params, new=True)[0]), done)
+
+
 def _install_file(path, name, expect):
-    plan = yield from _plan_file(path, name)
+    """An update of `name` from a file, or (name None) a fresh install of the one package the file holds."""
+    plan = yield from (_plan_file(path, name) if name else _plan_new_file(path))
+    name = name or plan["name"]
     if plan["blocked"]:
         raise Error("blocked", " ".join(plan["blocked"]), plan)
     if sorted(p["id"] for p in plan["plan"]) != sorted(expect):
         raise Error("changed", "What this update would do has changed since you reviewed it. Review it again.", plan)
-    version = next(p["version"] for p in plan["plan"] if _from_file(p["id"]))
+    version = next(p["version"] for p in plan["plan"] if _from_file(p["id"]) and p["name"] == name)
     # Not only-trusted: a downloaded file has no repository signature (its checksum was verified instead), so
     # PackageKit asks for an administrator password every time.
     r = yield ("InstallFiles", "(tas)", (0, [path]), True)
     if r["error"] and r["error"][0] == ERROR_NOT_AUTHORIZED:
-        raise Error("not-authorized", "Not updated: the administrator password was not given.")
+        raise Error("not-authorized", "Nothing changed: the administrator password was not given.")
     after = yield ("Resolve", "(tas)", (FILTER_INSTALLED, [name]), False)
     now = {split_id(pid)["version"] for _i, pid, _s in after["packages"]}
-    return {"updated": version in now, "version": version, "error": r["error"][1].strip() if r["error"] else None,
+    return {"updated": version in now, "name": name, "version": version, "error": r["error"][1].strip() if r["error"] else None,
             "restart": sorted({RESTART[t] for t, _pid in r.get("restart", []) if t in RESTART})}
 
 
 def install_file(params, done):
-    path, name = check_file(params)
+    path, name = check_file(params, new=params.get("new") is True)
     expect = params.get("expect")
     if not isinstance(expect, list) or not expect or not all(isinstance(x, str) for x in expect):
         raise Error("bad-request", "expect must list the package-ids of the reviewed plan")

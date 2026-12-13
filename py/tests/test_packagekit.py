@@ -156,6 +156,26 @@ class UpdateTests(unittest.TestCase):
             with self.assertRaises(packagekit.Error):
                 packagekit.check_file(bad)
 
+    def test_new_files(self):
+        a = lambda pkgs, installed=(), err=None, unv=lambda plan: {}: packagekit.assess_new_file(pkgs, err, {"sudo"}, set(), unv, installed=installed)
+        ok = a([(12, "sm-new;1-1;noarch;@commandline", "t"), (12, "dep;1;noarch;fedora", "d")])
+        self.assertEqual((ok["blocked"], ok["name"]), ([], "sm-new"))
+        self.assertEqual(a([(12, "sm-new;1;all;+manual:local", "t")])["blocked"], [])  # apt
+        # A "new" file naming an installed package: an update, a downgrade or a reinstall, never a fresh install
+        evil = "sudo is already installed, so this file isn't installed. Update it from Updates instead."
+        self.assertIn(evil, a([(11, "sudo;99-1;noarch;@commandline", "evil")], installed={"sudo"})["blocked"])
+        self.assertIn(evil, a([(19, "sudo;1.9-1;x86_64;@commandline", "evil")], installed={"sudo"})["blocked"])  # a reinstall
+        self.assertIn("It would downgrade packages.", a([(20, "sm-gh;1-1;noarch;@commandline", "t")], installed={"sm-gh"})["blocked"])
+        # Not installed, but the distribution provides it: not from a release file
+        self.assertEqual(packagekit.assess_new_file([(12, "sudo;99;all;+manual:local", "evil")], None, set(), set(), offered=["http://deb.debian.org/debian trixie/main amd64 Packages"])["blocked"],
+                         ["sudo is offered by http://deb.debian.org/debian trixie/main amd64 Packages, so this file isn't installed. Install it from there."])
+        self.assertIn("It would remove other packages: other.", a([(12, "sm-new;1;noarch;@commandline", "t"), (15, "other;1;noarch;installed:fedora", "o")])["blocked"])
+        self.assertIn("The file holds a, b: Simple Manager installs files that hold one package.", a([(12, "a;1;noarch;@commandline", "t"), (12, "b;1;noarch;@commandline", "t")])["blocked"])
+        # Dependencies from repositories are checked like any update
+        seen = []
+        b = a([(12, "sm-new;1;all;local", "t"), (11, "sm-unsigned;2;all;+auto:x", "d")], unv=lambda plan: seen.extend(p["name"] for p in plan) or {p["id"]: ("x", "off") for p in plan})
+        self.assertEqual((seen, b["blocked"]), (["sm-unsigned"], ["Signature checking is turned off for x, so sm-unsigned can't be verified."]))
+
     def test_details_later(self):
         pkgs = [(2, "a;2;noarch;updates", "a"), (8, "b;2;noarch;updates", "b")]
         d = ("a;2;noarch;updates", [], [], [], [], ["CVE-2026-1"], 0, "Fixes", "", 0, "2026-12-01", "")

@@ -191,6 +191,14 @@ def packages_origin(params, done):
     packagekit.origin(params, done)
 
 
+@method("packages.plan_new_file")
+def packages_plan_new_file(params, done):
+    """A fresh install from a verified file: the one package it holds, which mustn't be installed."""
+    import packagekit
+
+    packagekit.plan_new_file(params, done)
+
+
 @method("packages.plan_file")
 def packages_plan_file(params, done):
     """What installing a downloaded package file would do; it must update the installed package of that name."""

@@ -35,8 +35,12 @@ if [ "$which" = all ] || [ "$which" = fedora ]; then
     done
     printf "Name: sudo\nVersion: 99\nRelease: 1\nSummary: not sudo\nLicense: MIT\nBuildArch: noarch\n%%description\ntest\n%%files\n" > /b/e.spec
     rpmbuild -bb --define "_rpmdir /b/gh" /b/e.spec > /dev/null 2>&1
+    printf "Name: sm-new\nVersion: 1\nRelease: 1\nSummary: test\nLicense: MIT\nBuildArch: noarch\n%%description\ntest\n%%files\n" > /b/n.spec
+    rpmbuild -bb --define "_rpmdir /b/gh" /b/n.spec > /dev/null 2>&1
+    printf "Name: sm-needy\nVersion: 1\nRelease: 1\nSummary: test\nLicense: MIT\nBuildArch: noarch\nRequires: sm-unsigned >= 2\n%%description\ntest\n%%files\n" > /b/y.spec
+    rpmbuild -bb --define "_rpmdir /b/gh" /b/y.spec > /dev/null 2>&1
     dnf install -y -q /b/gh/noarch/sm-gh-2-1.noarch.rpm > /dev/null 2>&1
-    mkdir -p /files && cp /b/gh/noarch/sm-gh-1-1.noarch.rpm /b/gh/noarch/sm-gh-3-1.noarch.rpm /files/ && cp /b/gh/noarch/sudo-99-1.noarch.rpm /files/evil.rpm
+    mkdir -p /files && cp /b/gh/noarch/sm-gh-1-1.noarch.rpm /b/gh/noarch/sm-gh-3-1.noarch.rpm /b/gh/noarch/sm-new-1-1.noarch.rpm /b/gh/noarch/sm-needy-1-1.noarch.rpm /files/ && cp /b/gh/noarch/sudo-99-1.noarch.rpm /files/evil.rpm
     printf "[smtest]\nname=smtest\nbaseurl=file:///unsigned\ngpgcheck=0\nrepo_gpgcheck=0\n" > /etc/yum.repos.d/smtest.repo
     dnf install -y -q /unsigned/noarch/sm-unsigned-1-1.noarch.rpm > /dev/null 2>&1' \
     wheel dnf5 perl-Text-Tabs+Wrap sudo tzdata sm-unsigned
@@ -70,6 +74,10 @@ if [ "$which" = all ] || [ "$which" = debian ]; then
     mkdir -p /b/evil/DEBIAN
     printf "Package: sudo\nVersion: 99\nArchitecture: all\nMaintainer: t <t@example.invalid>\nDescription: not sudo\n" > /b/evil/DEBIAN/control
     dpkg-deb -b /b/evil /files/evil.deb > /dev/null
+    mkdir -p /b/new/DEBIAN /b/needy/DEBIAN
+    printf "Package: sm-new\nVersion: 1\nArchitecture: all\nMaintainer: t <t@example.invalid>\nDescription: test\n" > /b/new/DEBIAN/control
+    printf "Package: sm-needy\nVersion: 1\nArchitecture: all\nDepends: sm-unsigned (>= 2)\nMaintainer: t <t@example.invalid>\nDescription: test\n" > /b/needy/DEBIAN/control
+    dpkg-deb -b /b/new /files/sm-new-1.deb > /dev/null && dpkg-deb -b /b/needy /files/sm-needy-1.deb > /dev/null
     dpkg -i /signed/sm-signed_1_all.deb /unsigned/sm-unsigned_1_all.deb /files/sm-gh-2.deb > /dev/null && rm /files/sm-gh-2.deb
     apt-get update -qq 2> /dev/null' \
     sudo bash perl login sm-signed sm-unsigned

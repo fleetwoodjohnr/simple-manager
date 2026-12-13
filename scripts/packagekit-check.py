@@ -220,6 +220,29 @@ answer["password"] = password
 r = ask("packages.install_file", path=f("sm-gh-3"), name="sm-gh", expect=expect)
 check("right password: updated and verified", r.get("result", {}).get("updated") is True and version("sm-gh").startswith("3"), r)
 
+# Fresh installs from a verified file (the install wizard): sm-new isn't installed; sm-needy needs sm-unsigned 2,
+# which only the unsigned repository has
+r = ask("packages.plan_new_file", path=f("evil"))
+check("a new file naming a package the system has or offers (sudo 99) is blocked", any("sudo is already installed" in b or "sudo is offered by" in b for b in r.get("result", {}).get("blocked", [])), r)
+r = ask("packages.plan_new_file", path=f("sm-gh-1"))
+check("a new file holding an installed package (sm-gh 1) is blocked", any("sm-gh is already installed" in b for b in r.get("result", {}).get("blocked", [])), r)
+r = ask("packages.plan_new_file", path=f("sm-needy"))
+# (apt calls a local-folder repository "local", as it calls a file: there it is refused as a second package in the file)
+check("a new file needing a package from the unsigned repository is blocked", any("sm-unsigned" in b for b in r.get("result", {}).get("blocked", [])), r)
+r = ask("packages.plan_new_file", path=f("sm-new"))
+plan = r.get("result", {})
+check("a new file plans as an install of sm-new", plan.get("blocked") == [] and plan.get("name") == "sm-new" and [p["action"] for p in plan.get("plan", []) if p["name"] == "sm-new"] == ["install"], r)
+expect = [p["id"] for p in plan["plan"]]
+prompts = answer["prompts"]
+r = ask("packages.install_file", path=f("evil"), new=True, expect=expect)
+check("installing sudo 99 as new is refused before any password prompt", r.get("error", {}).get("code") == "blocked" and answer["prompts"] == prompts, r)
+answer["password"] = "wrong"
+r = ask("packages.install_file", path=f("sm-new"), new=True, expect=expect)
+check("wrong password: nothing installed", r.get("error", {}).get("code") == "not-authorized" and not installed("sm-new"), r)
+answer["password"] = password
+r = ask("packages.install_file", path=f("sm-new"), new=True, expect=expect)
+check("right password: sm-new installed and verified", r.get("result", {}).get("updated") is True and r["result"].get("name") == "sm-new" and installed("sm-new"), r)
+
 sidecar.stdin.close()
 sidecar.wait(timeout=30)
 print("packagekit container test passed")
