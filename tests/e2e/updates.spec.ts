@@ -451,3 +451,68 @@ exit 1
   expect(history[0]).toMatchObject({ module: 'updates', action: 'Updated Developer tools: smtool', outcome: 'ok' })
   await app.close()
 })
+
+test('install wizard: an AppImage from a GitHub project, checked, reviewed, then tracked', async () => {
+  test.skip(process.platform !== 'linux', 'AppImages are Linux-only')
+  test.setTimeout(600_000)
+  const home = tempDir('sm-home-')
+  const userData = tempDir('sm-profile-')
+  const name = process.arch === 'arm64' ? 'NewApp-2.0.0-arm64.AppImage' : 'NewApp-2.0.0.AppImage'
+  const good = Buffer.from('#!/bin/sh\necho 2.0.0\n' + 'z'.repeat(1024))
+  const sha = createHash('sha256').update(good).digest('hex')
+  const base = 'https://github.com/smtest/newapp/releases/download/v2.0.0/'
+  const release = {
+    tag_name: 'v2.0.0', draft: false, prerelease: false, body: '', published_at: '2026-12-01T00:00:00Z', html_url: 'https://github.com/smtest/newapp/releases/tag/v2.0.0',
+    assets: [name, process.arch === 'arm64' ? 'NewApp-2.0.0.AppImage' : 'NewApp-2.0.0-arm64.AppImage'].map((n, i) => ({ name: n, size: good.length, digest: `sha256:${i ? '0'.repeat(64) : sha}`, browser_download_url: base + n }))
+  }
+  const { app, page } = await launch({ userData, env: { HOME: home, XDG_DATA_HOME: path.join(home, '.local', 'share') } })
+  // A Suite release holding two apps, as Simple Vault's holds the Reader (for a Suite app this computer doesn't have)
+  const cat = await page.evaluate(() => window.simpleManager.installCatalog())
+  const suite = cat.ok ? cat.value.find((x) => !x.installed) : undefined
+  const two = suite && {
+    ...release,
+    assets: ['Suite-App-2.0.0.AppImage', 'Suite-App-Lite-2.0.0.AppImage'].map((n) => ({ name: n, size: 1, digest: `sha256:${sha}`, browser_download_url: `https://github.com/${suite.repo}/releases/download/v2.0.0/${n}` }))
+  }
+  await fakeGithub(app, { 'smtest/newapp': [release], ...(suite ? { [suite.repo]: [two] } : {}) }, { [base + name]: Buffer.from(good).fill(0x41, 25, 30).toString('base64') })
+  await page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: /^Applications/ }).click()
+  await page.getByRole('button', { name: 'Install…' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Install an app' })
+  await expect(dialog.getByRole('list', { name: 'Simple Suite apps' }).getByRole('listitem')).toHaveCount(8)
+  if (suite && process.arch === 'x64') {
+    await dialog.getByRole('button', { name: `Look up ${suite.name}` }).click()
+    await expect(dialog.getByRole('definition').filter({ hasText: /^Suite-App-2\.0\.0\.AppImage$/ })).toBeVisible()
+    await expect(dialog.getByText('Suite-App-Lite-2.0.0.AppImage fits just as well')).toBeVisible()
+    await expect(dialog.getByRole('button', { name: 'Review…' })).toBeDisabled()
+    await dialog.getByRole('checkbox', { name: 'Suite-App-2.0.0.AppImage is the right file' }).check()
+    await expect(dialog.getByRole('button', { name: 'Review…' })).toBeEnabled()
+  }
+  await dialog.getByRole('radio', { name: 'A GitHub project' }).click()
+  await dialog.getByRole('textbox', { name: 'GitHub project' }).fill('https://github.com/smtest/newapp')
+  await dialog.getByRole('button', { name: 'Look up' }).click()
+  const found = dialog.getByRole('definition')
+  await expect(found.filter({ hasText: new RegExp(`^${name.replace(/\./g, '\\.')}$`) })).toBeVisible()
+  await expect(found.filter({ hasText: /^GitHub’s digest$/ })).toBeVisible()
+  const axe = await new AxeBuilder({ page }).setLegacyMode(true).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
+  expect(axe.violations.map((v) => `${v.id} — ${v.help} (${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(' | ')})`)).toEqual([])
+  // A file that doesn't match its digest: deleted, nothing to review
+  await dialog.getByRole('button', { name: 'Review…' }).click()
+  await expect(dialog.getByRole('status')).toContainText('doesn’t match its published checksum, so it was deleted and not used', { timeout: 120_000 })
+  await expect(dialog.getByRole('region', { name: 'Review the install' })).toHaveCount(0)
+  await app.evaluate((_e, d) => Object.assign((globalThis as unknown as { smGithub: { files: Record<string, string> } }).smGithub.files, d), { [base + name]: good.toString('base64') })
+  await dialog.getByRole('button', { name: 'Review…' }).click()
+  const review = dialog.getByRole('region', { name: 'Review the install' })
+  const dest = path.join(home, 'Applications', name)
+  await expect(review).toContainText(`Saved as ${dest}, and made executable.`, { timeout: 120_000 })
+  await expect(review).toContainText(/checked against GitHub.s digest/)
+  if (shots) await page.screenshot({ path: path.join(shots, 'install-review.png') })
+  await review.getByRole('button', { name: 'Install' }).click()
+  await expect(dialog.getByRole('status')).toHaveText('NewApp is installed, and its updates are checked under Updates.', { timeout: 300_000 })
+  expect(readFileSync(dest).equals(good)).toBe(true)
+  expect(statSync(dest).mode & 0o111).toBeTruthy()
+  const tracked = JSON.parse(readFileSync(path.join(userData, 'github-apps.json'), 'utf8')) as { repo: string; appId: string }[]
+  expect(tracked).toEqual([expect.objectContaining({ repo: 'smtest/newapp', appId: `appimage:${dest}` })])
+  const history = await page.evaluate(() => window.simpleManager.activityList())
+  expect(history[0]).toMatchObject({ module: 'applications', action: 'Installed NewApp', outcome: 'ok' })
+  expect(readdirSync(path.join(userData, 'downloads'))).toEqual([])
+  await app.close()
+})

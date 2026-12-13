@@ -11,6 +11,7 @@ import { checkForUpdates, installIfRequested, scheduleUpdateCheck } from './upda
 import * as firewall from './firewall'
 import * as apps from './apps'
 import * as github from './github'
+import * as install from './install'
 import * as updates from './updates'
 import icon from '../../resources/icon.png?asset'
 
@@ -147,6 +148,10 @@ function registerIpc() {
   handle('github:add', (_e, q: unknown) => github.add(q))
   handle('github:remove', (_e, id: unknown) => github.remove(id))
   handle('github:token', () => github.tokenStatus())
+  handle('install:catalog', () => install.catalog())
+  handle('install:lookup', (_e, q: unknown) => install.lookup(q))
+  handle('install:plan', (_e, q: unknown) => install.plan(q))
+  handle('install:run', (_e, t: unknown) => install.run(t))
   handle('github:set-token', (_e, t: unknown) => github.setToken(t))
   handle('activity:list', () => activity.list())
   handle('activity:export', async (_e, format: unknown) => {

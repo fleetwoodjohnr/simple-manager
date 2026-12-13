@@ -273,6 +273,7 @@ export async function choose(repo: string, opts: { channel: 'stable' | 'beta'; p
 }
 
 const signerOf = (repo: string): Signer | undefined => SIGNERS[repo.toLowerCase()]
+export const signerName = (repo: string): string | null => signerOf(repo)?.name ?? null
 
 async function bytes(repo: string, url: string, limit: number): Promise<Buffer> {
   if (!/^https:\/\/github\.com\//.test(url)) throw new Error('The release file is not on github.com.')
@@ -318,7 +319,7 @@ export function sameApp(asset: string, oldFile: string, appName: string, version
 
 /** The SHA-256 to trust: a pinned project's signed checksum list; otherwise GitHub's digest and/or the release's
  * checksum list (they must agree). */
-async function checksum(repo: string, c: Choice): Promise<{ sha256: string; by: string }> {
+export async function checksum(repo: string, c: Choice): Promise<{ sha256: string; by: string }> {
   const s = signerOf(repo)
   if (s) return signedChecksum(repo, s, c)
   let list: string | null = null
@@ -332,14 +333,14 @@ async function checksum(repo: string, c: Choice): Promise<{ sha256: string; by: 
 
 const downloads = () => path.join(app.getPath('userData'), 'downloads')
 
-async function sha256Of(file: string): Promise<string> {
+export async function sha256Of(file: string): Promise<string> {
   const h = createHash('sha256')
   for await (const chunk of createReadStream(file)) h.update(chunk as Buffer)
   return h.digest('hex')
 }
 
 /** Downloads a release file into Simple Manager's own folder and keeps it only if its SHA-256 matches. */
-async function download(repo: string, c: Choice, sha256: string): Promise<string> {
+export async function download(repo: string, c: Choice, sha256: string): Promise<string> {
   await fs.mkdir(downloads(), { recursive: true, mode: 0o700 })
   const safe = c.asset.name.replace(/[^A-Za-z0-9._+-]/g, '_').replace(/^\.+/, '_')
   const dest = path.join(downloads(), `${sha256.slice(0, 16)}-${safe}`)
@@ -582,6 +583,12 @@ export async function add(input: unknown): Promise<Checked<GithubApp[]>> {
   const apps = (await tracked()).filter((x) => x.appId !== a.id)
   await save([...apps, g])
   return { ok: true, value: [...apps, g] }
+}
+
+/** Tracks an app just installed from a GitHub project (the install wizard), so its updates are checked. */
+export async function track(g: GithubApp): Promise<void> {
+  if (!valid(g)) return
+  await save([...(await tracked()).filter((x) => x.appId !== g.appId), g])
 }
 
 export async function remove(appId: unknown): Promise<Checked<GithubApp[]>> {

@@ -162,6 +162,37 @@ export interface GithubLookup {
   order: 'newer' | 'same' | 'older' | null
   how: 'packagekit' | 'appimage' | null
 }
+/** The install wizard: Simple Suite apps, and whether each is installed already. */
+export interface InstallCatalogEntry {
+  repo: string
+  name: string
+  installed: boolean
+}
+/** What a project's latest release would install here. */
+export interface InstallLookup {
+  repo: string
+  release: string | null
+  file: string | null
+  /** Why that file, or why none could be used. */
+  detail: string
+  alike: string[]
+  /** Where its checksum comes from (a signed list for signing Simple Suite projects); null: none. */
+  checksum: string | null
+  how: 'packagekit' | 'appimage' | null
+  releaseUrl: string | null
+}
+/** The reviewed install: the file was downloaded and checked already. */
+export interface InstallPlan {
+  token: string
+  repo: string
+  file: string
+  by: string
+  how: 'packagekit' | 'appimage'
+  packages: UpdatePlanPackage[]
+  blocked: string[]
+  notes: string[]
+  needsPassword: boolean
+}
 /** One available update, from the source that installed it. */
 export interface UpdateItem {
   /** Names this exact update; a newer version gets a new id. */
@@ -368,6 +399,10 @@ export interface SimpleManagerApi {
   githubAdd(q: { repo: string; appId: string; channel: 'stable' | 'beta'; pattern?: string; version?: string }): Promise<Checked<GithubApp[]>>
   githubRemove(appId: string): Promise<Checked<GithubApp[]>>
   githubToken(): Promise<GithubTokenStatus>
+  installCatalog(): Promise<Checked<InstallCatalogEntry[]>>
+  installLookup(q: { repo: string; channel?: 'stable' | 'beta'; pattern?: string }): Promise<Checked<InstallLookup>>
+  installPlan(q: { repo: string; channel?: 'stable' | 'beta'; pattern?: string; sure?: boolean }): Promise<Checked<InstallPlan>>
+  installRun(token: string): Promise<Checked<{ name: string; message: string }>>
   /** Keeps a token for private projects (null removes it); write-only: it is never sent back. */
   githubSetToken(token: string | null): Promise<Checked<GithubTokenStatus>>
   activityList(): Promise<ActivityEntry[]>

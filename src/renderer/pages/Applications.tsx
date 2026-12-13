@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
-import { FlaskConical, Loader2, RefreshCw, Trash2 } from 'lucide-react'
+import { FlaskConical, Loader2, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import type { FlatpakPermissions, InstalledApp, Inventory, PermCategory, PermChange, PlanPackage, RemovalPlan, RemovalResult } from '../../shared/ipc-types'
 import { Btn, Card, Modal, PageHeader, Segmented, cx, inputCls } from '../ui'
 import { useApp } from '../app/store'
 import { bytes } from './format'
+import { InstallDialog } from './Install'
 
 const SOURCE: Record<string, string> = {
   rpm: 'System package (RPM)',
@@ -39,6 +40,7 @@ export function ApplicationsPage() {
   const [inv, setInv] = useState<Inventory | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [installing, setInstalling] = useState(false)
   const [query, setQuery] = useState('')
   const [show, setShow] = useState<Show>('apps')
   const [selected, setSelected] = useState<string | null>(null)
@@ -70,12 +72,19 @@ export function ApplicationsPage() {
         title="Applications"
         description="Every app on this computer, whatever installed it. Simple Manager shows what removing one would do before it does anything."
         actions={
-          <Btn onClick={() => void load(true)} disabled={busy}>
-            <RefreshCw className={cx('size-3.5', busy && 'animate-spin')} />
-            Scan again
-          </Btn>
+          <>
+            <Btn onClick={() => setInstalling(true)}>
+              <Plus className="size-3.5" />
+              Install…
+            </Btn>
+            <Btn onClick={() => void load(true)} disabled={busy}>
+              <RefreshCw className={cx('size-3.5', busy && 'animate-spin')} />
+              Scan again
+            </Btn>
+          </>
         }
       />
+      <InstallDialog open={installing} onOpenChange={setInstalling} onInstalled={() => void load(true)} />
       {error && (
         <p role="alert" className="mb-3 rounded-lg border border-border bg-panel p-3 text-[13px] text-[var(--st-bad)]">
           {error}

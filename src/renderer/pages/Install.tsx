@@ -1,0 +1,179 @@
+import { useEffect, useState } from 'react'
+import type { InstallCatalogEntry, InstallLookup, InstallPlan } from '../../shared/ipc-types'
+import { Btn, Field, Modal, Segmented, cx, inputCls } from '../ui'
+
+const HOW = { packagekit: 'Installed by your system’s package manager, which asks for your administrator password.', appimage: 'Saved as an AppImage in your Applications folder.' }
+
+/** Installs a Simple Suite app or a GitHub project's release, checked like an update, reviewed first (spec §11). */
+export function InstallDialog({ open, onOpenChange, onInstalled }: { open: boolean; onOpenChange: (o: boolean) => void; onInstalled: () => void }) {
+  const [from, setFrom] = useState<'suite' | 'github'>('suite')
+  const [suite, setSuite] = useState<InstallCatalogEntry[] | null>(null)
+  const [repo, setRepo] = useState('')
+  const [pattern, setPattern] = useState('')
+  const [found, setFound] = useState<InstallLookup | null>(null)
+  const [sure, setSure] = useState(false)
+  const [plan, setPlan] = useState<InstallPlan | null>(null)
+  const [busy, setBusy] = useState<string | null>(null)
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
+
+  useEffect(() => {
+    if (!open) return
+    setPlan(null)
+    setMessage(null)
+    void window.simpleManager.installCatalog().then((r) => setSuite(r.ok ? r.value : []))
+  }, [open])
+
+  const look = async (r = repo) => {
+    setBusy('Looking up the latest release…')
+    setMessage(null)
+    const res = await window.simpleManager.installLookup({ repo: r, pattern: pattern || undefined })
+    setBusy(null)
+    if (!res.ok) return setMessage({ ok: false, text: res.message })
+    setFound(res.value)
+    setSure(false)
+  }
+  const review = async (r: string) => {
+    setBusy('Downloading and checking the file…')
+    setMessage(null)
+    const res = await window.simpleManager.installPlan({ repo: r, pattern: pattern || undefined, sure })
+    setBusy(null)
+    if (!res.ok) return setMessage({ ok: false, text: res.message })
+    setPlan(res.value)
+  }
+  const go = async () => {
+    setBusy('Installing…')
+    const res = await window.simpleManager.installRun(plan!.token)
+    setBusy(null)
+    setPlan(null)
+    setMessage(res.ok ? { ok: true, text: res.value.message } : { ok: false, text: res.message })
+    if (res.ok) {
+      onInstalled()
+      void window.simpleManager.installCatalog().then((r) => setSuite(r.ok ? r.value : []))
+    }
+  }
+
+  return (
+    <Modal open={open} onOpenChange={onOpenChange} title="Install an app" description="From a Simple Suite or GitHub release. The file is checked, and you see what installing it does before anything changes." width={620}>
+      <div className="max-h-[62vh] space-y-4 overflow-y-auto pb-2 text-[13px]">
+        {plan ? (
+          <section aria-label="Review the install" className="space-y-3">
+            <p>
+              <span className="font-medium">{plan.file}</span> from github.com/{plan.repo}. {HOW[plan.how]}
+            </p>
+            {plan.packages.length > 0 && (
+              <ul aria-label="What changes" className="divide-y divide-border rounded-lg border border-border">
+                {plan.packages.map((p) => (
+                  <li key={`${p.name}-${p.arch}`} className="flex justify-between gap-3 px-3 py-1.5">
+                    <span>{p.name}</span>
+                    <span className="text-text-2">
+                      {p.action} {p.version} {p.repo && `· ${p.repo}`}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {plan.blocked.length > 0 && (
+              <ul aria-label="Why it can’t be installed" className="list-disc space-y-1 pl-5 text-[var(--st-bad)]">
+                {plan.blocked.map((b) => (
+                  <li key={b}>{b}</li>
+                ))}
+              </ul>
+            )}
+            <ul className="list-disc space-y-1 pl-5 text-text-2">
+              {plan.notes.map((n) => (
+                <li key={n}>{n}</li>
+              ))}
+            </ul>
+            <div className="flex justify-end gap-2">
+              <Btn variant="ghost" onClick={() => setPlan(null)} disabled={!!busy}>
+                Back
+              </Btn>
+              <Btn variant="primary" onClick={() => void go()} disabled={!!busy || plan.blocked.length > 0}>
+                Install
+              </Btn>
+            </div>
+          </section>
+        ) : (
+          <>
+            <Segmented label="Install from" value={from} onChange={(v) => (setFrom(v), setMessage(null))} options={[{ value: 'suite', label: 'Simple Suite' }, { value: 'github', label: 'A GitHub project' }]} />
+            {from === 'suite' ? (
+              <ul aria-label="Simple Suite apps" className="divide-y divide-border rounded-lg border border-border">
+                {(suite ?? []).map((s) => (
+                  <li key={s.repo} className="flex items-center justify-between gap-3 px-3 py-2">
+                    <span>
+                      <span className="font-medium">{s.name}</span>
+                      <span className="block text-[12px] text-text-2">github.com/{s.repo}</span>
+                    </span>
+                    {s.installed ? (
+                      <span className="text-text-2">Installed</span>
+                    ) : (
+                      <Btn aria-label={`Look up ${s.name}`} onClick={() => (setFrom('github'), setRepo(s.repo), void look(s.repo))} disabled={!!busy}>
+                        Look up
+                      </Btn>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <section aria-label="From a GitHub project" className="space-y-3">
+                <Field label="GitHub project">
+                  <div className="flex gap-2">
+                    <input className={inputCls} value={repo} onChange={(e) => setRepo(e.target.value)} placeholder="github.com/owner/name" onKeyDown={(e) => e.key === 'Enter' && void look()} />
+                    <Btn onClick={() => void look()} disabled={!repo || !!busy}>
+                      Look up
+                    </Btn>
+                  </div>
+                </Field>
+                <Field label="Only use files matching (optional)" hint="For projects with unusual file names, e.g. *-linux-x86_64.AppImage">
+                  <input className={inputCls} value={pattern} onChange={(e) => setPattern(e.target.value)} onBlur={() => found && void look()} />
+                </Field>
+                {found && (
+                  <dl className="grid grid-cols-[140px_1fr] gap-x-3 gap-y-1.5 rounded-lg bg-hover p-3" aria-label="What Simple Manager found">
+                    <dt className="text-text-2">Latest release</dt>
+                    <dd>{found.release ?? 'None it can use'}</dd>
+                    <dt className="text-text-2">File</dt>
+                    <dd>{found.file ?? found.detail}</dd>
+                    {found.file && (
+                      <>
+                        <dt className="text-text-2">Why this file</dt>
+                        <dd>{found.detail}</dd>
+                        <dt className="text-text-2">Checked against</dt>
+                        <dd className={cx(!found.checksum && 'text-[var(--st-bad)]')}>{found.checksum ?? 'Nothing: the project publishes no checksum, so Simple Manager won’t install it.'}</dd>
+                        <dt className="text-text-2">Installing</dt>
+                        <dd>{found.how ? HOW[found.how] : 'Not from here: get it from the release page.'}</dd>
+                      </>
+                    )}
+                    {found.alike.length > 0 && (
+                      <>
+                        <dt className="text-text-2">Also fits</dt>
+                        <dd className="space-y-1.5">
+                          <span className="block text-[var(--st-warn)]">
+                            {found.alike.join(', ')} fit{found.alike.length === 1 ? 's' : ''} just as well: Simple Manager chose {found.file} by its shorter name. If that isn’t the app you want, set a file pattern above.
+                          </span>
+                          <label className="flex items-center gap-2">
+                            <input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} />
+                            {found.file} is the right file
+                          </label>
+                        </dd>
+                      </>
+                    )}
+                  </dl>
+                )}
+                {found?.how && found.checksum && (
+                  <div className="flex justify-end">
+                    <Btn variant="primary" onClick={() => void review(found.repo)} disabled={!!busy || (found.alike.length > 0 && !sure)}>
+                      Review…
+                    </Btn>
+                  </div>
+                )}
+              </section>
+            )}
+          </>
+        )}
+        <p role="status" className={cx(message && !message.ok && 'text-[var(--st-bad)]')}>
+          {busy ?? message?.text}
+        </p>
+      </div>
+    </Modal>
+  )
+}

@@ -68,7 +68,7 @@ Status: ✅ done · ⬜ planned (milestone).
 |---|---|---|---|
 | App discovery (Linux, Windows, macOS, dev tools) | Reuse (library) | `native/` sm-native sidecar | ⬜ M3 |
 | GitHub/winget/cask asset picking, version compare, verified download, zip checks | Reuse (library) | update engine | ⬜ M4 |
-| Installer execution with elevation | Reuse (library) | install wizard | ⬜ M4 |
+| Installer execution with elevation | Reuse (library) | install wizard | Linux: PackageKit (no helper code) and AppImages ✅; Windows/macOS ⬜ |
 
 ## Windows Firewall & Hardening (MIT, Python/Qt)
 
