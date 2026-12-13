@@ -1,0 +1,199 @@
+# Build and test on Linux (x64 and ARM64), Windows and macOS, then install the deb and rpm into clean containers.
+# Tags (v*) and manual rebuilds also draft a GitHub release with the installers, the latest*.yml files the updater
+# reads, an SBOM and build-provenance attestations. The draft is signed and published offline by
+# scripts/sign-release.sh: the release key is never given to CI (docs/BUILD_AND_RELEASE.md).
+# Builds are unsigned (no code-signing certificates): macOS gets an ad-hoc signature so Apple Silicon will run it.
+name: CI
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing version tag to rebuild as a release draft (blank runs ordinary CI)'
+        required: false
+        type: string
+
+concurrency:
+  group: ${{ github.workflow }}-${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
+  cancel-in-progress: ${{ inputs.tag == '' && !startsWith(github.ref, 'refs/tags/') }}
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    name: Validate source and release tag
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.source.outputs.sha }}
+      tag: ${{ steps.source.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Resolve the commit and validate its version
+        id: source
+        run: node scripts/release.ts prepare
+        env:
+          RELEASE_TAG: ${{ inputs.tag || (startsWith(github.ref, 'refs/tags/') && github.ref_name) || '' }}
+
+  build:
+    name: ${{ matrix.name }}
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux x64
+            os: ubuntu-latest
+            builder-args: --linux --x64
+            packaged: release/linux-unpacked/simple-manager
+          - name: Linux ARM64
+            os: ubuntu-24.04-arm
+            builder-args: --linux --arm64
+            packaged: release/linux-arm64-unpacked/simple-manager
+          - name: Windows
+            os: windows-latest
+            builder-args: --win
+            packaged: release/win-unpacked/Simple Manager.exe
+          - name: macOS
+            os: macos-latest
+            builder-args: --mac
+            packaged: release/mac-arm64/Simple Manager.app/Contents/MacOS/Simple Manager
+    runs-on: ${{ matrix.os }}
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Test tools (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y xvfb rpm
+
+      - run: npm ci
+      # Runtime dependencies ship inside the app: a known high-severity hole there stops the build.
+      - run: npm audit --omit=dev --audit-level=high
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+      - name: End-to-end tests
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a npx playwright test; else npx playwright test; fi
+
+      - name: Installers
+        run: npx electron-builder ${{ matrix.builder-args }} --publish never
+
+      - name: End-to-end tests against the packaged app (including update refusal)
+        shell: bash
+        env:
+          SM_PACKAGED: ${{ github.workspace }}/${{ matrix.packaged }}
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a npx playwright test; else npx playwright test; fi
+
+      - name: Validate platform downloads and update feed
+        run: node scripts/release.ts verify release
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installers-${{ runner.os }}-${{ runner.arch }}
+          if-no-files-found: error
+          path: |
+            release/*.AppImage
+            release/*.deb
+            release/*.rpm
+            release/*.exe
+            release/*.dmg
+            release/*.zip
+            release/*.blockmap
+            release/latest*.yml
+
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: test-results-${{ runner.os }}-${{ runner.arch }}
+          path: test-results/
+
+  # The deb and rpm declare their dependencies by hand (electron-builder.yml): every library must resolve on a clean install.
+  linux-install:
+    name: install on ${{ matrix.image }}
+    needs: build
+    runs-on: ubuntu-latest
+    container: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: ubuntu:22.04
+            install: apt-get update -qq && apt-get install -y -qq ./dist/*.deb
+          - image: ubuntu:24.04
+            install: apt-get update -qq && apt-get install -y -qq ./dist/*.deb
+          - image: debian:13
+            install: apt-get update -qq && apt-get install -y -qq ./dist/*.deb
+          - image: fedora:44
+            install: dnf install -y -q ./dist/*.rpm /usr/bin/ldd
+          - image: fedora:45
+            install: dnf install -y -q ./dist/*.rpm /usr/bin/ldd
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: installers-Linux-X64
+          path: dist
+      - run: ${{ matrix.install }}
+      - name: Every shared library resolves
+        run: |
+          ldd "/opt/Simple Manager/simple-manager" > ldd.txt
+          ! grep "not found" ldd.txt
+
+  release:
+    if: needs.prepare.outputs.tag != ''
+    needs: [prepare, build, linux-install]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      # Only the manifest parser is used here; do not download Electron again.
+      - run: npm ci --ignore-scripts
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          pattern: installers-*
+          merge-multiple: true
+      - name: Software bill of materials (runtime dependencies)
+        run: npm sbom --sbom-format cyclonedx --omit dev > dist/simple-manager-sbom.cdx.json
+      - name: Validate all downloads
+        run: node scripts/release.ts verify dist
+      # sign-release.sh checks every file against these before signing: proof the files came from this workflow and tag.
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*
+      - name: Create or refresh the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+        run: node scripts/release.ts draft dist

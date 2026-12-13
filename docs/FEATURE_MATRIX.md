@@ -1,0 +1,36 @@
+# Feature matrix
+
+Legend: **✅ Implemented** (tested on that platform) · **🧪 Implemented, CI-only** (no hardware test) · **👁 Read-only** · **🔑 Permission-required** (needs an installed package and your password) · **📦 Dependency-required** (needs a tool to be installed) · **— Not supported** (the platform has no equivalent) · **⬜ Not built yet** (milestone in brackets).
+
+| Feature | Linux | Windows | macOS |
+|---|---|---|---|
+| **Overview** | | | |
+| OS, version, kernel, architecture | ✅ | 🧪 | 🧪 |
+| Desktop environment, Wayland/X11 | ✅ | — | — |
+| Storage, memory, CPU load, uptime | ✅ | 🧪 (no load average) | 🧪 |
+| Battery charge and health | ✅ (sysfs) | ⬜ M6 | ⬜ M6 |
+| Firewall backend and state | ✅ firewalld, UFW 👁; nftables (state needs root: *Unable to verify*) | 🧪 Windows Defender Firewall | 🧪 Application Firewall |
+| SELinux / AppArmor | ✅ 👁 | — | — |
+| Secure Boot | ✅ 👁 (EFI variable) | ⬜ M5 | ⬜ M5 |
+| Package managers found | ✅ dnf/dnf5, apt, pacman, zypper, rpm-ostree, flatpak, snap | 🧪 winget, scoop, choco | 🧪 brew, port, mas |
+| Developer tools found | ✅ pip, pipx, uv, npm, cargo, gem | 🧪 | 🧪 |
+| Can this copy change system settings | ✅ (rpm/deb/pacman with helper; AppImage/portable 👁) | 🧪 (per-machine only, from M5) | 👁 (System Settings) |
+| **App** | | | |
+| Command palette, modes, accessibility settings | ✅ | 🧪 | 🧪 |
+| Activity history, CSV/JSON export | ✅ | 🧪 | 🧪 |
+| Self-update with signed release information | ✅ AppImage (deb/rpm through pkexec: 🧪) | 🧪 NSIS | 👁 opens the download page (no Developer ID) |
+| **Sections** | | | |
+| Security Center | ⬜ M5 | ⬜ M5 | ⬜ M5 |
+| Firewall | ⬜ M5 | ⬜ M5 | ⬜ M5 |
+| Network & Internet, DNS | ⬜ M5 | ⬜ M5 | ⬜ M5 |
+| Privacy | ⬜ M5 | ⬜ M5 | ⬜ M5 |
+| Applications | ⬜ M3 | ⬜ M3 | ⬜ M3 |
+| Updates (universal) | ⬜ M4 | ⬜ M4 | ⬜ M4 |
+| Storage & Cleanup | ⬜ M6 | ⬜ M6 | ⬜ M6 |
+| Performance | ⬜ M6 | ⬜ M6 | ⬜ M6 |
+| Hardware | ⬜ M6 | ⬜ M6 | ⬜ M6 |
+| Startup & Services | ⬜ M6 | ⬜ M6 | ⬜ M6 |
+| Desktop & Customization | ⬜ M7 (GNOME first) | ⬜ M7 | ⬜ M7 |
+| Backup & Recovery | ⬜ M8 | ⬜ M8 | ⬜ M8 |
+| Troubleshooting | ⬜ M8 | ⬜ M8 | ⬜ M8 |
+| Automation | ⬜ M8 | ⬜ M8 | ⬜ M8 |

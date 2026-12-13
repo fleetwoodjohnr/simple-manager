@@ -1,0 +1,32 @@
+# Privilege model
+
+## Rules
+
+1. **The app never runs as administrator or root.** The main process, the renderer and the sidecars all run as the signed-in user.
+2. **Only helpers run with administrator rights, and only from folders an administrator owns.** A helper inside a file the user can change would let any program running as that user become root. So:
+   - **rpm / deb / Arch package**: the helper is `/usr/libexec/simple-manager/simple-manager-helper`, root-owned, not group- or world-writable. The app checks ownership and mode before every use (`detect.ts → helperTrusted`).
+   - **Windows, installed for all users**: the elevated helper lives in Program Files.
+   - **AppImage, portable copies, per-user Windows installs, development builds**: view only. The app says why on the Overview (*What Simple Manager can change*).
+   - **macOS**: without an Apple Developer ID there is no supported privileged-helper mechanism (SMAppService needs one). Changes open the matching System Settings page.
+3. **Helpers accept a verb and enum values, nothing else.** They take no paths, addresses, directives or shell text. They validate every argument independently of the app and use argv only, with a sanitized environment, absolute tool paths and a timeout per operation.
+4. **Helpers only write files they own**, such as drop-ins named `*simple-manager*`. They never edit a file the user or the distribution wrote, so undoing a change means deleting their file. Configuration is validated before it is applied (for example `sshd -t`) and rolled back if validation fails. This design comes from `firewall-gui-helper`.
+5. **Authorization uses the system's own prompt.** That means polkit on Linux, where `auth_admin_keep` lets a multi-step change prompt once, and UAC on Windows. Simple Manager never sees or stores the password.
+6. **Reading is unprivileged** wherever the system allows it. Opening a page never asks for a password.
+
+## What runs where (0.1.0)
+
+| Operation | Runs as | How |
+|---|---|---|
+| Capability detection | user | files under `/sys`, `/proc`, `/etc/os-release`; `systemctl is-active`, `id -Gn`, `rpm -qf`, `netsh`, `whoami`, `sw_vers`, `socketfilterfw` through `exec.ts` |
+| Live statistics | user | `os`, `fs.statfs`, `/proc/meminfo`, `/sys/class/power_supply` |
+| Settings, history | user | files in the user data folder, mode 0600 |
+| Self-update install | user → system installer | AppImage: replaced in place. deb/rpm: electron-updater runs the system's package installer through pkexec. NSIS: the installer's own UAC prompt. Only after verification ([UPDATE_SECURITY.md](UPDATE_SECURITY.md)) |
+
+The privileged helper arrives in M2. Until then, no privileged operation exists.
+
+## `exec.ts`, the single way to start a program
+
+- It refuses relative program paths.
+- `systemTool(name)` searches only administrator-owned folders. `anyTool(name)` also searches the user's own tool folders (`~/.local/bin`, `~/.cargo/bin`, scoop shims…). Programs found there are marked `scope: 'user'` and are never elevated.
+- It passes a fixed environment: system `PATH`, `LC_ALL=C.UTF-8`, and only the session variables tools need. The user's `LD_PRELOAD`, `PYTHONPATH`, aliases and shell configuration never reach a child process.
+- Every call has a timeout and an output cap, and never goes through a shell.

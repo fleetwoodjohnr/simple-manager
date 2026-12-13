@@ -1,0 +1,27 @@
+# Code reuse and attribution
+
+Simple Manager is GPL-3.0-or-later. Every project it borrows from has the same author. The MIT and Apache-2.0 code is compatible with the GPL and keeps its notices. Desktop Studio is already GPL-3.0-or-later. Fedora Firewall GUI and Package Uninstaller GUI have no license file; their author relicenses the parts used here under GPL-3.0-or-later.
+
+The original repositories are never modified. Code is copied at the commit below and then maintained here.
+
+| Source (commit) | License | What was taken | Where it lives | Changes |
+|---|---|---|---|---|
+| Simple Cell `e5d2c02` | MIT (© 2026 Simple Cell contributors) | Electron main-process hardening and `handle()` sender check, preload pattern, `store.ts` atomic writes, `updater.ts`, styles and design tokens, UI kit, title bar overlay, electron-vite/builder configs, CI workflow, `scripts/release.ts`, Playwright helpers and update test | `src/main/index.ts`, `src/main/store.ts`, `src/main/updater.ts`, `src/renderer/styles.css`, `src/renderer/ui/index.tsx`, `src/renderer/app/App.tsx`, `electron.vite.config.ts`, `electron-builder.yml`, `.github/workflows/ci.yml`, `scripts/release.ts`, `tests/e2e/` | Renamed; grid/print/workspace removed; high contrast and status colours added; settings validation; signed release information; Linux ARM64, SBOM and provenance in CI |
+| Simple Cell `e5d2c02` | MIT | `isSafeExternalUrl` | `src/shared/urls.ts` | none |
+| Simple Viz `9cbb7aa` | MIT (© 2026 Simple Viz contributors) | keychain credential store (planned for GitHub tokens, M4) | — | — |
+| Simple Vault `dbaf1d9` | MIT OR Apache-2.0 | release-signing design: offline key, `release-meta.json`, provenance check before signing, update rehearsal | `scripts/release-meta.ts`, `scripts/sign-release.sh`, `scripts/update-rehearsal.sh`, `src/main/release-meta.ts` | Rewritten for Node: Ed25519 via `node:crypto` instead of minisign, no expiry (see UPDATE_SECURITY.md) |
+| Desktop Studio `52ad632` | GPL-3.0-or-later | `LICENSE` text | `LICENSE` | Header naming Simple Manager |
+
+Planned reuse, added to this table as each piece is copied:
+
+| Source (commit) | License | What | Milestone |
+|---|---|---|---|
+| Fedora Firewall GUI `5307b4d` | GPL-3.0-or-later (relicensed by author) | `firewall_gui/backend/*`, `data/*`, `firewall-gui-helper`, polkit policy | M2, M5 |
+| Package Uninstaller GUI `07e51ba` | GPL-3.0-or-later (relicensed by author) | `pkgcenter/backends/*`, `dependency_graph.py`, `permissions/*`, `command_runner.py` | M2, M3 |
+| Desktop Studio `52ad632` | GPL-3.0-or-later | GNOME Shell extension, `desktop-studiod`, `customize/*`, CLIVE | M7 |
+| Simple Setup `356dd18` | MIT OR Apache-2.0 | `simple-setup-core` crate as a pinned git dependency | M3, M4 |
+| Windows Firewall & Hardening `71a5560` | MIT (© 2026 jrf) | Windows Firewall, Defender and hardening logic | M5 |
+
+## Third-party dependencies
+
+Runtime: `electron-updater` (MIT). Everything else is bundled at build time: React, Radix, zustand, lucide-react (all MIT/ISC). Each release includes a CycloneDX SBOM (`simple-manager-sbom.cdx.json`) listing exact versions.

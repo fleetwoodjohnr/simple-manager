@@ -1,0 +1,53 @@
+# Simple Manager
+
+Manage, secure, update and maintain your computer from one place. Simple Manager is part of the Simple Suite (Simple Cell, Simple Docs, Simple Viz, Simple Setup, Simple Budget, Simple Vault…) and shares its design.
+
+It is being built to replace a drawer of single-purpose tools: a firewall manager, a package uninstaller, a desktop customizer, an update checker, a cleanup tool and a task manager. It brings together three earlier projects ([Fedora Firewall GUI](https://github.com/fleetwoodjohnr/fedora_firewall_gui), [Package Uninstaller GUI](https://github.com/fleetwoodjohnr/package-uninstaller-gui), [Desktop Studio](https://github.com/fleetwoodjohnr/desktop-studio)) into one app, for Linux, Windows and macOS.
+
+> **Status: 0.1 beta.** This first version is the foundation: what your computer is, how it is protected, and a self-updater that only installs releases signed with an offline key. The other sections are listed in the app and marked *Not available yet* until they are built. [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md) lists what works, and [docs/FEATURE_MATRIX.md](docs/FEATURE_MATRIX.md) shows it per platform.
+
+## What it does today
+
+- **Overview**: your system, desktop, processor, storage, memory and battery, read live from the system. It also shows the firewall, SELinux/AppArmor and Secure Boot state, where your software comes from (DNF, APT, Flatpak, Snap, WinGet, Homebrew…), and whether this copy can change system settings.
+- **Command palette** (Ctrl+K / ⌘K): type what you want, like “free up storage” or “check my battery”.
+- **Simple and Advanced modes**: Advanced shows the raw evidence behind every result. Both modes follow exactly the same safety rules.
+- **Activity & History**: everything Simple Manager has done, searchable, and exportable as CSV or JSON. Passwords, keys and tokens are removed before anything is written.
+- **Accessibility**: high contrast, larger text, reduced motion, full keyboard use and screen-reader labels. Every page is checked with axe in light and dark.
+- **Self-update** from GitHub Releases. Nothing is installed unless it matches release information signed with a key that never leaves the maintainer's computer ([docs/UPDATE_SECURITY.md](docs/UPDATE_SECURITY.md)).
+
+## Principles
+
+- **Nothing changes without asking.** Every change is shown first, needs your approval, is checked afterwards and is written to the history.
+- **Evidence, not scores.** Statuses are *Protected*, *Healthy*, *Needs attention*, *At risk*, *Unable to verify* and *Not supported*. Each one says what it was based on, and anything that couldn't be read says so.
+- **Least privilege.** The app never runs as administrator. System changes go through small helpers with fixed, checked operations ([docs/PRIVILEGE_MODEL.md](docs/PRIVILEGE_MODEL.md)).
+- **Local-first.** There is no account, no telemetry and no advertising. It works offline.
+
+## Install
+
+Download the file for your system from the [releases page](https://github.com/fleetwoodjohnr/simple-manager/releases). Until 1.0 these are beta pre-releases.
+
+| System | File | How to install |
+|---|---|---|
+| Fedora, RHEL, openSUSE | `simple-manager-<version>.x86_64.rpm` (ARM: `.aarch64.rpm`) | `sudo dnf install ./simple-manager-*.rpm` |
+| Ubuntu, Debian, Mint, Pop!_OS | `simple-manager_<version>_amd64.deb` (ARM: `_arm64.deb`) | `sudo apt install ./simple-manager_*.deb` |
+| Any Linux | `Simple-Manager-<version>.AppImage` | `chmod +x` it and run it. It can view system settings but not change them. |
+| Windows 10/11 (x64, ARM64) | `Simple-Manager-Setup-<version>.exe` | Run it. If SmartScreen says “Windows protected your PC”, choose **More info → Run anyway** (the builds are not code-signed). |
+| macOS (Apple Silicon, Intel) | `Simple-Manager-<version>-arm64.dmg` / `Simple-Manager-<version>.dmg` | Drag it to Applications. The first time, open **System Settings → Privacy & Security → Open Anyway**. |
+
+Check a download against the release's `SHA256SUMS` (`sha256sum -c SHA256SUMS --ignore-missing`). `release-meta.json.sig` signs `release-meta.json`, which lists the same hashes. Windows and macOS builds are tested in CI only (see [docs/PLATFORM_COMPATIBILITY.md](docs/PLATFORM_COMPATIBILITY.md)).
+
+## Documentation
+
+| | |
+|---|---|
+| [User guide](docs/USER_GUIDE.md) | Using the app |
+| [Architecture](docs/ARCHITECTURE.md) | Processes, modules, data |
+| [Implementation status](docs/IMPLEMENTATION_STATUS.md) | The milestone checklist and what is verified |
+| [Feature matrix](docs/FEATURE_MATRIX.md) · [Platform compatibility](docs/PLATFORM_COMPATIBILITY.md) | What works where |
+| [Security](SECURITY.md) · [Threat model](docs/THREAT_MODEL.md) · [Privilege model](docs/PRIVILEGE_MODEL.md) · [Update security](docs/UPDATE_SECURITY.md) | How it stays safe |
+| [Repository migration](docs/REPOSITORY_MIGRATION.md) · [Code reuse](docs/CODE_REUSE.md) | What came from which project |
+| [Testing](docs/TESTING.md) · [Build and release](docs/BUILD_AND_RELEASE.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) | For developers |
+
+## License
+
+GPL-3.0-or-later. Parts come from MIT-licensed Simple Suite projects and from GPL-licensed Desktop Studio; [docs/CODE_REUSE.md](docs/CODE_REUSE.md) lists their origins.

@@ -69,8 +69,19 @@ export function SettingsPage() {
         </Card>
 
         <Card title="Simple Manager updates">
-          <Row name="Check automatically" detail="At most once a day, shortly after Simple Manager starts. Nothing is downloaded until you choose Install.">
+          <Row name="Check automatically" detail="At most once a day, shortly after Simple Manager starts. Nothing is downloaded until you choose Install, and nothing is installed unless it matches the signed release.">
             <Switch label="Check for updates automatically" checked={s.updateCheck} onChange={(updateCheck) => void updateSettings({ updateCheck })} />
+          </Row>
+          <Row name="Release channel" detail="Beta releases arrive earlier and may have rough edges. Until version 1.0, every release is a beta.">
+            <Segmented
+              label="Release channel"
+              value={s.updateChannel}
+              onChange={(updateChannel) => void updateSettings({ updateChannel })}
+              options={[
+                { value: 'stable', label: 'Stable' },
+                { value: 'beta', label: 'Beta' }
+              ]}
+            />
           </Row>
           <Row name="Version" detail={version ? `You have Simple Manager ${version}.` : undefined}>
             <Btn onClick={() => void window.simpleManager.checkForUpdates()}>Check now</Btn>

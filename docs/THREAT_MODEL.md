@@ -1,0 +1,43 @@
+# Threat model
+
+## What we protect
+
+- **The computer's integrity.** Simple Manager must never become the way an attacker gains administrator rights, installs software or weakens settings.
+- **The user's data and secrets**: files, repository tokens, VPN keys, recovery keys and passwords.
+- **The user's trust.** Results must be true: no invented findings, scores or successes.
+
+## Who we defend against
+
+| Adversary | Can | Examples |
+|---|---|---|
+| Network attacker | Read or alter unencrypted traffic, answer DNS | Hostile Wi-Fi |
+| Release-channel attacker | Change GitHub releases, CI artifacts or update feeds | Stolen token, compromised workflow |
+| Malicious content | Put text or files where Simple Manager reads them | Release notes, package metadata, manifests, archives, web pages that reach the AI assistant |
+| Local unprivileged program | Run as the same user | Malware without root that wants root |
+| Another local user | Read or write shared locations | Multi-user computers |
+
+Out of scope: an attacker who already has administrator rights, or physical access to an unlocked session.
+
+## Threats and mitigations
+
+Status: ✅ in place and tested · 📐 designed, arrives with the named milestone.
+
+| Threat (spec §32) | Mitigation | Status |
+|---|---|---|
+| Privilege escalation through the app | The app never runs elevated. Helpers only from admin-owned paths, ownership and mode checked before use. AppImage and portable copies are view-only. | ✅ detection and checks / 📐 helper M2 |
+| Command injection | `exec.ts`: argv arrays, no shell, absolute trusted paths, clean environment. Helpers accept enum values only. | ✅ |
+| IPC abuse | Context isolation, sandboxed renderer, no Node in the renderer. Every handler checks the sender frame and re-validates arguments. Strict CSP, no navigation, no new windows, no webviews. | ✅ |
+| Path traversal / symlink attacks / races | Helpers take no paths. Cleanup re-checks every item right before deletion, never follows symlinks or reparse points, stays within mount boundaries, and moves files to the trash. | 📐 M2, M6 |
+| Malicious installers or archives | Install through native installers only. Archive entries are checked for traversal and links. Nothing is executed to identify it. | 📐 M3–M4 |
+| Malicious update packages or manifests | Self-update: offline-signed release information, version pinning, downgrade refusal, SHA-256 of the download. Other apps: verified sources only for unattended updates; manifests are declarative data that can't run commands. | ✅ self-update / 📐 M4 |
+| Compromised GitHub repository or CI | The signing key never reaches CI. Build provenance is checked before signing. The app checks the offline signature, not GitHub's checksum. | ✅ |
+| Package name confusion / wrong repository | Apps are matched to update sources by identity evidence, never by name similarity alone. Ambiguous matches need the user's confirmation. | 📐 M4 |
+| Unauthorized downgrades | `checkOffer` refuses versions that are not newer. electron-updater's `allowDowngrade` is off. | ✅ |
+| Signing-key changes | The trusted keys are compiled into the app; rotation is documented ([UPDATE_SECURITY.md](UPDATE_SECURITY.md)). For third-party apps, a changed key blocks automatic updates and asks the user. | ✅ / 📐 M4 |
+| Dependency vulnerabilities | A runtime `npm audit` gate in CI. CycloneDX SBOM in every release. Minimal runtime dependencies (one: electron-updater). | ✅ |
+| Credential exposure | No secrets in logs: `redact()` runs before every history write and export. Tokens go to the OS keychain (safeStorage). Exports never include secrets. | ✅ redaction / 📐 tokens M4 |
+| Configuration tampering | Settings are type-checked on load and on every change. Imported configurations are shown as a change plan before anything is applied. | ✅ / 📐 M8 |
+| AI prompt injection | CLIVE gets structured, read-only Simple Manager tools. Untrusted text is passed as quoted data. AI cannot run privileged actions, delete files or install anything, and is never the final authority. | 📐 M7 |
+| Unauthorized scheduled operations | Scheduled tasks run the same checked operations as manual ones, are opt-in, and are listed with their history. | 📐 M8 |
+| Cross-user access | Per-user data with mode 0600. Helpers check who is asking (polkit subject). | ✅ / 📐 M2 |
+| Fabricated results | Unknown is reported as *Unable to verify*. Every finding carries its evidence. Actions are verified after they run. | ✅ |
