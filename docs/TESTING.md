@@ -10,6 +10,7 @@
 | Unit | `npm test` | detection parsers, settings validation, redaction, CSV, palette search, statuses, signed release information, version ordering |
 | End-to-end | `npm run e2e:headless` | the built app under Xvfb: Overview facts, 17 sections, unbuilt sections have no controls, palette, Advanced mode, activity + CSV export + persistence after restart, axe WCAG 2.2 AA in light and dark (screenshots with `SM_SHOTS=<dir>`) |
 | Packaged | `SM_PACKAGED=<executable> xvfb-run -a npx playwright test` | the same against a packaged build, plus update refusal: missing release information, untrusted key; neither downloads the installer |
+| Real update | `SM_REAL_UPDATE_APPIMAGE=<older published AppImage> SM_REAL_UPDATE_EXPECT=<new version> xvfb-run -a npx playwright test real-update` | after publishing: the older release updates itself from GitHub with the offline key, and the installed file matches the new `SHA256SUMS` |
 | Update rehearsal | `scripts/update-rehearsal.sh` | the full update path with a throwaway trusted key: a good release is verified and offered for restart, and closing the window installs it (Linux: replaces a stand-in AppImage and runs the new copy); a tampered download is refused. Run before each release |
 
 Tests run with a throwaway user data folder (`SIMPLE_MANAGER_USER_DATA`) and the updater pointed at a closed loopback port (`SM_UPDATE_URL`), so they never touch your settings or the network.
@@ -33,3 +34,4 @@ Anything that changes the firewall, DNS, packages, encryption, boot settings or 
 | 2026-12-13 | `scripts/test-helper-container.sh` | pass |
 | 2026-12-13 | v0.1.0 release: `sign-release.sh` provenance check | 21/21 files verified |
 | 2026-12-13 | v0.1.0 published `release-meta.json` against the built-in key; AppImage against `SHA256SUMS` | valid; OK |
+| 2026-12-13 | Real update: published 0.1.0 AppImage → 0.2.0 from GitHub (`real-update.spec.ts`) | pass; no files written outside the AppImage's folder |

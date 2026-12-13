@@ -19,7 +19,7 @@ Legend: **✅ Implemented** (tested on that platform) · **🧪 Implemented, CI-
 | **App** | | | |
 | Command palette, modes, accessibility settings | ✅ | 🧪 | 🧪 |
 | Activity history, CSV/JSON export | ✅ | 🧪 | 🧪 |
-| Self-update with signed release information | ✅ AppImage (deb/rpm through pkexec: 🧪) | 🧪 NSIS | 👁 opens the download page (no Developer ID) |
+| Self-update with signed release information | ✅ AppImage (real update 0.1.0 → 0.2.0 from GitHub) · deb/rpm through pkexec: 🧪 | 🧪 NSIS | 👁 opens the download page (no Developer ID) |
 | **Sections** | | | |
 | Security Center | ⬜ M5 | ⬜ M5 | ⬜ M5 |
 | Firewall | ⬜ M5 | ⬜ M5 | ⬜ M5 |

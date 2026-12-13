@@ -61,5 +61,5 @@ Written with the feature they describe, so they document real behaviour:
 - No code-signing certificates: Windows unsigned, macOS ad-hoc; macOS self-update opens the download page.
 - The sidecar and helper are Linux-only; the AppImage uses the sidecar (read-only) but never the helper.
 - deb/rpm cannot be built on the development machine without `libxcrypt-compat` (fpm's bundled Ruby); CI builds them.
-- Installing a deb/rpm/NSIS update, and *Restart now* (relaunch), have not run end to end; the AppImage install-on-quit path has.
+- Installing a deb/rpm/NSIS update, and *Restart now* (relaunch), have not run end to end. The AppImage path has, for real: the published 0.1.0 AppImage found 0.2.0 on GitHub, verified it with the offline key and replaced itself with the exact file in `SHA256SUMS` (`tests/e2e/real-update.spec.ts`, 2026-12-13).
 - The positive self-update path needs the offline key, so CI only tests the refusal paths; the full path is rehearsed locally with `scripts/update-rehearsal.sh` before each release.

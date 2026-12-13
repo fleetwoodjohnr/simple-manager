@@ -22,6 +22,8 @@ deb and rpm builds use fpm's bundled Ruby, which needs `libcrypt.so.1` (`sudo dn
 
 To rebuild a release, re-run the tag's own workflow run (*Re-run all jobs*). A manual *Run workflow* with a tag builds from the right commit, but its provenance names the branch, not the tag, so `sign-release.sh` refuses it.
 
+6. Download the previous release's AppImage and run the real update test against the new release ([TESTING.md](TESTING.md)). If it fails, copies of the previous version can't update themselves: fix it and say so in the release notes.
+
 Until step 5, the draft is invisible to users and the updater. Copies of the app refuse a release that lacks `release-meta.json`.
 
 ## The release key
