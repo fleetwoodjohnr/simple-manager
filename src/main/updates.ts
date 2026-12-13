@@ -6,6 +6,7 @@ import type { Checked, UpdateItem, UpdateList, UpdateOutcome, UpdatePlan, Update
 import * as activity from './activity'
 import * as devtools from './devtools'
 import { inventory, safeArg } from './apps'
+import * as custom from './custom'
 import * as github from './github'
 import { run, systemTool } from './exec'
 import { call, SidecarError } from './sidecar'
@@ -159,6 +160,7 @@ async function check(force: boolean, refresh: boolean): Promise<Checked<UpdateLi
   const problems: string[] = []
   const checked: string[] = []
   const notChecked: string[] = []
+  const byHand: UpdateList['byHand'] = []
   if (process.platform === 'linux') {
     const [pk, fp] = await Promise.all([
       call<{ updates: unknown; refresh_problem: string | null }>('packages.updates', { force }, 10 * 60_000).then(
@@ -200,10 +202,15 @@ async function check(force: boolean, refresh: boolean): Promise<Checked<UpdateLi
     items.push(...dt.items)
     problems.push(...dt.problems)
     checked.push('developer tools (cargo, pipx, npm)')
+    const cs = await custom.items(inv.value.apps)
+    items.push(...cs.items)
+    problems.push(...cs.problems)
+    byHand.push(...cs.byHand)
+    if (cs.count) checked.push('apps with their own update sources')
   } else problems.push(`GitHub apps: ${inv.message}`)
   const skipped = new Set((await getSettings()).skippedUpdates)
   for (const i of items) i.skipped = skipped.has(`${i.key}@${i.available}`)
-  return { ok: true, value: { items, problems, checked, notChecked, checkedAt: Date.now() } }
+  return { ok: true, value: { items, problems, checked, notChecked, byHand, checkedAt: Date.now() } }
 }
 
 export async function skip(id: string, on: boolean): Promise<Checked<UpdateList>> {
@@ -254,13 +261,13 @@ interface Run {
 }
 const pending = new Map<string, { runs: Run[]; expires: number }>()
 const PLAN_LIFETIME = 15 * 60_000
-const TITLE: Record<UpdateSource, string> = { packagekit: 'System packages', flatpak: 'Flatpak', brew: 'Homebrew', github: 'GitHub', tools: 'Developer tools' }
+const TITLE: Record<UpdateSource, string> = { packagekit: 'System packages', flatpak: 'Flatpak', brew: 'Homebrew', github: 'GitHub', custom: 'Other sources', tools: 'Developer tools' }
 
 const pkg = (i: UpdateItem, role: 'selected' | 'other' = 'selected'): UpdatePlanPackage => ({ name: i.name, version: i.available ?? '', arch: '', repo: i.origin, action: 'update', role })
 
 async function planSource(source: UpdateSource, items: UpdateItem[]): Promise<Run> {
   const group: UpdatePlanGroup = { source, title: TITLE[source], packages: items.map((i) => pkg(i)), blocked: [], notes: [], access: [], needsPassword: false, experimental: source === 'brew' }
-  if (source === 'github') {
+  if (source === 'github' || source === 'custom') {
     group.experimental = items.some((i) => i.experimental)
     return { group, items, steps: await github.plan(items, group) }
   }
@@ -327,7 +334,7 @@ export async function plan(ids: unknown): Promise<Checked<UpdatePlan>> {
   const chosen = l.value.items.filter((i) => ids.includes(i.id))
   if (chosen.length !== new Set(ids).size) return { ok: false, message: 'Some of these updates are not in the list any more. Check again.' }
   const runs: Run[] = []
-  for (const source of ['packagekit', 'flatpak', 'brew', 'github', 'tools'] as const) {
+  for (const source of ['packagekit', 'flatpak', 'brew', 'github', 'custom', 'tools'] as const) {
     const items = chosen.filter((i) => i.source === source)
     if (items.length) runs.push(await planSource(source, items))
   }
@@ -339,7 +346,7 @@ export async function plan(ids: unknown): Promise<Checked<UpdatePlan>> {
 
 async function execute(r: Run): Promise<UpdateOutcome | null> {
   const { group } = r
-  if (group.source === 'github') {
+  if (group.source === 'github' || group.source === 'custom') {
     const why = await github.install(r.steps ?? [])
     return why ? { source: group.source, title: group.title, outcome: 'failed', message: why } : null
   }

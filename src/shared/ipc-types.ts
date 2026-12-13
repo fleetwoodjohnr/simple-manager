@@ -125,7 +125,7 @@ export interface NftState {
   legacyIptables?: boolean
 }
 
-export type UpdateSource = 'packagekit' | 'flatpak' | 'brew' | 'github' | 'tools'
+export type UpdateSource = 'packagekit' | 'flatpak' | 'brew' | 'github' | 'custom' | 'tools'
 /** An app whose updates come from a GitHub project's releases (added by the user). */
 export interface GithubApp {
   repo: string
@@ -195,6 +195,22 @@ export interface InstallPlan {
   needsPassword: boolean
 }
 /** One available update, from the source that installed it. */
+export type CustomSourceInput = { appId: string; kind: CustomSource['kind']; url: string; key?: string; pattern?: string; version?: string }
+/** An installed app and its publisher's update feed (spec §9): declared, never scripted. */
+export interface CustomSource {
+  /** The installed app it updates (InstalledApp.id). */
+  appId: string
+  name: string
+  /** electron: electron-builder's latest-linux.yml (SHA-512 checksums); signed: a JSON manifest signed with `key`;
+   * page: no feed, only the publisher's page to check by hand. */
+  kind: 'electron' | 'signed' | 'page'
+  url: string
+  /** The publisher's public key (minisign, or raw Ed25519 in base64), for signed manifests. */
+  key: string | null
+  pattern: string | null
+  /** The installed version, as the user confirmed it, for apps that don't say. */
+  version: string | null
+}
 export interface UpdateItem {
   /** Names this exact update; a newer version gets a new id. */
   id: string
@@ -215,6 +231,9 @@ export interface UpdateItem {
   size: string | null
   /** Advisory, bug and CVE links. */
   links: string[]
+  /** How a downloaded file is checked: a signature by its publisher's key, or a checksum published next to it (as
+   * trustworthy as the server it comes from). Package managers check their own. */
+  trust?: 'signed' | 'digest'
   /** Why it can't be updated from here; null when it can. */
   blocked: string | null
   skipped: boolean
@@ -230,6 +249,8 @@ export interface UpdateList {
   checked: string[]
   /** What this version doesn't check for updates yet, so "no updates" is never read as "up to date". */
   notChecked: string[]
+  /** Apps whose updates you check yourself (custom sources with only a page), and why. */
+  byHand: { name: string; page: string; reason: string }[]
   checkedAt: number
 }
 export interface UpdatePlanPackage {
@@ -400,6 +421,10 @@ export interface SimpleManagerApi {
   githubAdd(q: { repo: string; appId: string; channel: 'stable' | 'beta'; pattern?: string; version?: string }): Promise<Checked<GithubApp[]>>
   githubRemove(appId: string): Promise<Checked<GithubApp[]>>
   githubToken(): Promise<GithubTokenStatus>
+  customSources(): Promise<CustomSource[]>
+  customLookup(q: CustomSourceInput): Promise<Checked<{ version: string | null; file: string | null; by: string | null; detail: string }>>
+  customAdd(q: CustomSourceInput): Promise<Checked<CustomSource[]>>
+  customRemove(appId: string): Promise<Checked<CustomSource[]>>
   installCatalog(): Promise<Checked<InstallCatalogEntry[]>>
   installLookup(q: { repo: string; channel?: 'stable' | 'beta'; pattern?: string }): Promise<Checked<InstallLookup>>
   installPlan(q: { repo: string; channel?: 'stable' | 'beta'; pattern?: string; sure?: boolean; tag?: string; file?: string }): Promise<Checked<InstallPlan>>

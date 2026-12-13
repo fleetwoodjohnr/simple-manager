@@ -2,7 +2,7 @@ import { chromium, expect, test, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import type { ElectronApplication } from '@playwright/test'
 import { execFileSync, spawn } from 'node:child_process'
-import { createHash } from 'node:crypto'
+import { createHash, generateKeyPairSync, sign, type KeyObject } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { launch, quit, tempDir } from './helpers'
@@ -570,5 +570,101 @@ test('install wizard: an AppImage the user chose, said to be unchecked, and not 
   await expect(review.getByRole('list', { name: 'Why it can’t be installed' })).toContainText(`${dest} already exists.`)
   await expect(review.getByRole('button', { name: 'Install' })).toBeDisabled()
   await expect.poll(() => readdirSync(path.join(userData, 'downloads'))).toEqual([])
+  await app.close()
+})
+
+test('other sources: a page to check by hand, a signed manifest, and an electron-builder feed that updates an AppImage', async () => {
+  test.skip(process.platform !== 'linux', 'AppImages are Linux-only')
+  test.setTimeout(900_000)
+  const home = tempDir('sm-home-')
+  const data = path.join(home, '.local', 'share')
+  const apps = path.join(home, 'Applications')
+  mkdirSync(apps, { recursive: true })
+  writeFileSync(path.join(apps, 'SmFeed-1.0.0.AppImage'), '#!/bin/sh\necho 1.0.0\n', { mode: 0o755 })
+  const fileName = process.arch === 'arm64' ? 'SmFeed-1.1.0-arm64.AppImage' : 'SmFeed-1.1.0.AppImage'
+  const good = Buffer.from('#!/bin/sh\necho 1.1.0\n' + 'f'.repeat(2048))
+  const feedUrl = 'https://dl.example.org/smfeed/latest-linux.yml'
+  const fileUrl = `https://dl.example.org/smfeed/${fileName}`
+  const yml = `version: 1.1.0\nfiles:\n  - url: ${fileName}\n    sha512: ${createHash('sha512').update(good).digest('base64')}\n    size: ${good.length}\nreleaseDate: '2026-12-01T00:00:00.000Z'\nreleaseNotes: Faster frobnication.\n`
+  // A signed manifest of an older version (as an old one replayed would be), and a key that didn't sign it
+  const signer = generateKeyPairSync('ed25519')
+  const raw = (k: KeyObject) => k.export({ format: 'der', type: 'spki' }).subarray(-32).toString('base64')
+  const manifestUrl = 'https://example.org/smfeed/manifest.json'
+  const manifest = Buffer.from(JSON.stringify({ version: '0.9.0', files: [{ url: fileUrl.replace('1.1.0', '0.9.0'), sha256: '0'.repeat(64) }] }))
+  const files = { [feedUrl]: Buffer.from(yml).toString('base64'), [fileUrl]: Buffer.from(good).fill(0x41, 25, 30).toString('base64'), [manifestUrl]: manifest.toString('base64'), [`${manifestUrl}.sig`]: sign(null, manifest, signer.privateKey).toString('base64') }
+
+  const userData = tempDir('sm-profile-')
+  const { app, page } = await launch({ userData, env: { HOME: home, XDG_DATA_HOME: data } })
+  await fakeGithub(app, {}, files)
+  await page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: /^Updates/ }).click()
+  await expect(page.getByText(/available · checked|No updates from .+ · checked/)).toBeVisible({ timeout: 300_000 })
+  const open = async () => {
+    await page.getByRole('button', { name: 'Other sources…' }).click()
+    const d = page.getByRole('dialog', { name: 'Other update sources' })
+    await d.getByRole('combobox', { name: 'Installed app' }).selectOption({ label: 'SmFeed 1.0.0' })
+    return d
+  }
+
+  // Only a page: listed to check by hand, and an http address is refused
+  let d = await open()
+  await d.getByRole('radio', { name: 'Only a web page' }).click()
+  await d.getByRole('textbox', { name: 'Page address' }).fill('http://example.org/smfeed')
+  await d.getByRole('button', { name: 'Look up' }).click()
+  await expect(d.getByRole('status')).toHaveText('Enter the https address its publisher gives.')
+  await d.getByRole('textbox', { name: 'Page address' }).fill('https://example.org/smfeed')
+  await d.getByRole('button', { name: 'Look up' }).click()
+  await d.getByRole('button', { name: 'Add' }).click()
+  await expect(d.getByRole('region', { name: 'Your other sources' })).toContainText('Only a web page · https://example.org/smfeed')
+  await d.getByRole('button', { name: 'Close' }).last().click()
+  const byHand = page.getByRole('region', { name: 'Check these yourself' })
+  await expect(byHand).toContainText('SmFeed — Its publisher has no update feed that Simple Manager can read', { timeout: 300_000 })
+  await expect(byHand.getByRole('button', { name: 'Open SmFeed’s update page' })).toBeVisible()
+
+  // A signed manifest: refused with another key; with the right one, an older version isn't offered
+  d = await open()
+  await d.getByRole('radio', { name: 'Signed manifest' }).click()
+  await d.getByRole('textbox', { name: 'Manifest address' }).fill(manifestUrl)
+  await d.getByRole('textbox', { name: /^Publisher’s public key/ }).fill(raw(generateKeyPairSync('ed25519').publicKey))
+  await d.getByRole('button', { name: 'Look up' }).click()
+  await expect(d.getByRole('status')).toHaveText(`The manifest’s signature (${manifestUrl}.sig) isn’t by the key you entered, so it isn’t used.`, { timeout: 60_000 })
+  await d.getByRole('textbox', { name: /^Publisher’s public key/ }).fill(raw(signer.publicKey))
+  await d.getByRole('button', { name: 'Look up' }).click()
+  await expect(d.getByRole('definition').filter({ hasText: /^Version 0\.9\.0 is older than yours, so it isn’t offered\.$/ })).toBeVisible({ timeout: 60_000 })
+  await expect(d.getByRole('definition').filter({ hasText: /^the manifest signed by the key you entered$/ })).toBeVisible()
+
+  // The feed: newer, checked against its SHA-512
+  await d.getByRole('radio', { name: 'Update feed (latest-linux.yml)' }).click()
+  await d.getByRole('textbox', { name: 'Feed address' }).fill(feedUrl)
+  await d.getByRole('button', { name: 'Look up' }).click()
+  await expect(d.getByRole('definition').filter({ hasText: /^Version 1\.1\.0 is newer than yours\.$/ })).toBeVisible({ timeout: 60_000 })
+  await expect(d.getByRole('definition').filter({ hasText: 'the update feed’s SHA-512 checksum, from dl.example.org (as trustworthy as that server)' })).toBeVisible()
+  const axe = await new AxeBuilder({ page }).setLegacyMode(true).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
+  expect(axe.violations.map((v) => `${v.id} — ${v.help} (${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(' | ')})`)).toEqual([])
+  if (shots) await page.screenshot({ path: path.join(shots, 'other-sources.png') })
+  await d.getByRole('button', { name: 'Add' }).click()
+  await expect(d.getByRole('region', { name: 'Your other sources' }).getByRole('listitem')).toHaveCount(1) // one source per app
+  await d.getByRole('button', { name: 'Close' }).last().click()
+
+  const mine = page.getByRole('checkbox', { name: 'Update SmFeed' })
+  await expect(mine).toBeVisible({ timeout: 300_000 })
+  await expect(byHand).toHaveCount(0)
+  await mine.check()
+  await page.getByRole('button', { name: 'Review 1 update…' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Review updates' })
+  await expect(dialog.getByRole('region', { name: 'Other sources' })).toContainText('doesn’t match its published checksum, so it was deleted and not used', { timeout: 120_000 })
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await app.evaluate((_e, f) => Object.assign((globalThis as unknown as { smGithub: { files: Record<string, string> } }).smGithub.files, f), { [fileUrl]: good.toString('base64') })
+  await page.getByRole('button', { name: 'Review 1 update…' }).click()
+  await expect(dialog.getByRole('region', { name: 'Other sources' })).toContainText(`${fileName}, downloaded and checked against the update feed’s SHA-512 checksum`, { timeout: 120_000 })
+  await dialog.getByRole('button', { name: 'Update', exact: true }).click()
+  await expect(dialog.getByRole('status').first()).toHaveText(/^Installed: /, { timeout: 300_000 })
+  expect(readFileSync(path.join(apps, fileName)).equals(good)).toBe(true)
+  expect(existsSync(path.join(apps, 'SmFeed-1.0.0.AppImage'))).toBe(false)
+  const saved = JSON.parse(readFileSync(path.join(userData, 'custom-sources.json'), 'utf8')) as { appId: string }[]
+  expect(saved.map((s) => s.appId)).toEqual([expect.stringMatching(new RegExp(`${fileName.replace(/\./g, '\\.')}$`))]) // still followed
+  await dialog.getByRole('button', { name: 'Close' }).last().click()
+  await expect(page.getByText(/available · checked|No updates from .+ · checked/)).toBeVisible({ timeout: 300_000 })
+  await expect(mine).toHaveCount(0)
+  await expect(page.getByText(/SmFeed \(https:\/\/dl\.example\.org/)).toHaveCount(0) // not "isn't on this computer any more"
   await app.close()
 })

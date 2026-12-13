@@ -266,8 +266,13 @@ async function native<T>(cmd: 'github' | 'verify', input: unknown): Promise<T> {
   return JSON.parse(r.stdout) as T
 }
 
-export async function choose(repo: string, opts: { channel: 'stable' | 'beta'; pattern: string | null; format: string | null; installed: string | null }): Promise<Choice> {
-  const c = await native<Choice>('github', { releases: await releases(repo), prerelease: opts.channel === 'beta', rules: opts.pattern ? [opts.pattern] : [], format: opts.format, installed: opts.installed })
+type PickOpts = { channel: 'stable' | 'beta'; pattern: string | null; format: string | null; installed: string | null }
+/** Simple Setup's choice of file for this system from GitHub-shaped releases, and how its version compares. */
+export const pick = (releases: unknown[], opts: PickOpts): Promise<Choice> =>
+  native<Choice>('github', { releases, prerelease: opts.channel === 'beta', rules: opts.pattern ? [opts.pattern] : [], format: opts.format, installed: opts.installed })
+
+export async function choose(repo: string, opts: PickOpts): Promise<Choice> {
+  const c = await pick(await releases(repo), opts)
   if (!/^https:\/\/github\.com\//.test(c.asset.url) || (c.asset.sums_url && !/^https:\/\/github\.com\//.test(c.asset.sums_url))) throw new Error('The release file is not on github.com.')
   return c
 }
@@ -346,22 +351,9 @@ export async function download(repo: string, c: Choice, sha256: string): Promise
   const dest = path.join(downloads(), `${sha256.slice(0, 16)}-${safe}`)
   if (await sha256Of(dest).then((s) => s === sha256, () => false)) return dest
   const r = await fetchFile(repo, c.asset.url, 4 * 1024 ** 3)
-  if (!r.ok || !r.body) throw new Error(`Couldn’t download ${c.asset.name} (${r.status}).`)
   const part = `${dest}.part`
-  const h = createHash('sha256')
-  const out = await fs.open(part, 'w', 0o600)
-  let size = 0
-  try {
-    for await (const chunk of r.body as unknown as AsyncIterable<Uint8Array>) {
-      size += chunk.length
-      if (c.asset.size !== null && size > c.asset.size) throw new Error(`${c.asset.name} is bigger than GitHub says it is.`)
-      h.update(chunk)
-      await out.write(chunk)
-    }
-  } finally {
-    await out.close()
-  }
-  if (h.digest('hex') !== sha256) {
+  const got = await saveDownload(r, c.asset.name, c.asset.size, part)
+  if (got.sha256 !== sha256) {
     await fs.rm(part, { force: true })
     throw new Error(`${c.asset.name} doesn’t match its published checksum, so it was deleted and not used.`)
   }
@@ -369,10 +361,50 @@ export async function download(repo: string, c: Choice, sha256: string): Promise
   return dest
 }
 
+/** Streams a download into `part`, no bigger than its publisher said, and hashes it; the caller decides whether it is
+ * the right file (and deletes it if not). */
+export async function saveDownload(r: Response, name: string, size: number | null, part: string): Promise<{ sha256: string; sha512: string }> {
+  if (!r.ok || !r.body) throw new Error(`Couldn’t download ${name} (${r.status}).`)
+  await fs.mkdir(path.dirname(part), { recursive: true, mode: 0o700 })
+  const h = createHash('sha256')
+  const h512 = createHash('sha512')
+  const out = await fs.open(part, 'w', 0o600)
+  let n = 0
+  try {
+    for await (const chunk of r.body as unknown as AsyncIterable<Uint8Array>) {
+      n += chunk.length
+      if (size && n > size) throw new Error(`${name} is bigger than its publisher says it is.`)
+      h.update(chunk)
+      h512.update(chunk)
+      await out.write(chunk)
+    }
+  } catch (e) {
+    await out.close()
+    await fs.rm(part, { force: true })
+    throw e
+  }
+  await out.close()
+  return { sha256: h.digest('hex'), sha512: h512.digest('base64') }
+}
+
 // --- The update list
 
-interface Found { app: InstalledApp; repo: string; choice: Choice; target: Target; pattern: string | null }
+export interface Found {
+  app: InstalledApp
+  /** The GitHub project, or a custom source's feed address. */
+  repo: string
+  choice: Choice
+  target: Target
+  pattern: string | null
+  /** A custom source (custom.ts): it downloads and checks the file itself, and keeps following the app. */
+  custom?: { by: string; fetch: () => Promise<{ file: string; sha256: string }>; follow: (a: InstalledApp, dest: string, tag: string) => Promise<void> }
+}
 const found = new Map<string, Found>()
+/** Custom sources' updates, planned and installed like GitHub ones. */
+export function offer(id: string | null, f?: Found): void {
+  if (id && f) found.set(id, f)
+  else for (const [k, v] of found) if (v.custom) found.delete(k) // offer(null): forget them before checking again
+}
 
 const mb = (n: number | null) => (n === null ? null : `${(n / 1e6).toFixed(1)} MB`)
 
@@ -392,7 +424,7 @@ export async function items(apps: InstalledApp[], fresh = false): Promise<{ item
     if (SUITE[repo] && (a.source === 'app_image' || a.nativeId === SUITE[repo]) && !wanted.some((w) => w.a.id === a.id)) wanted.push({ a, g: { repo, channel: 'stable', pattern: null, version: null } })
   }
   const out: UpdateItem[] = []
-  found.clear()
+  for (const [k, v] of found) if (!v.custom) found.delete(k)
   for (const { a, g } of wanted) {
     const t = target(a)
     if (t.refused) continue
@@ -428,6 +460,7 @@ export async function items(apps: InstalledApp[], fresh = false): Promise<{ item
         issued: c.published_at,
         size: mb(c.asset.size),
         links: c.html_url ? [c.html_url] : [],
+        trust: signerOf(g.repo) ? 'signed' : 'digest',
         blocked: !signerOf(g.repo) && !c.asset.sha256 && !c.asset.sums_url ? `The project publishes no checksum for ${c.asset.name}, so Simple Manager can’t check it.` : t.how ? null : 'Simple Manager can’t install release files on this system yet. Get it from the release page.',
         skipped: false,
         experimental: process.platform !== 'linux'
@@ -453,8 +486,7 @@ export async function plan(chosen: UpdateItem[], group: UpdatePlanGroup): Promis
       continue
     }
     try {
-      const { sha256, by } = await checksum(f.repo, f.choice)
-      const file = await download(f.repo, f.choice, sha256)
+      const { sha256, by, file } = f.custom ? { ...(await f.custom.fetch()), by: f.custom.by } : await checksum(f.repo, f.choice).then(async (k) => ({ ...k, file: await download(f.repo, f.choice, k.sha256) }))
       group.notes.push(`${item.name}: ${f.choice.asset.name}, downloaded and checked against ${by}.`)
       if (f.target.note) group.notes.push(`${item.name}: ${f.target.note}`)
       if (f.target.how === 'packagekit') {
@@ -468,7 +500,7 @@ export async function plan(chosen: UpdateItem[], group: UpdatePlanGroup): Promis
       } else if (f.target.how === 'appimage') {
         const old = f.app.path!
         // A file pattern you set is your choice of file; without one the names must agree
-        if (!f.pattern && !sameApp(f.choice.asset.name, path.basename(old), f.app.name, f.choice.tag.replace(/^v/i, ''))) throw new Error(`${f.choice.asset.name} doesn’t look like the same app as ${path.basename(old)}, so it won’t replace it. If it is, remove it under GitHub apps and add it again with a file pattern that picks its files.`)
+        if (!f.pattern && !sameApp(f.choice.asset.name, path.basename(old), f.app.name, f.choice.tag.replace(/^v/i, ''))) throw new Error(`${f.choice.asset.name} doesn’t look like the same app as ${path.basename(old)}, so it won’t replace it. If it is, remove it and add it again with a file pattern that picks its files.`)
         const dest = path.join(path.dirname(old), f.choice.asset.name)
         if (path.basename(dest) !== f.choice.asset.name || /[/\\]/.test(f.choice.asset.name)) throw new Error('The release file’s name can’t be used as a file name.')
         await fs.access(path.dirname(old), fs.constants.W_OK).catch(() => {
@@ -502,7 +534,7 @@ export async function install(steps: Step[]): Promise<string | null> {
         await fs.chmod(tmp, 0o755)
         await fs.rename(tmp, s.dest)
         if ((await sha256Of(s.dest)) !== s.sha256) throw new Error(`${s.dest} isn’t the checked file.`)
-        await follow(s.found.app, s.dest, s.found.choice.tag)
+        await (s.found.custom?.follow ?? follow)(s.found.app, s.dest, s.found.choice.tag)
         if (s.dest !== old) await shell.trashItem(old)
       }
       cache.delete(s.found.repo) // the check that follows reads the releases again

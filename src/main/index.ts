@@ -12,6 +12,7 @@ import * as firewall from './firewall'
 import * as apps from './apps'
 import * as github from './github'
 import * as install from './install'
+import * as custom from './custom'
 import * as updates from './updates'
 import icon from '../../resources/icon.png?asset'
 
@@ -148,6 +149,10 @@ function registerIpc() {
   handle('github:add', (_e, q: unknown) => github.add(q))
   handle('github:remove', (_e, id: unknown) => github.remove(id))
   handle('github:token', () => github.tokenStatus())
+  handle('custom:sources', () => custom.sources())
+  handle('custom:lookup', (_e, q: unknown) => custom.lookup(q))
+  handle('custom:add', (_e, q: unknown) => custom.add(q))
+  handle('custom:remove', (_e, id: unknown) => custom.remove(id))
   handle('install:catalog', () => install.catalog())
   handle('install:lookup', (_e, q: unknown) => install.lookup(q))
   handle('install:plan', (_e, q: unknown) => install.plan(q))

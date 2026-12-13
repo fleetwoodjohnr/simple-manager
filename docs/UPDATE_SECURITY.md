@@ -53,3 +53,13 @@ Apps you add from a GitHub project, and the Simple Suite's own apps (recognized 
 5. AppImages replace the old file, which goes to the Trash.
 
 Trusting a GitHub project is your choice: its packages' install scripts run as administrator, as with any package.
+
+### Other update sources (spec §9)
+
+An installed app and its publisher's own feed, declared under Updates → *Other sources*. A source is data only: an address, a kind, a public key and a file pattern. Nothing from a feed is ever run, and a source can't say how to install: that follows how the app is installed, with exactly the GitHub rules above (an AppImage is replaced only by the same app; a package is updated only as the same package, installed from a file and offered by no repository; PackageKit asks for the password).
+
+- **electron-builder feeds** (`latest-linux.yml`): read over https (also after redirects), at most 1 MB, with js-yaml's `load` (plain data; no tags that build code). Each file's SHA-512 comes from the feed, and the download must match it. That checksum comes from the same server as the file, so it is as trustworthy as that server; the review says so.
+- **Signed manifests**: a JSON manifest `{version, files: [{url, sha256, size?}], notes?, page?}` with a detached signature next to it (`.minisig` for a minisign key, `.sig` for a raw Ed25519 key) by the key you entered. A signature that doesn't verify: the manifest isn't used. The version is inside what is signed, so an old manifest replayed offers only an old version, which is never offered as an update.
+- **Only a page**: Simple Manager doesn't check it; Updates lists the app under *Check these yourself* with a link.
+- Every file address is https; file names are plain (no paths); downloads are no bigger than the feed says.
+- Not supported: custom install commands, Sparkle appcasts (XML; mostly macOS disk images, which can't be installed from here), Tauri `latest.json` (signed over the whole file: minisign's BLAKE2b prehash, which Electron lacks and which is too slow written out for large files).

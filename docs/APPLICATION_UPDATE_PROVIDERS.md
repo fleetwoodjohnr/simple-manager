@@ -8,6 +8,7 @@ Every update comes from the source that installed the app (spec §7). Code: `src
 | Flatpak | Linux | `flatpak remote-ls --updates` | `flatpak update --commit=<reviewed> -- <ref>` | the remote's GPG signature; the installed commit checked afterwards | remotes with `no-gpg-verify`; new sandbox access is shown and approved by updating |
 | Homebrew (experimental) | macOS | `brew outdated --json=v2` | `brew upgrade [--cask] -- <names>` | Homebrew's checksums | pinned formulae |
 | GitHub and Simple Suite apps | all (installing: Linux) | release lists from `api.github.com` | PackageKit `InstallFiles` (RPM, deb) or replacing the AppImage | GitHub's digest and the release's checksum list | no checksum, another package in the file, downgrades, removals; see [CUSTOM_GITHUB_APPLICATIONS.md](CUSTOM_GITHUB_APPLICATIONS.md) |
+| Other sources (§9) | all (installing: Linux) | the publisher's electron-builder feed or signed JSON manifest, at an https address you enter | as for GitHub apps | the feed's SHA-512 (same server), or the manifest's signature by the key you entered | http, a bad signature, files not matching; see UPDATE_SECURITY.md |
 
 All providers share the same path: the list says which sources were checked and which aren't yet → **Review** shows each source's plan (packages it brings or removes, new access, blocks) bound to a 15-minute token → **Update** runs one source at a time; a failure doesn't stop the others → a fresh check decides what was installed → Activity & History records it.
 
@@ -17,4 +18,4 @@ All providers share the same path: the list says which sources were checked and 
 - npm tools installed for everyone (a prefix outside your home folder) are listed but refused, as with removal.
 - Their build and install scripts run as when you install them yourself, and the registry's checksum is the only check, so they will never be updated automatically.
 
-Not built yet: winget (Windows), Snap, custom declarative sources, automatic update policies.
+Not built yet: winget (Windows), Snap, Sparkle appcasts, Tauri update manifests, automatic update policies.

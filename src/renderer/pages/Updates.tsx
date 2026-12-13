@@ -2,11 +2,12 @@ import { useEffect, useMemo, useState } from 'react'
 import { ExternalLink, FlaskConical, Loader2, RefreshCw } from 'lucide-react'
 import type { PermCategory, UpdateItem, UpdateList, UpdatePlan, UpdateResult, UpdateSource } from '../../shared/ipc-types'
 import { permLabel } from './Applications'
+import { CustomSourcesDialog } from './CustomSources'
 import { GithubAppsDialog } from './GithubApps'
 import { Btn, Card, Modal, PageHeader, Segmented, cx } from '../ui'
 
 type Show = 'all' | 'security' | 'apps' | 'system' | 'tools' | 'skipped'
-const SOURCE: Record<UpdateSource, string> = { packagekit: 'System package', flatpak: 'Flatpak', brew: 'Homebrew', github: 'GitHub release', tools: 'Developer tool' }
+const SOURCE: Record<UpdateSource, string> = { packagekit: 'System package', flatpak: 'Flatpak', brew: 'Homebrew', github: 'GitHub release', custom: 'From its publisher', tools: 'Developer tool' }
 const RESTART = { app: 'Restart the app afterwards', session: 'Sign out and back in afterwards', system: 'Restart the computer afterwards' }
 const SECURITY = { yes: 'Yes', no: 'Not marked as a security fix', unknown: 'Not said' }
 
@@ -24,6 +25,7 @@ export function UpdatesPage() {
   const [plan, setPlan] = useState<UpdatePlan | null>(null)
   const [planning, setPlanning] = useState(false)
   const [githubOpen, setGithubOpen] = useState(false)
+  const [customOpen, setCustomOpen] = useState(false)
 
   const load = async (refresh: boolean, force = refresh) => {
     setBusy(true)
@@ -65,6 +67,7 @@ export function UpdatesPage() {
         actions={
           <>
             <Btn onClick={() => setGithubOpen(true)}>GitHub apps…</Btn>
+            <Btn onClick={() => setCustomOpen(true)}>Other sources…</Btn>
             {/* Nothing to check on this system: no button that would only pretend to. */}
             {list && list.checked.length === 0 && list.problems.length === 0 ? null : (
               <Btn onClick={() => void load(true)} disabled={busy}>
@@ -76,6 +79,7 @@ export function UpdatesPage() {
         }
       />
       <GithubAppsDialog open={githubOpen} onOpenChange={setGithubOpen} onChanged={() => void load(true, false)} />
+      <CustomSourcesDialog open={customOpen} onOpenChange={setCustomOpen} onChanged={() => void load(true, false)} />
       {error && (
         <p role="alert" className="mb-3 rounded-lg border border-border bg-panel p-3 text-[13px] text-[var(--st-bad)]">
           {error}
@@ -130,6 +134,24 @@ export function UpdatesPage() {
             </Btn>
           </div>
           <p className="-mt-1 mb-3 text-[12px] text-text-3">Not checked yet: {and(list.notChecked)}.</p>
+          {list.byHand.length > 0 && (
+            <section aria-label="Check these yourself" className="mb-3 rounded-xl border border-border bg-panel p-3 text-[12.5px]">
+              <h2 className="mb-1.5 font-medium">Check these yourself</h2>
+              <ul className="space-y-1.5">
+                {list.byHand.map((b) => (
+                  <li key={b.name} className="flex items-center justify-between gap-3">
+                    <span>
+                      <span className="font-medium">{b.name}</span> <span className="text-text-2">— {b.reason}</span>
+                    </span>
+                    <Btn size="sm" aria-label={`Open ${b.name}’s update page`} onClick={() => void window.simpleManager.openExternal(b.page)}>
+                      <ExternalLink className="size-3.5" />
+                      Open its page
+                    </Btn>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
             <div className="overflow-hidden rounded-xl border border-border bg-panel">
               {selectable.length > 0 && (
