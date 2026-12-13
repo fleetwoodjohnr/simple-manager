@@ -11,12 +11,15 @@ The original repositories are never modified. Code is copied at the commit below
 | Simple Viz `9cbb7aa` | MIT (© 2026 Simple Viz contributors) | keychain credential store (planned for GitHub tokens, M4) | — | — |
 | Simple Vault `dbaf1d9` | MIT OR Apache-2.0 | release-signing design: offline key, `release-meta.json`, provenance check before signing, update rehearsal | `scripts/release-meta.ts`, `scripts/sign-release.sh`, `scripts/update-rehearsal.sh`, `src/main/release-meta.ts` | Rewritten for Node: Ed25519 via `node:crypto` instead of minisign, no expiry (see UPDATE_SECURITY.md) |
 | Desktop Studio `52ad632` | GPL-3.0-or-later | `LICENSE` text | `LICENSE` | Header naming Simple Manager |
+| Fedora Firewall GUI `5307b4d` | GPL-3.0-or-later (relicensed by author) | `firewall_gui/backend/*` (all but `zone_assignment.py`, which is tied to a GTK widget), `firewall_gui/data/*` | `py/vendor/firewall_gui/` | none: copied with `git archive` from that commit |
+| Fedora Firewall GUI `5307b4d` | same | tests `test_security_findings.py`, `test_protonvpn.py` | `py/tests/firewall_gui/` | none |
+| Fedora Firewall GUI `5307b4d` | same | `firewall-gui-helper` design and rules, polkit policy | `packaging/helper/simple-manager-helper`, `packaging/polkit/app.simplemanager.helper.policy` | New verbs (`version`, `nft-state`); its DNS/crypto/SSH verbs arrive in M5; policy limited to active sessions |
 
 Planned reuse, added to this table as each piece is copied:
 
 | Source (commit) | License | What | Milestone |
 |---|---|---|---|
-| Fedora Firewall GUI `5307b4d` | GPL-3.0-or-later (relicensed by author) | `firewall_gui/backend/*`, `data/*`, `firewall-gui-helper`, polkit policy | M2, M5 |
+| Fedora Firewall GUI `5307b4d` | GPL-3.0-or-later (relicensed by author) | the helper's DNS, crypto-policy and SSH verbs; `test_local_names.py` | M5 |
 | Package Uninstaller GUI `07e51ba` | GPL-3.0-or-later (relicensed by author) | `pkgcenter/backends/*`, `dependency_graph.py`, `permissions/*`, `command_runner.py` | M2, M3 |
 | Desktop Studio `52ad632` | GPL-3.0-or-later | GNOME Shell extension, `desktop-studiod`, `customize/*`, CLIVE | M7 |
 | Simple Setup `356dd18` | MIT OR Apache-2.0 | `simple-setup-core` crate as a pinned git dependency | M3, M4 |

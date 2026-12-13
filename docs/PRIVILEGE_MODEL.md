@@ -17,12 +17,23 @@
 
 | Operation | Runs as | How |
 |---|---|---|
+| firewalld zones | user | sidecar → firewalld D-Bus (read methods only) |
+| nftables state | root | `pkexec simple-manager-helper nft-state`, on request only |
 | Capability detection | user | files under `/sys`, `/proc`, `/etc/os-release`; `systemctl is-active`, `id -Gn`, `rpm -qf`, `netsh`, `whoami`, `sw_vers`, `socketfilterfw` through `exec.ts` |
 | Live statistics | user | `os`, `fs.statfs`, `/proc/meminfo`, `/sys/class/power_supply` |
 | Settings, history | user | files in the user data folder, mode 0600 |
 | Self-update install | user → system installer | AppImage: replaced in place. deb/rpm: electron-updater runs the system's package installer through pkexec. NSIS: the installer's own UAC prompt. Only after verification ([UPDATE_SECURITY.md](UPDATE_SECURITY.md)) |
 
-The privileged helper arrives in M2. Until then, no privileged operation exists.
+## Helper verbs (0.2.0)
+
+`simple-manager-helper` (`/usr/libexec/simple-manager/`, root-owned, installed only by the rpm and deb; polkit action `app.simplemanager.helper`, active local sessions only):
+
+| Verb | Runs as | Does | Arguments |
+|---|---|---|---|
+| `version` | anyone | prints its protocol version | none |
+| `nft-state` | root (pkexec) | `nft -j list ruleset`, returns the table count and the input-hook chains' family, table, name and default policy, each truncated to 64 characters | none |
+
+Anything else is refused. The app checks the protocol version of every answer and asks for a reinstall on a mismatch. Reading firewalld needs no helper: its D-Bus API allows it for the active session, through the sidecar.
 
 ## `exec.ts`, the single way to start a program
 

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC
+ "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/software/polkit/policyconfig-1.dtd">
+<policyconfig>
+
+  <vendor>Simple Manager</vendor>
+  <vendor_url>https://github.com/fleetwoodjohnr/simple-manager</vendor_url>
+  <icon_name>simple-manager</icon_name>
+
+  <!--
+    One action for every operation of simple-manager-helper (adapted from Fedora Firewall GUI's policy). The helper
+    accepts only fixed verbs (docs/PRIVILEGE_MODEL.md). auth_admin_keep: a change made of several steps prompts
+    once, instead of training people to click through repeated password dialogs. Only the person at the computer
+    (an active session) can authorize; remote and inactive sessions cannot.
+  -->
+  <action id="app.simplemanager.helper">
+    <description>Let Simple Manager read or change protected system settings</description>
+    <message>Simple Manager needs your password to read or change protected system settings.</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/simple-manager/simple-manager-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.allow_gui">true</annotate>
+  </action>
+
+</policyconfig>

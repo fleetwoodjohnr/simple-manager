@@ -1,0 +1,34 @@
+import { describe, expect, it } from 'vitest'
+import { parseHelperOutput } from '../../src/main/helper'
+import { toFirewallDetails, toNftState } from '../../src/main/firewall'
+
+describe('administrator helper output', () => {
+  it('accepts only a well-formed answer of the same protocol', () => {
+    expect(parseHelperOutput(0, '{"protocol": 1, "installed": true, "tables": 0, "input_chains": []}\n')).toMatchObject({ ok: true })
+    expect(parseHelperOutput(126, '')).toMatchObject({ ok: false, cancelled: true })
+    expect(parseHelperOutput(127, '')).toMatchObject({ ok: false, cancelled: false, message: expect.stringContaining('not allowed') })
+    expect(parseHelperOutput(0, '{"protocol": 2}')).toMatchObject({ ok: false, message: expect.stringContaining('another version') })
+    expect(parseHelperOutput(2, '{"error": "unknown verb"}')).toMatchObject({ ok: false, message: expect.stringContaining('unknown verb') })
+    expect(parseHelperOutput(0, 'Traceback (most recent call last):')).toMatchObject({ ok: false })
+    expect(parseHelperOutput(0, '[1]')).toMatchObject({ ok: false })
+    expect(parseHelperOutput(1, '{"protocol": 1}')).toMatchObject({ ok: false })
+  })
+  it('normalizes the nftables summary', () => {
+    expect(toNftState({ protocol: 1, installed: true, tables: 1, input_chains: [{ family: 'inet', table: 'filter', name: 'input', policy: 'drop' }] })).toEqual({
+      installed: true,
+      tables: 1,
+      inputChains: [{ family: 'inet', table: 'filter', name: 'input', policy: 'drop' }]
+    })
+  })
+})
+
+describe('firewalld details from the sidecar', () => {
+  it('keeps only well-typed fields', () => {
+    const d = toFirewallDetails({ default_zone: 'public', panic_mode: false, zones: { public: { interfaces: ['eth0', 3], sources: [], target: 'default', services: ['ssh'], ports: ['8080/tcp'] }, odd: null } })
+    expect(d).toEqual({
+      defaultZone: 'public',
+      panicMode: false,
+      zones: { public: { interfaces: ['eth0'], sources: [], target: 'default', services: ['ssh'], ports: ['8080/tcp'] }, odd: { interfaces: [], sources: [], target: null, services: [], ports: [] } }
+    })
+  })
+})

@@ -5,6 +5,8 @@
 | Suite | Command | Covers |
 |---|---|---|
 | Types | `npm run typecheck` | main/preload (`tsconfig.node.json`) and renderer, shared code and tests (`tsconfig.web.json`) |
+| Python | `npm run test:py` | the sidecar protocol, the helper's ruleset summary and argument refusal, and 29 original tests of the reused firewall code |
+| Helper (container) | `scripts/test-helper-container.sh` | `simple-manager-helper nft-state` as root in a throwaway Fedora container with its own network namespace, against real rulesets |
 | Unit | `npm test` | detection parsers, settings validation, redaction, CSV, palette search, statuses, signed release information, version ordering |
 | End-to-end | `npm run e2e:headless` | the built app under Xvfb: Overview facts, 17 sections, unbuilt sections have no controls, palette, Advanced mode, activity + CSV export + persistence after restart, axe WCAG 2.2 AA in light and dark (screenshots with `SM_SHOTS=<dir>`) |
 | Packaged | `SM_PACKAGED=<executable> xvfb-run -a npx playwright test` | the same against a packaged build, plus update refusal: missing release information, untrusted key; neither downloads the installer |
@@ -27,3 +29,5 @@ Anything that changes the firewall, DNS, packages, encryption, boot settings or 
 | 2026-12-13 | Overview on Fedora 45, GNOME/Wayland, legacy BIOS: facts against `cat /etc/os-release`, `firewall-cmd --state`, `getenforce` | match; Secure Boot correctly *Not available* |
 | 2026-12-13 | Light and dark screenshots read back | correct |
 | 2026-12-13 | `scripts/update-rehearsal.sh` (refusals, good + install on quit, tampered) | pass |
+| 2026-12-13 | Sidecar against this machine's firewalld: zone FedoraWorkstation, services and ports match `firewall-cmd --list-all` | match |
+| 2026-12-13 | `scripts/test-helper-container.sh` | pass |

@@ -9,7 +9,8 @@ Legend: **✅ Implemented** (tested on that platform) · **🧪 Implemented, CI-
 | Desktop environment, Wayland/X11 | ✅ | — | — |
 | Storage, memory, CPU load, uptime | ✅ | 🧪 (no load average) | 🧪 |
 | Battery charge and health | ✅ (sysfs) | ⬜ M6 | ⬜ M6 |
-| Firewall backend and state | ✅ firewalld, UFW 👁; nftables (state needs root: *Unable to verify*) | 🧪 Windows Defender Firewall | 🧪 Application Firewall |
+| Firewall backend and state | ✅ firewalld, UFW 👁; nftables 🔑 (*Check with administrator rights*, rpm/deb) | 🧪 Windows Defender Firewall | 🧪 Application Firewall |
+| What the firewall lets in | ✅ firewalld zones, services and ports 👁 (📦 python3-gobject) | ⬜ M5 | ⬜ M5 |
 | SELinux / AppArmor | ✅ 👁 | — | — |
 | Secure Boot | ✅ 👁 (EFI variable) | ⬜ M5 | ⬜ M5 |
 | Package managers found | ✅ dnf/dnf5, apt, pacman, zypper, rpm-ostree, flatpak, snap | 🧪 winget, scoop, choco | 🧪 brew, port, mas |

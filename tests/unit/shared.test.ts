@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { redact } from '../../src/shared/redact'
 import { csvCell, toCsv } from '../../src/shared/csv'
-import { firewallFinding, macFinding, secureBootFinding } from '../../src/shared/status'
+import { firewallFinding, macFinding, secureBootFinding, nftFinding } from '../../src/shared/status'
 import { isSafeExternalUrl } from '../../src/shared/urls'
 import { rank, score } from '../../src/renderer/app/search'
 import type { SystemInfo } from '../../src/shared/ipc-types'
@@ -77,5 +77,16 @@ describe('palette search', () => {
     expect(rank('install vlc', items)[0].label).toBe('Applications')
     expect(rank('stor', items)[0].label).toBe('Storage & Cleanup')
     expect(score('zzz', items[0])).toBe(0)
+  })
+})
+
+describe('nftables finding', () => {
+  const chain = (policy: string) => ({ family: 'inet', table: 'filter', name: 'input', policy })
+  it('reads the helper summary without guessing', () => {
+    expect(nftFinding({ installed: true, tables: 0, inputChains: [] })).toMatchObject({ status: 'at-risk', label: 'Off' })
+    expect(nftFinding({ installed: true, tables: 1, inputChains: [chain('drop')] })).toMatchObject({ status: 'protected', detail: expect.stringContaining('inet filter input') })
+    expect(nftFinding({ installed: true, tables: 1, inputChains: [chain('accept')] })).toMatchObject({ status: 'unknown' })
+    expect(nftFinding({ installed: true, error: 'Operation not permitted' })).toMatchObject({ status: 'unknown', detail: expect.stringContaining('Operation not permitted') })
+    expect(nftFinding({ installed: false })).toMatchObject({ status: 'unknown' })
   })
 })

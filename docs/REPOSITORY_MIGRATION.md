@@ -29,9 +29,9 @@ Status: ✅ done · ⬜ planned (milestone).
 
 | Feature | Decision | Destination | Status |
 |---|---|---|---|
-| firewalld D-Bus client, zones, services, ports | Reuse in sidecar | `py/sm_py/firewall` | ⬜ M2/M5 |
-| NetworkManager client, per-connection zones | Reuse in sidecar | `py/sm_py/firewall` | ⬜ M2/M5 |
-| Privileged helper (`firewall-gui-helper`), polkit policy | Reuse (renamed paths, new verbs per milestone) | `packaging/helper`, `packaging/polkit` | ⬜ M2 |
+| firewalld D-Bus client, zones, services, ports | Reuse in sidecar | `py/vendor/firewall_gui/backend/firewalld.py` | ✅ read (M2) / ⬜ changes M5 |
+| NetworkManager client, per-connection zones | Reuse in sidecar | `py/vendor/firewall_gui/backend/networkmanager.py` | ⬜ M2/M5 |
+| Privileged helper (`firewall-gui-helper`), polkit policy | Reuse (renamed paths, new verbs per milestone) | `packaging/helper`, `packaging/polkit` | ✅ M2 (DNS/crypto/SSH verbs M5) |
 | DNS levels, DoT, DNSSEC, local names | Reuse | Network & Internet / Security | ⬜ M5 |
 | Crypto policy, SSH hardening | Reuse | Security Center | ⬜ M5 |
 | Security findings, hardening rules, zone rating | Refactor into the audit rule engine | Security Center | ⬜ M5 |
@@ -44,7 +44,7 @@ Status: ✅ done · ⬜ planned (milestone).
 
 | Feature | Decision | Destination | Status |
 |---|---|---|---|
-| rpm/dnf, Flatpak, pip, pipx, npm, cargo backends | Reuse in sidecar (Linux) | `py/sm_py/packages` | ⬜ M3 |
+| rpm/dnf, Flatpak, pip, pipx, npm, cargo backends | Reuse in sidecar (Linux) | `py/vendor/pkgcenter` | ⬜ M3 |
 | RPM dependency graph and criticality | Refactor (+ protected.d, dnf transaction plan, no count-only verdicts) | Applications | ⬜ M3 |
 | Flatpak override parser, permission diff | Reuse | Applications / Privacy | ⬜ M3 |
 | Desktop entry index | Reuse | app inventory | ⬜ M3 |

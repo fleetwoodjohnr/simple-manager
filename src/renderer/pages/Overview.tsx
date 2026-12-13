@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { RefreshCw } from 'lucide-react'
-import type { LiveStats, SystemInfo } from '../../shared/ipc-types'
-import { firewallFinding, macFinding, secureBootFinding, type Finding } from '../../shared/status'
+import type { Checked, FirewallDetails, LiveStats, NftState, SystemInfo } from '../../shared/ipc-types'
+import { firewallFinding, macFinding, nftFinding, secureBootFinding, type Finding } from '../../shared/status'
 import { Btn, Card, PageHeader, StatusChip } from '../ui'
 import { useApp, updateSettings } from '../app/store'
 import { bytes, duration } from './format'
@@ -78,18 +78,47 @@ function Row({ name, children, detail }: { name: string; children: ReactNode; de
   )
 }
 
-const FindingRow = ({ name, f }: { name: string; f: Finding | null }) =>
+const FindingRow = ({ name, f, children }: { name: string; f: Finding | null; children?: ReactNode }) =>
   f && (
     <Row name={name} detail={f.detail}>
       <StatusChip status={f.status} label={f.label} />
+      {children}
     </Row>
   )
+
+/** What each active firewalld zone lets in (read through the sidecar). */
+function OpenToNetwork({ fw }: { fw: Checked<FirewallDetails> }) {
+  if (!fw.ok)
+    return (
+      <Row name="Open to the network" detail={fw.message}>
+        <StatusChip status="unknown" label="Unable to verify" />
+      </Row>
+    )
+  const zones = Object.entries(fw.value.zones)
+  return (
+    <>
+      {fw.value.panicMode && <Row name="Emergency block" detail="firewalld’s panic mode is on: all network traffic is blocked.">On</Row>}
+      {zones.map(([name, z]) => {
+        const open = [...z.services, ...z.ports]
+        const on = [...z.interfaces, ...z.sources]
+        return (
+          <Row key={name} name={zones.length > 1 ? `Open to the network (${name})` : 'Open to the network'} detail={`firewalld zone “${name}”${on.length ? `, used by ${on.join(', ')}` : ''}. Other computers on these networks can reach these services.`}>
+            <span className="inline-block max-w-64 break-words">{open.length ? open.join(', ') : 'Nothing'}</span>
+          </Row>
+        )
+      })}
+    </>
+  )
+}
 
 export function Overview() {
   const mode = useApp((s) => s.settings.mode)
   const onboarded = useApp((s) => s.settings.onboarded)
   const [info, setInfo] = useState<SystemInfo | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [fw, setFw] = useState<Checked<FirewallDetails> | null>(null)
+  const [nft, setNft] = useState<Checked<NftState> | null>(null)
+  const [checkingNft, setCheckingNft] = useState(false)
   const stats = useLiveStats()
 
   const load = (refresh = false) =>
@@ -98,6 +127,7 @@ export function Overview() {
       .then((i) => {
         setInfo(i)
         setError(null)
+        void window.simpleManager.firewallDetails().then(setFw)
       })
       .catch((e: Error) => setError(e.message))
   useEffect(() => void load(), [])
@@ -174,7 +204,30 @@ export function Overview() {
           </Card>
 
           <Card title="Protection">
-            <FindingRow name="Firewall" f={firewallFinding(info)} />
+            <FindingRow name="Firewall" f={nft?.ok ? nftFinding(nft.value) : firewallFinding(info)}>
+              {info.firewall.backend === 'nftables' && info.firewall.running === null && info.install.privileged && !nft?.ok && (
+                <div className="mt-2">
+                  <Btn
+                    disabled={checkingNft}
+                    onClick={() => {
+                      setCheckingNft(true)
+                      void window.simpleManager
+                        .firewallCheckNft()
+                        .then(setNft)
+                        .finally(() => setCheckingNft(false))
+                    }}
+                  >
+                    {checkingNft ? 'Waiting for your password…' : 'Check with administrator rights'}
+                  </Btn>
+                  {nft && !nft.ok && (
+                    <p role="status" className="mt-1 max-w-64 text-[12px] text-text-2">
+                      {nft.message}
+                    </p>
+                  )}
+                </div>
+              )}
+            </FindingRow>
+            {fw && <OpenToNetwork fw={fw} />}
             <FindingRow name="App confinement" f={macFinding(info)} />
             <FindingRow name="Secure Boot" f={secureBootFinding(info)} />
             <p className="mt-3 text-[12px] leading-relaxed text-text-3">A full security audit arrives with the Security Center. These are only the settings Simple Manager could read directly.</p>
@@ -219,7 +272,7 @@ export function Overview() {
       {info && advanced && (
         <Card title="Raw detection data" className="mt-4">
           <p className="mb-2 text-[12px] text-text-3">Detected {new Date(info.detectedAt).toLocaleString()}.</p>
-          <pre className="max-h-[360px] overflow-auto rounded-lg bg-panel-2 p-3 font-mono text-[11.5px] leading-relaxed select-text">{JSON.stringify(info, null, 2)}</pre>
+          <pre className="max-h-[360px] overflow-auto rounded-lg bg-panel-2 p-3 font-mono text-[11.5px] leading-relaxed select-text">{JSON.stringify({ ...info, firewallDetails: fw, nftables: nft }, null, 2)}</pre>
         </Card>
       )}
     </>

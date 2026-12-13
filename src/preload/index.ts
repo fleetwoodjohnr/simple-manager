@@ -7,6 +7,8 @@ const api: SimpleManagerApi = {
   settingsSet: (patch) => ipcRenderer.invoke('settings:set', patch),
   systemInfo: (refresh) => ipcRenderer.invoke('system:info', refresh === true),
   liveStats: () => ipcRenderer.invoke('system:stats'),
+  firewallDetails: () => ipcRenderer.invoke('firewall:details'),
+  firewallCheckNft: () => ipcRenderer.invoke('firewall:check-nft'),
   activityList: () => ipcRenderer.invoke('activity:list'),
   activityExport: (format) => ipcRenderer.invoke('activity:export', format),
   openExternal: (url) => ipcRenderer.invoke('shell:open-external', url),

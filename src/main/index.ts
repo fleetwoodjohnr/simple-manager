@@ -8,6 +8,7 @@ import * as activity from './activity'
 import { detect } from './platform/detect'
 import { liveStats } from './platform/stats'
 import { checkForUpdates, installIfRequested, scheduleUpdateCheck } from './updater'
+import * as firewall from './firewall'
 import icon from '../../resources/icon.png?asset'
 
 const isMac = process.platform === 'darwin'
@@ -127,6 +128,8 @@ function registerIpc() {
   })
   handle('system:info', (_e, refresh: unknown) => detect(refresh === true))
   handle('system:stats', () => liveStats())
+  handle('firewall:details', () => firewall.details())
+  handle('firewall:check-nft', () => firewall.checkNft())
   handle('activity:list', () => activity.list())
   handle('activity:export', async (_e, format: unknown) => {
     if (format !== 'json' && format !== 'csv') throw new Error('Invalid format')

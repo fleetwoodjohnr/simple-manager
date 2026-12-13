@@ -24,7 +24,7 @@ Status: ✅ in place and tested · 📐 designed, arrives with the named milesto
 
 | Threat (spec §32) | Mitigation | Status |
 |---|---|---|
-| Privilege escalation through the app | The app never runs elevated. Helpers only from admin-owned paths, ownership and mode checked before use. AppImage and portable copies are view-only. | ✅ detection and checks / 📐 helper M2 |
+| Privilege escalation through the app | The app never runs elevated. Helpers only from admin-owned paths, ownership and mode checked before use. AppImage and portable copies are view-only. | ✅ |
 | Command injection | `exec.ts`: argv arrays, no shell, absolute trusted paths, clean environment. Helpers accept enum values only. | ✅ |
 | IPC abuse | Context isolation, sandboxed renderer, no Node in the renderer. Every handler checks the sender frame and re-validates arguments. Strict CSP, no navigation, no new windows, no webviews. | ✅ |
 | Path traversal / symlink attacks / races | Helpers take no paths. Cleanup re-checks every item right before deletion, never follows symlinks or reparse points, stays within mount boundaries, and moves files to the trash. | 📐 M2, M6 |
@@ -39,5 +39,5 @@ Status: ✅ in place and tested · 📐 designed, arrives with the named milesto
 | Configuration tampering | Settings are type-checked on load and on every change. Imported configurations are shown as a change plan before anything is applied. | ✅ / 📐 M8 |
 | AI prompt injection | CLIVE gets structured, read-only Simple Manager tools. Untrusted text is passed as quoted data. AI cannot run privileged actions, delete files or install anything, and is never the final authority. | 📐 M7 |
 | Unauthorized scheduled operations | Scheduled tasks run the same checked operations as manual ones, are opt-in, and are listed with their history. | 📐 M8 |
-| Cross-user access | Per-user data with mode 0600. Helpers check who is asking (polkit subject). | ✅ / 📐 M2 |
+| Cross-user access | Per-user data with mode 0600. Helpers check who is asking (polkit subject). | ✅ (polkit: active local session only) |
 | Fabricated results | Unknown is reported as *Unable to verify*. Every finding carries its evidence. Actions are verified after they run. | ✅ |

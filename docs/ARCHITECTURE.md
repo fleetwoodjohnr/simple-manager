@@ -21,12 +21,12 @@
   simple-manager-helper (root, Linux, M2)
 ```
 
-Only the parts above the sidecars exist in 0.1.0. The sidecars and the helper are planned in the milestones shown and described here so later work fits.
+In 0.2.0 `sm-py` and the helper exist with their first methods (firewalld zones; nftables state). `sm-native` arrives in M3.
 
 - **Renderer.** UI only. It cannot read files, run programs or reach the network: every request goes through a typed IPC call. Its CSP has `connect-src 'self'`.
 - **Main process.** Runs as the user, always. Validates every IPC argument again (`store.sanitizeSettings`, explicit format checks). Starts programs only through `exec.ts`: absolute paths from administrator-owned folders, argv arrays, a fixed environment and a timeout.
-- **Sidecars (planned).** They reuse working Python and Rust code instead of rewriting it, as the spec allows. Each is a child of the main process, speaks JSON over stdio, and runs as the user.
-- **Helpers (planned).** The only code that runs with administrator rights. Each is a fixed menu of operations with enum arguments, never paths or free text ([PRIVILEGE_MODEL.md](PRIVILEGE_MODEL.md)).
+- **Sidecars.** They reuse working Python and Rust code instead of rewriting it, as the spec allows. Each is a child of the main process, speaks JSON over stdio, and runs as the user.
+- **Helpers.** The only code that runs with administrator rights. Each is a fixed menu of operations with enum arguments, never paths or free text ([PRIVILEGE_MODEL.md](PRIVILEGE_MODEL.md)).
 
 ## Source layout
 
@@ -37,6 +37,9 @@ Only the parts above the sidecars exist in 0.1.0. The sidecars and the helper ar
 | `src/main/platform/{detect,parse,stats}.ts` | Capability detection (I/O in `detect`, pure parsers in `parse`), live numbers |
 | `src/main/{updater,release-meta,update-keys}.ts` | Self-update and its verification |
 | `src/main/{store,activity}.ts` | Settings and history in the user data folder |
+| `src/main/{sidecar,helper,firewall}.ts` | sm-py client, pkexec helper runner, firewall reads |
+| `py/sm_py.py`, `py/vendor/` | The Linux sidecar and the reused Python backends |
+| `packaging/` | The administrator helper and its polkit policy |
 | `src/shared/` | Typed IPC contract, statuses and findings, redaction, CSV, URL checks |
 | `src/renderer/app/` | Shell, sidebar, palette, section registry, state |
 | `src/renderer/pages/` | One file per section |

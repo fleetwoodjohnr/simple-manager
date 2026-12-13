@@ -88,6 +88,32 @@ export interface LiveStats {
 
 export type Outcome = 'ok' | 'failed' | 'cancelled' | 'info'
 
+/** A read that can fail with a reason worth showing. */
+export type Checked<T> = { ok: true; value: T } | { ok: false; message: string }
+
+export interface FirewallZone {
+  interfaces: string[]
+  sources: string[]
+  target: string | null
+  services: string[]
+  ports: string[]
+}
+
+/** firewalld, read through the sidecar (Linux). */
+export interface FirewallDetails {
+  defaultZone: string
+  panicMode: boolean
+  zones: Record<string, FirewallZone>
+}
+
+/** nftables, read by the administrator helper. */
+export interface NftState {
+  installed: boolean
+  error?: string
+  tables?: number
+  inputChains?: { family: string; table: string; name: string; policy: string }[]
+}
+
 export interface ActivityEntry {
   id: string
   time: number
@@ -103,6 +129,10 @@ export interface SimpleManagerApi {
   settingsSet(patch: Partial<Settings>): Promise<Settings>
   systemInfo(refresh?: boolean): Promise<SystemInfo>
   liveStats(): Promise<LiveStats>
+  /** firewalld's zones and what they let in; null unless firewalld is running (Linux). */
+  firewallDetails(): Promise<Checked<FirewallDetails> | null>
+  /** Asks for the administrator password, then reads the nftables ruleset (installed rpm/deb only). */
+  firewallCheckNft(): Promise<Checked<NftState>>
   activityList(): Promise<ActivityEntry[]>
   /** Asks where to save, then writes the activity history as JSON or CSV. Null when cancelled. */
   activityExport(format: 'json' | 'csv'): Promise<string | null>

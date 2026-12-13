@@ -1,5 +1,5 @@
 // Turning detected facts into the status vocabulary. Each rule states its evidence in `detail`; unknown stays unknown.
-import type { Status, SystemInfo } from './ipc-types'
+import type { NftState, Status, SystemInfo } from './ipc-types'
 
 export interface Finding {
   status: Status
@@ -16,6 +16,20 @@ export function firewallFinding(info: SystemInfo): Finding {
   if (running === true) return { status: 'protected', label: 'On', detail: `${name} is running.` }
   if (running === false) return { status: 'at-risk', label: 'Off', detail: `${name} is installed but not running.` }
   return { status: 'unknown', label: 'Unable to verify', detail: `${name} is installed, but its state can only be read with administrator rights.` }
+}
+
+/** nftables, from the helper's ruleset summary. Rules are not interpreted yet: only base chains on the input hook. */
+export function nftFinding(s: NftState): Finding {
+  if (!s.installed) return { status: 'unknown', label: 'Unable to verify', detail: 'The administrator helper could not find the nft program.' }
+  if (s.error) return { status: 'unknown', label: 'Unable to verify', detail: `nftables could not be read: ${s.error}` }
+  const chains = s.inputChains ?? []
+  const dropping = chains.filter((c) => c.policy === 'drop')
+  if (dropping.length) {
+    const where = dropping.map((c) => `${c.family} ${c.table} ${c.name}`).join(', ')
+    return { status: 'protected', label: 'On', detail: `nftables drops incoming connections unless a rule allows them (${where}).` }
+  }
+  if (chains.length) return { status: 'unknown', label: 'Unable to verify', detail: 'nftables has rules for incoming connections but lets them in by default. Simple Manager can’t yet tell what those rules block.' }
+  return { status: 'at-risk', label: 'Off', detail: 'No nftables rules filter incoming connections.' }
 }
 
 /** Mandatory access control: SELinux or AppArmor confine programs beyond normal file permissions (Linux only). */

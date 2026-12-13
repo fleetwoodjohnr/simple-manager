@@ -81,13 +81,19 @@ jobs:
 
       - name: Test tools (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y xvfb rpm
+        run: sudo apt-get update && sudo apt-get install -y xvfb rpm python3-gi
 
       - run: npm ci
       # Runtime dependencies ship inside the app: a known high-severity hole there stops the build.
       - run: npm audit --omit=dev --audit-level=high
       - run: npm run typecheck
       - run: npm test
+      - name: Python tests (sidecar, helper, reused firewall code)
+        if: runner.os == 'Linux'
+        run: npm run test:py
+      - name: Administrator helper against real nftables, as root in a container
+        if: runner.os == 'Linux' && runner.arch == 'X64'
+        run: scripts/test-helper-container.sh
       - run: npm run build
 
       - name: End-to-end tests
@@ -160,6 +166,13 @@ jobs:
         run: |
           ldd "/opt/Simple Manager/simple-manager" > ldd.txt
           ! grep "not found" ldd.txt
+      - name: The helper is root-owned and answers; the policy and sidecar are installed
+        run: |
+          h=/usr/libexec/simple-manager/simple-manager-helper
+          test "$(stat -c '%U:%G %a' "$h")" = "root:root 755"
+          "$h" version | grep -q '"protocol": 1'
+          test -f /usr/share/polkit-1/actions/app.simplemanager.helper.policy
+          echo '{"id":1,"method":"hello"}' | python3 -I "/opt/Simple Manager/resources/py/sm_py.py" | grep -q '"gi":true'
 
   release:
     if: needs.prepare.outputs.tag != ''

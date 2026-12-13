@@ -1,0 +1,92 @@
+#!/usr/bin/python3 -I
+"""Simple Manager's privileged helper (Linux). Runs as root through pkexec.
+
+Adapted from Fedora Firewall GUI's firewall-gui-helper, and it keeps that helper's rules, all load-bearing:
+
+  * It accepts a verb and nothing else. No paths, addresses, names or free text, ever. Verbs that need a choice take
+    an id matched against a fixed table here; anything else is refused.
+  * No shell. Programs run by absolute path with an argv list, a fixed environment and a timeout.
+  * It only creates, rewrites or deletes files it owns (none yet), so every change can be undone by deleting a file.
+  * It prints one JSON object. Strings it returns are bounded and come from root-owned configuration.
+
+The app checks PROTOCOL_VERSION and asks the user to update the package on a mismatch.
+
+Verbs: version | nft-state
+"""
+import json
+import os
+import subprocess
+import sys
+
+PROTOCOL_VERSION = 1
+
+ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C.UTF-8"}
+NFT = next((p for p in ("/usr/sbin/nft", "/sbin/nft", "/usr/bin/nft") if os.access(p, os.X_OK)), None)
+
+
+def text(value, limit=64):
+    return str(value)[:limit]
+
+
+def summarize_ruleset(ruleset):
+    """nft -j output -> table count and the base chains hooked on input, with their default policy."""
+    tables = 0
+    chains = []
+    for item in ruleset.get("nftables", []) if isinstance(ruleset, dict) else []:
+        if not isinstance(item, dict):
+            continue
+        if "table" in item:
+            tables += 1
+        chain = item.get("chain")
+        if isinstance(chain, dict) and chain.get("hook") == "input" and chain.get("type", "filter") == "filter":
+            chains.append({
+                "family": text(chain.get("family")),
+                "table": text(chain.get("table")),
+                "name": text(chain.get("name")),
+                "policy": text(chain.get("policy", "accept")),
+            })
+    return {"tables": tables, "input_chains": chains[:32]}
+
+
+def nft_state():
+    """Whether nftables filters incoming traffic. Listing the ruleset needs root, so the app can't do it itself."""
+    if NFT is None:
+        return {"installed": False}
+    try:
+        out = subprocess.run([NFT, "-j", "list", "ruleset"], capture_output=True, text=True, timeout=30, env=ENV, check=False)
+    except subprocess.TimeoutExpired:
+        return {"installed": True, "error": "nft did not answer in 30 seconds"}
+    if out.returncode != 0:
+        return {"installed": True, "error": text(out.stderr.strip() or f"nft exited with {out.returncode}", 200)}
+    try:
+        ruleset = json.loads(out.stdout or "{}")
+    except ValueError:
+        return {"installed": True, "error": "nft printed something that is not JSON"}
+    return {"installed": True, **summarize_ruleset(ruleset)}
+
+
+def main(argv):
+    if len(argv) != 2:
+        return fail("usage: simple-manager-helper VERB")
+    verb = argv[1]
+    if verb == "version":
+        return emit({"protocol": PROTOCOL_VERSION})
+    if os.geteuid() != 0:
+        return fail("this verb runs through pkexec")
+    if verb == "nft-state":
+        return emit({"protocol": PROTOCOL_VERSION, **nft_state()})
+    return fail("unknown verb")
+
+
+def emit(obj):
+    print(json.dumps(obj))
+    return 0
+
+
+def fail(message):
+    print(json.dumps({"error": message}))
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

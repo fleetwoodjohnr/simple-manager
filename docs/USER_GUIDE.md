@@ -11,6 +11,8 @@ The first page shows what your computer is and how it is doing:
 - **Storage, Memory, Processor, Battery**: live numbers, refreshed every few seconds while the page is open.
 - **This computer**: the system, version, desktop and session, processor and uptime.
 - **Protection**: your firewall, security framework (SELinux or AppArmor) and Secure Boot. Each line says how it was checked. If something couldn't be checked, it says **Unable to verify** rather than guessing.
+  - With firewalld (Fedora and others), **Open to the network** lists the services and ports other computers on your network can reach, for each active zone.
+  - On systems that use nftables directly, reading the rules needs administrator rights. In the installed rpm or deb, **Check with administrator rights** asks for your password once and reports whether incoming connections are dropped by default.
 - **Where your software comes from**: the package managers and developer tools found. Tools you installed yourself are marked *yours*.
 - **What Simple Manager can change**: whether this copy may change system settings. Only installed packages (rpm, deb) can. A downloaded AppImage or portable copy can look but not change, so it can never be used to gain administrator rights.
 

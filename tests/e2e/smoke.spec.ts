@@ -17,6 +17,13 @@ test('overview shows detected facts and every section is listed', async () => {
   await expect(page.getByRole('region', { name: 'This computer' })).toContainText(osName)
   await expect(page.getByRole('region', { name: 'Protection' }).getByText('Firewall', { exact: true })).toBeVisible()
   await expect(page.getByRole('meter').first()).toBeVisible()
+  // firewalld (read through the Python sidecar): what each active zone lets in.
+  const info = await page.evaluate(() => window.simpleManager.systemInfo())
+  if (info.firewall.backend === 'firewalld' && info.firewall.running) {
+    const details = await page.evaluate(() => window.simpleManager.firewallDetails())
+    expect(details).toMatchObject({ ok: true })
+    await expect(page.getByRole('region', { name: 'Protection' })).toContainText('Open to the network')
+  }
   if (shots) await page.screenshot({ path: path.join(shots, 'overview-light.png') })
   await quit(app)
 })

@@ -4,11 +4,11 @@ Manage, secure, update and maintain your computer from one place. Simple Manager
 
 It is being built to replace a drawer of single-purpose tools: a firewall manager, a package uninstaller, a desktop customizer, an update checker, a cleanup tool and a task manager. It brings together three earlier projects ([Fedora Firewall GUI](https://github.com/fleetwoodjohnr/fedora_firewall_gui), [Package Uninstaller GUI](https://github.com/fleetwoodjohnr/package-uninstaller-gui), [Desktop Studio](https://github.com/fleetwoodjohnr/desktop-studio)) into one app, for Linux, Windows and macOS.
 
-> **Status: 0.1 beta.** This first version is the foundation: what your computer is, how it is protected, and a self-updater that only installs releases signed with an offline key. The other sections are listed in the app and marked *Not available yet* until they are built. [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md) lists what works, and [docs/FEATURE_MATRIX.md](docs/FEATURE_MATRIX.md) shows it per platform.
+> **Status: 0.2 beta.** What your computer is and how it is protected, a self-updater that only installs releases signed with an offline key, and (on Linux) the background helper and administrator helper that later sections build on. The other sections are listed in the app and marked *Not available yet* until they are built. [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md) lists what works, and [docs/FEATURE_MATRIX.md](docs/FEATURE_MATRIX.md) shows it per platform.
 
 ## What it does today
 
-- **Overview**: your system, desktop, processor, storage, memory and battery, read live from the system. It also shows the firewall, SELinux/AppArmor and Secure Boot state, where your software comes from (DNF, APT, Flatpak, Snap, WinGet, Homebrew…), and whether this copy can change system settings.
+- **Overview**: your system, desktop, processor, storage, memory and battery, read live from the system. It also shows the firewall and, on Linux with firewalld, what each network zone lets in; SELinux/AppArmor; Secure Boot; where your software comes from (DNF, APT, Flatpak, Snap, WinGet, Homebrew…), and whether this copy can change system settings.
 - **Command palette** (Ctrl+K / ⌘K): type what you want, like “free up storage” or “check my battery”.
 - **Simple and Advanced modes**: Advanced shows the raw evidence behind every result. Both modes follow exactly the same safety rules.
 - **Activity & History**: everything Simple Manager has done, searchable, and exportable as CSV or JSON. Passwords, keys and tokens are removed before anything is written.
