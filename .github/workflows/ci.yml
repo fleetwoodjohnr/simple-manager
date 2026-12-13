@@ -109,6 +109,7 @@ jobs:
         run: scripts/test-helper-container.sh
       - name: Removing system packages through PackageKit, as a user with a password, in Fedora and Debian containers
         if: runner.os == 'Linux' && runner.arch == 'X64'
+        timeout-minutes: 45
         run: scripts/test-packagekit-container.sh
       - run: npm run build
 

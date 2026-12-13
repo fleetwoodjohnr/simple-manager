@@ -40,3 +40,6 @@ Anything that changes the firewall, DNS, packages, encryption, boot settings or 
 | 2026-12-13 | `sm-native inventory` on Fedora 45: 79 apps in 3 s, against `rpm -qa`, `flatpak list` and `~/.cargo/.crates2.json` | match |
 | 2026-12-13 | PackageKit probes (Fedora 45, Debian 13 containers): unprivileged simulate works; the real removal prompts only with interactive authorization; dnf5 answers refused removals with an empty plan; recursive `RequiredBy` spins forever on dnf5 | recorded in `py/packagekit.py` |
 | 2026-12-13 | Applications screenshots read back (list, details, removal review) | correct |
+| 2026-12-13 | `packages.plan_remove` in Debian 13 without PackageKit: no system bus, then a system bus without the service | both refused as *unavailable* with a plain reason |
+| 2026-12-13 | Flatpak permissions read through the sidecar for OrcaSlicer, which has a hand-made override (`sockets=x11`, `GDK_BACKEND=x11`) | your grant and environment variable shown; nothing written |
+| 2026-12-13 | Flatpak panel screenshot (Brave) read back | correct |

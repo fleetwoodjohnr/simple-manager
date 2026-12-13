@@ -300,9 +300,11 @@ function FlatpakPermissionsPanel({ appId, advanced }: { appId: string; advanced:
 
   if (!perms) return error ? <p role="alert" className="mt-3 text-[12.5px] text-[var(--st-bad)]">{error}</p> : null
   const rows = CATEGORY.flatMap(([cat, title]) => {
-    const granted = perms.effective[cat].granted.map((item) => ({ item, allow: false, added: perms.yours[cat].granted.includes(item) }))
-    const came = perms.baseline[cat].granted.map((g) => (cat === 'filesystems' ? g.replace(/:(ro|rw|create)$/, '') : g))
-    const yours = perms.yours[cat].revoked.filter((item) => came.includes(item)).map((item) => ({ item, allow: true, added: false }))
+    const base = (g: string) => (cat === 'filesystems' ? g.replace(/:(ro|rw|create)$/, '') : g)
+    const came = perms.baseline[cat].granted.map(base)
+    // Only what the app came with can be taken away: anything else couldn't be given back afterwards.
+    const granted = perms.effective[cat].granted.map((item) => ({ item, allow: false, added: perms.yours[cat].granted.includes(item), fixed: !came.includes(base(item)) }))
+    const yours = perms.yours[cat].revoked.filter((item) => came.includes(item)).map((item) => ({ item, allow: true, added: false, fixed: false }))
     return granted.length + yours.length ? [{ cat, title, items: [...granted, ...yours] }] : []
   })
   const buses = [...Object.entries(perms.effective.session_bus), ...Object.entries(perms.effective.system_bus)]
@@ -317,7 +319,7 @@ function FlatpakPermissionsPanel({ appId, advanced }: { appId: string; advanced:
         <div key={cat} className="mt-2">
           <h4 className="text-text-3">{title}</h4>
           <ul className="mt-1 space-y-1">
-            {items.map(({ item, allow, added }) => (
+            {items.map(({ item, allow, added, fixed }) => (
               <li key={`${allow}:${item}`} className="flex items-center justify-between gap-2">
                 <span className={cx('min-w-0 break-words', allow && 'text-text-3 line-through')}>
                   {permLabel(cat, item)}
@@ -325,9 +327,11 @@ function FlatpakPermissionsPanel({ appId, advanced }: { appId: string; advanced:
                   {allow && <span className="sr-only"> (taken away by you)</span>}
                   {added && <span className="text-text-3"> · added by you</span>}
                 </span>
-                <Btn size="sm" variant="ghost" disabled={busy} aria-label={`${allow ? 'Give back' : 'Take away'}: ${permLabel(cat, item)}`} onClick={() => void load({ category: cat, item, allow })}>
-                  {allow ? 'Give back' : 'Take away'}
-                </Btn>
+                {!fixed && (
+                  <Btn size="sm" variant="ghost" disabled={busy} aria-label={`${allow ? 'Give back' : 'Take away'}: ${permLabel(cat, item)}`} onClick={() => void load({ category: cat, item, allow })}>
+                    {allow ? 'Give back' : 'Take away'}
+                  </Btn>
+                )}
               </li>
             ))}
           </ul>

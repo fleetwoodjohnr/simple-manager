@@ -14,7 +14,7 @@ The first page shows what your computer is and how it is doing:
   - With firewalld (Fedora and others), **Open to the network** lists the services and ports other computers on your network can reach, for each active zone.
   - On systems that use nftables directly, reading the rules needs administrator rights. In the installed rpm or deb, **Check with administrator rights** asks for your password once and reports whether incoming connections are dropped by default.
 - **Where your software comes from**: the package managers and developer tools found. Tools you installed yourself are marked *yours*.
-- **What Simple Manager can change**: whether this copy may change system settings. Only installed packages (rpm, deb) can. A downloaded AppImage or portable copy can look but not change, so it can never be used to gain administrator rights.
+- **What Simple Manager can change**: whether this copy may change system settings. Only installed packages (rpm, deb) can. A downloaded AppImage or portable copy can look but not change them, so it can never be used to gain administrator rights. Removing apps works in every copy: it goes through your system's own package manager and its own password prompt.
 
 **Check again** re-reads everything.
 

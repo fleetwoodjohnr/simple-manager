@@ -6,7 +6,7 @@
 2. **Only helpers run with administrator rights, and only from folders an administrator owns.** A helper inside a file the user can change would let any program running as that user become root. So:
    - **rpm / deb / Arch package**: the helper is `/usr/libexec/simple-manager/simple-manager-helper`, root-owned, not group- or world-writable. The app checks ownership and mode before every use (`detect.ts → helperTrusted`).
    - **Windows, installed for all users**: the elevated helper lives in Program Files.
-   - **AppImage, portable copies, per-user Windows installs, development builds**: view only. The app says why on the Overview (*What Simple Manager can change*).
+   - **AppImage, portable copies, per-user Windows installs, development builds**: system settings are view only. The app says why on the Overview (*What Simple Manager can change*). Removing apps still works (see below).
    - **macOS**: without an Apple Developer ID there is no supported privileged-helper mechanism (SMAppService needs one). Changes open the matching System Settings page.
 3. **Helpers accept a verb and enum values, nothing else.** They take no paths, addresses, directives or shell text. They validate every argument independently of the app and use argv only, with a sanitized environment, absolute tool paths and a timeout per operation.
 4. **Helpers only write files they own**, such as drop-ins named `*simple-manager*`. They never edit a file the user or the distribution wrote, so undoing a change means deleting their file. Configuration is validated before it is applied (for example `sshd -t`) and rolled back if validation fails. This design comes from `firewall-gui-helper`.
