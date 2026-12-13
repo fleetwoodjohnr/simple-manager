@@ -198,10 +198,19 @@ async function signedChecksum(repo: string, s: Signer, c: Choice): Promise<{ sha
   return { sha256: sha, by: `${s.name}’s signed checksum list` }
 }
 
-/** The version appears in the file name as a whole version (1.4 is not in 1.4.0). */
-export function versionIn(name: string, version: string): boolean {
+/** Where the version appears in the file name as a whole version (1.4 is not in 1.4.0 or 11.4), or -1. */
+function versionAt(name: string, version: string): number {
   const v = version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  return new RegExp(`(?<![0-9A-Za-z.])${v}(?![.]?[0-9A-Za-z])`).test(name)
+  return name.search(new RegExp(`(?<![0-9.])${v}(?![0-9]|\\.[0-9])`))
+}
+export const versionIn = (name: string, version: string): boolean => versionAt(name, version) >= 0
+
+/** An AppImage release file is the installed app's own: the same file name, or the same name before the version.
+ * One release can hold several apps (Simple Vault and Simple Vault Reader), all validly signed. */
+export function sameApp(asset: string, oldFile: string, appName: string, version: string): boolean {
+  const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+  const at = versionAt(asset, version)
+  return asset === oldFile || (at > 0 && norm(asset.slice(0, at)).replace(/(^|-)v$/, '') === norm(appName)) // app-v1.2.0
 }
 
 /** The SHA-256 to trust: a pinned project's signed checksum list; otherwise GitHub's digest and/or the release's
@@ -265,7 +274,7 @@ const mb = (n: number | null) => (n === null ? null : `${(n / 1e6).toFixed(1)} M
 
 /** Updates for tracked GitHub apps and recognized Simple Suite apps. */
 export async function items(apps: InstalledApp[], fresh = false): Promise<{ items: UpdateItem[]; problems: string[] }> {
-  if (fresh) for (const c of cache.values()) c.at = 0 // checking again asks GitHub again (with the ETag: an unchanged list doesn't count against the limit)
+  if (fresh) for (const c of cache.values()) c.at = 0 // Check again asks GitHub again (each counts against the 60 an hour)
   const wanted: { a: InstalledApp; g: Pick<GithubApp, 'repo' | 'channel' | 'pattern' | 'version'> }[] = []
   const mine = await tracked()
   const problems: string[] = []
@@ -354,6 +363,7 @@ export async function plan(chosen: UpdateItem[], group: UpdatePlanGroup): Promis
         steps.push({ item, found: f, file, sha256, expect: (r.plan ?? []).map((p) => str(p.id)) })
       } else if (f.target.how === 'appimage') {
         const old = f.app.path!
+        if (!sameApp(f.choice.asset.name, path.basename(old), f.app.name, f.choice.tag.replace(/^v/i, ''))) throw new Error(`${f.choice.asset.name} doesn’t look like the same app as ${path.basename(old)}, so it won’t replace it. If it is, choose its files with a file pattern under GitHub apps.`)
         const dest = path.join(path.dirname(old), f.choice.asset.name)
         if (path.basename(dest) !== f.choice.asset.name || /[/\\]/.test(f.choice.asset.name)) throw new Error('The release file’s name can’t be used as a file name.')
         await fs.access(path.dirname(old), fs.constants.W_OK).catch(() => {

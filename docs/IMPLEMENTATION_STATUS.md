@@ -69,7 +69,8 @@ Part 2, GitHub and Simple Suite apps:
 - ✅ **Simple Suite apps** are checked without being added: Simple Cell, Docs, Viz, CAD, Setup, Budget, Vault and Pod, when the package's own metadata names the same repository (all but Budget, Connect and Share do on this machine).
 - 🧪 Windows and macOS: GitHub apps are checked and listed (experimental); installing their files isn't built yet, so they are marked as such.
 - ✅ **Signed Simple Suite releases**: Simple Vault, Simple Budget, SimpleCAD and Simple Pod releases are used only through their signed checksum list, against keys pinned in Simple Manager (minisign, Ed25519, SSHSIG); a re-tagged old release is refused. Unit tests with each project's real signatures; e2e with Simple Vault 1.4.0's: a changed list refused, the release re-tagged as 1.5.0 refused, the signed checksum used.
-- ✅ **Check again** asks GitHub again (with the ETag, so an unchanged list doesn't count against the rate limit) instead of using the 10-minute cache.
+- ✅ **Check again** asks GitHub again instead of using the 10-minute cache (each check counts against GitHub's 60 requests an hour without sign-in); the check after an update uses the cache, except for the project just updated.
+- ✅ **One release, several apps** (Simple Vault and Simple Vault Reader): an AppImage is replaced only by a file with the same name, or the same name before the version; packages only by a file holding the same package.
 - Not yet: coordinating with an app's own updater, Simple Suite apps on Windows and macOS.
 - ⬜ Next: private repositories (a token you give, kept with the system's secret storage), Windows (winget), developer tools, automatic update policies, custom update sources.
 ## M5 — Security Center, Firewall, DNS, Encryption, Privacy ⬜

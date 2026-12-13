@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { InstalledApp } from '../../src/shared/ipc-types'
-import { movedId, parseRepo, target, upstreamVersion, versionIn } from '../../src/main/github'
+import { movedId, parseRepo, sameApp, target, upstreamVersion, versionIn } from '../../src/main/github'
 
 const app = (o: Partial<InstalledApp>): InstalledApp => ({ id: 'x', name: 'X', version: '1.0', source: 'rpm', nativeId: 'x', kind: 'desktop', system: false, repository: null, size: null, path: null, publisher: null, category: null, github: null, confidence: 'probable', evidence: [], dataFolders: [], removal: { how: 'none', reason: '' }, ...o })
 
@@ -22,9 +22,23 @@ describe('GitHub apps', () => {
   it('finds the release version in a signed file name, whole', () => {
     expect(versionIn('Simple-Vault_1.4.0_linux-x86_64.AppImage', '1.4.0')).toBe(true)
     expect(versionIn('simple-pod-0.5.0-1.x86_64.rpm', '0.5.0')).toBe(true)
+    expect(versionIn('SimpleCAD-0.12.0.AppImage', '0.12.0')).toBe(true)
+    expect(versionIn('app-v2.0.1-x86_64.AppImage', '2.0.1')).toBe(true)
+    expect(versionIn('app-2.0.1.1.AppImage', '2.0.1')).toBe(false)
     expect(versionIn('Simple-Vault_1.3.0_linux-x86_64.AppImage', '1.4.0')).toBe(false) // an old release re-tagged
     expect(versionIn('Simple-Vault_1.4.0_linux-x86_64.AppImage', '1.4')).toBe(false)
     expect(versionIn('Simple-Vault_11.4.0_linux-x86_64.AppImage', '1.4.0')).toBe(false)
+  })
+
+  it('replaces an AppImage only with the same app', () => {
+    expect(sameApp('Simple-Vault_1.4.0_linux-x86_64.AppImage', 'Simple-Vault_1.3.0_linux-x86_64.AppImage', 'Simple-Vault', '1.4.0')).toBe(true)
+    expect(sameApp('Simple-Vault_1.4.0_linux-x86_64.AppImage', 'Simple-Vault-Reader_1.3.0_linux-x86_64.AppImage', 'Simple-Vault-Reader', '1.4.0')).toBe(false)
+    expect(sameApp('Simple-Vault-Reader_1.4.0_linux-x86_64.AppImage', 'Simple-Vault_1.3.0_linux-x86_64.AppImage', 'Simple-Vault', '1.4.0')).toBe(false)
+    expect(sameApp('SmGhTest-1.1.0-arm64.AppImage', 'SmGhTest-1.0.0.AppImage', 'SmGhTest', '1.1.0')).toBe(true)
+    expect(sameApp('SmGhTest-1.1.0.AppImage', 'SmGhTest-1.0.0.AppImage', 'SmGhTest', '1.1.0')).toBe(true)
+    expect(sameApp('Tool-v2.0.1-x86_64.AppImage', 'Tool-v2.0.0-x86_64.AppImage', 'Tool', '2.0.1')).toBe(true)
+    expect(sameApp('tool-x86_64.AppImage', 'tool-x86_64.AppImage', 'tool-x86_64', '2.0')).toBe(true) // no version in the name: same file name only
+    expect(sameApp('other-x86_64.AppImage', 'tool-x86_64.AppImage', 'tool-x86_64', '2.0')).toBe(false)
   })
 
   it('follows an AppImage to its new file name', () => {

@@ -234,6 +234,7 @@ test('simple suite: a release is used only through its signed checksum list', as
   const release = (tag: string, file: string) => ({
     tag_name: tag, draft: false, prerelease: false, body: '', published_at: '2026-12-01T00:00:00Z', html_url: `https://github.com/fleetwoodjohnr/simple-vault/releases/tag/${tag}`,
     assets: [
+      { name: file.replace('Simple-Vault', 'Simple-Vault-Reader'), size: 4096, digest: null, browser_download_url: `${base}/${tag}/reader` }, // another app in the same release, also signed
       { name: file, size: 4096, digest: null, browser_download_url: `${base}/${tag}/${file}` },
       { name: 'SHA256SUMS', size: sums.length, digest: null, browser_download_url: `${base}/${tag}/SHA256SUMS` },
       { name: 'SHA256SUMS.minisig', size: sig.length, digest: null, browser_download_url: `${base}/${tag}/SHA256SUMS.minisig` }
