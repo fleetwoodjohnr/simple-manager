@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.0 — 2026-12-13 (beta)
+
+Applications: everything installed, and safe removal.
+
+- **Applications** lists every installed app on Linux, Windows and macOS, whatever installed it: DNF/RPM, APT, pacman, Flatpak, Snap, AppImages, cargo, pipx and npm tools, Windows installers, Homebrew and app bundles. Each shows where it came from and how Simple Manager knows. It uses Simple Setup's discovery engine through a small new program, `sm-native`.
+- **Remove…** first shows the whole plan: what you chose, packages that need it, and ones nothing else needs any more. Anything protected by the package manager, essential to the system, or the running kernel is refused before any password prompt. On Linux, system packages are removed by PackageKit, which asks for your password itself; Simple Manager adds no administrator code for this. If anything changed since you reviewed it, nothing is removed. A fresh scan confirms the app is gone.
+- Flatpaks, Snaps, AppImages and cargo, pipx and npm tools are removed with their own commands, as you. Windows (winget) and macOS (Homebrew, app bundles to the Trash) removal is experimental.
+- **Flatpak sandbox permissions**: see what each Flatpak may reach, take permissions away, give them back, or undo your changes. Simple Manager never gives an app more than it came with.
+- Without PackageKit (some minimal installs), system packages are listed but not removed, and Simple Manager says so.
+
 ## 0.2.0 — 2026-12-13 (beta)
 
 The Linux foundations for changing system settings safely.

@@ -28,6 +28,7 @@ Legend: **✅ Implemented** (tested on that platform) · **🧪 Implemented, CI-
 | Applications: inventory | ✅ (Fedora 45 host; Ubuntu, Debian, Fedora in CI) | 🧪 | 🧪 |
 | Applications: remove system packages | ✅ PackageKit (Fedora/dnf5 and Debian/apt in containers) | — | — |
 | Applications: remove Flatpak, cargo, pipx, npm (home) | ✅ cargo (e2e, stand-in tool) · Flatpak, pipx, npm: 🧪 | 🧪 cargo, pipx, npm | 🧪 cargo, pipx, npm |
+| Applications: Flatpak sandbox permissions (your overrides) | ✅ | — | — |
 | Applications: other removals | 🧪 Snap · AppImage to Trash | 🧪 winget | 🧪 Homebrew · app bundles to Trash |
 | Updates (universal) | ⬜ M4 | ⬜ M4 | ⬜ M4 |
 | Storage & Cleanup | ⬜ M6 | ⬜ M6 | ⬜ M6 |

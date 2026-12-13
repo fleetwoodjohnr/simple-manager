@@ -5,7 +5,7 @@ import { app, shell } from 'electron'
 import { randomUUID } from 'node:crypto'
 import os from 'node:os'
 import path from 'node:path'
-import type { Checked, InstalledApp, Inventory, PlanPackage, RemovalHow, RemovalPlan, RemovalResult, RemovalSupport } from '../shared/ipc-types'
+import type { Checked, FlatpakPermissions, InstalledApp, Inventory, PlanPackage, RemovalHow, RemovalPlan, RemovalResult, RemovalSupport } from '../shared/ipc-types'
 import * as activity from './activity'
 import { anyTool, run } from './exec'
 import { call, SidecarError } from './sidecar'
@@ -303,4 +303,30 @@ export async function remove(token: unknown): Promise<RemovalResult> {
   const extra = p.plan.packages.length - 1
   activity.record('applications', `Removed ${name}`, 'ok', `${p.plan.how}${extra > 0 ? `, with ${extra} other package${extra === 1 ? '' : 's'}` : ''}`)
   return { outcome: 'removed', message: `${name} was removed.` }
+}
+
+/** Reads a Flatpak's permissions, first applying a change to your own overrides. The sidecar checks the change
+ * (it only takes permissions away, or gives back ones your override took away); this only picks the app. */
+export async function flatpakPermissions(appId: string, change: unknown): Promise<Checked<FlatpakPermissions>> {
+  const inv = await inventory()
+  const a = inv.ok ? inv.value.apps.find((x) => x.id === appId && x.source === 'flatpak') : undefined
+  if (!a) return { ok: false, message: 'That app is not in the list any more. Scan again.' }
+  const c = change as { category?: unknown; item?: unknown; allow?: unknown } | undefined
+  const [method, params, what] =
+    change === undefined
+      ? ['flatpak.permissions', {}, null]
+      : change === 'reset'
+        ? ['flatpak.reset', {}, `Reset ${a.name}’s permissions`]
+        : c && typeof c === 'object'
+          ? ['flatpak.change', { category: c.category, item: c.item, allow: c.allow === true }, `${c.allow === true ? 'Gave back' : 'Took away'} ${a.name}’s permission ${String(c.item)}`]
+          : [null, {}, null]
+  if (!method) return { ok: false, message: 'bad request' }
+  try {
+    const value = await call<FlatpakPermissions>(method, { app_id: a.nativeId, ...params })
+    if (what) activity.record('applications', what, 'ok', 'Your Flatpak override; takes effect the next time the app starts')
+    return { ok: true, value }
+  } catch (e) {
+    if (what) activity.record('applications', what, 'failed', (e as Error).message)
+    return { ok: false, message: (e as Error).message }
+  }
 }

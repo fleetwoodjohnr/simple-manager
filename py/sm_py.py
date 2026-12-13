@@ -7,7 +7,8 @@ main loop, because they are asynchronous GLib/D-Bus clients.
 Protocol: one JSON object per line. Request {"id": n, "method": "...", "params": {...}}; reply {"id": n, "result": ...}
 or {"id": n, "error": {"code": "...", "message": "..."}}. `hello` returns PROTOCOL; the main process refuses a sidecar
 whose protocol differs from its own. Methods only read, except `packages.remove`, which asks PackageKit (and through
-it the user's administrator password) to remove what the user reviewed; see packagekit.py.
+it the user's administrator password) to remove what the user reviewed (packagekit.py), and `flatpak.change` /
+`flatpak.reset`, which write the user's own Flatpak overrides and can only take permissions away (flatpak_perms.py).
 """
 import os
 
@@ -132,6 +133,30 @@ def packages_remove(params, done):
     import packagekit
 
     packagekit.remove(params, done)
+
+
+@method("flatpak.permissions")
+def flatpak_permissions(params, done):
+    """A Flatpak app's permissions: what it came with, your overrides, and the result."""
+    import flatpak_perms
+
+    flatpak_perms.permissions(params, done)
+
+
+@method("flatpak.change")
+def flatpak_change(params, done):
+    """Takes one permission away, or gives back one your override took away."""
+    import flatpak_perms
+
+    flatpak_perms.change(params, done)
+
+
+@method("flatpak.reset")
+def flatpak_reset(params, done):
+    """Removes your overrides for one app."""
+    import flatpak_perms
+
+    flatpak_perms.reset(params, done)
 
 
 def dispatch(line):

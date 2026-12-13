@@ -12,6 +12,7 @@ const api: SimpleManagerApi = {
   appsInventory: (refresh?: boolean) => ipcRenderer.invoke('apps:inventory', refresh === true),
   appsPlanRemoval: (appId: string) => ipcRenderer.invoke('apps:plan-removal', appId),
   appsRemove: (token: string) => ipcRenderer.invoke('apps:remove', token),
+  appsFlatpakPermissions: (appId: string, change?: unknown) => ipcRenderer.invoke('apps:flatpak-permissions', appId, change),
   activityList: () => ipcRenderer.invoke('activity:list'),
   activityExport: (format) => ipcRenderer.invoke('activity:export', format),
   openExternal: (url) => ipcRenderer.invoke('shell:open-external', url),

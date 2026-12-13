@@ -122,6 +122,23 @@ export interface NftState {
   legacyIptables?: boolean
 }
 
+/** A Flatpak sandbox permission list; `revoked` entries are `!`-negated in the keyfile. */
+export interface PermList {
+  granted: string[]
+  revoked: string[]
+}
+export type PermCategory = 'shared' | 'sockets' | 'devices' | 'features' | 'filesystems'
+export type PermSet = Record<PermCategory, PermList> & { session_bus: Record<string, string>; system_bus: Record<string, string>; environment: Record<string, string> }
+/** What a Flatpak came with (`baseline`), your own overrides (`yours`) and the result (`effective`). */
+export interface FlatpakPermissions {
+  effective: PermSet
+  baseline: PermSet
+  yours: PermSet
+  has_yours: boolean
+}
+/** Take one permission away (`allow: false`), give back one you took away, or remove all your overrides. */
+export type PermChange = { category: PermCategory; item: string; allow: boolean } | 'reset'
+
 /** How an app can be removed here; `none` says why not. */
 export type RemovalHow = 'packagekit' | 'flatpak' | 'snap' | 'cargo' | 'pipx' | 'npm' | 'winget' | 'brew' | 'trash'
 export type RemovalSupport = { how: RemovalHow; experimental?: boolean } | { how: 'none'; reason: string }
@@ -219,6 +236,8 @@ export interface SimpleManagerApi {
   appsPlanRemoval(appId: string): Promise<Checked<RemovalPlan>>
   /** Runs a reviewed plan (it may ask for an administrator password), then scans again to confirm. */
   appsRemove(token: string): Promise<RemovalResult>
+  /** A Flatpak's sandbox permissions, after applying `change` to your own overrides if given. */
+  appsFlatpakPermissions(appId: string, change?: PermChange): Promise<Checked<FlatpakPermissions>>
   activityList(): Promise<ActivityEntry[]>
   /** Asks where to save, then writes the activity history as JSON or CSV. Null when cancelled. */
   activityExport(format: 'json' | 'csv'): Promise<string | null>

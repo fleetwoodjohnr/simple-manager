@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { launch, quit, tempDir } from './helpers'
 
@@ -53,4 +54,43 @@ test('removing a per-user tool: review, remove, confirm with a fresh scan', asyn
   const history = await page.evaluate(() => window.simpleManager.activityList())
   expect(history[0]).toMatchObject({ module: 'applications', action: 'Removed sm-e2e-tool', outcome: 'ok' })
   await quit(app)
+})
+
+// A real system-wide Flatpak, with overrides written only into a throwaway home: take a permission away, give it back,
+// undo. This computer's own overrides are compared before and after.
+test('flatpak permissions: take away, give back, undo, in a throwaway home', async () => {
+  const system = '/var/lib/flatpak/app'
+  const appIds = existsSync(system) ? readdirSync(system) : []
+  test.skip(process.platform !== 'linux' || appIds.length === 0, 'needs a system-wide Flatpak app')
+  const realOverrides = path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'), 'flatpak', 'overrides')
+  const snapshot = () => (existsSync(realOverrides) ? readdirSync(realOverrides).map((f) => f + '\n' + readFileSync(path.join(realOverrides, f), 'utf8')).join('\n') : '')
+  const before = snapshot()
+  const home = tempDir('sm-home-')
+  const data = path.join(home, '.local', 'share')
+  const appId = appIds[0]
+  const override = path.join(data, 'flatpak', 'overrides', appId)
+
+  const { app, page } = await launch({ env: { HOME: home, XDG_DATA_HOME: data } })
+  await page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: /^Applications/ }).click()
+  await page.getByRole('radio', { name: 'Everything' }).click()
+  await page.getByRole('textbox', { name: 'Search apps' }).fill(appId)
+  await page.getByRole('list', { name: 'Installed apps' }).getByRole('button').first().click({ timeout: 120_000 })
+  const panel = page.getByRole('region', { name: 'Sandbox permissions' })
+  const takeAway = panel.getByRole('button', { name: /^Take away: / }).first()
+  const label = ((await takeAway.getAttribute('aria-label')) ?? '').replace(/^Take away: /, '')
+  await takeAway.click()
+  await expect(panel.getByRole('button', { name: `Give back: ${label}` })).toBeVisible()
+  expect(readFileSync(override, 'utf8')).toMatch(/=.*!/)
+  if (shots) await page.screenshot({ path: path.join(shots, 'applications-flatpak.png') })
+  const axe = await new AxeBuilder({ page }).setLegacyMode(true).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
+  expect(axe.violations.map((v) => `${v.id} — ${v.help}`)).toEqual([])
+  await panel.getByRole('button', { name: `Give back: ${label}` }).click()
+  await expect(panel.getByRole('button', { name: `Take away: ${label}` })).toBeVisible()
+  await panel.getByRole('button', { name: 'Undo all my changes' }).click()
+  await expect(panel.getByRole('button', { name: 'Undo all my changes' })).toHaveCount(0)
+  expect(existsSync(override)).toBe(false)
+  const history = await page.evaluate(() => window.simpleManager.activityList())
+  expect(history.map((h) => h.action).slice(0, 3)).toEqual([expect.stringMatching(/^Reset /), expect.stringMatching(/^Gave back /), expect.stringMatching(/^Took away /)])
+  await quit(app)
+  expect(snapshot()).toBe(before)
 })

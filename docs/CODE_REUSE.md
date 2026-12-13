@@ -17,13 +17,13 @@ The original repositories are never modified. Code is copied at the commit below
 
 | Simple Setup `11774ac` (tag v0.5.0) | MIT OR Apache-2.0 | `simple-setup-core`: `discovery::scan` (every OS: package managers, Flatpak, Snap, AppImages, cargo/pipx/npm, Windows installed apps, Homebrew, app bundles; deduplication, evidence, confidence) | `native/` (`sm-native inventory`), a git dependency pinned by commit | Used unchanged. The crate also brings encryption and pairing code (age, spake2, mdns-sd) that `sm-native` never calls: the linker drops it (an unstripped build has none of their symbols), which is why `scripts/audit-native.sh` ignores two advisories in those crates |
 | Package Uninstaller GUI `07e51ba` | GPL-3.0-or-later (relicensed by author) | `dependency_graph._read_protected` (`/etc/dnf/protected.d`) | `py/packagekit.py` `dnf_protected` | Also reads dnf5's `protected_packages` drop-ins, which PackageKit's dnf5 backend doesn't enforce. The rest of the uninstaller is superseded rather than copied: the list comes from Simple Setup's discovery; what a removal does comes from PackageKit's simulation (the real transaction, on any distribution, rather than an estimate from the rpm graph); user-level removals are one fixed argv each (`src/main/apps.ts`). Its `pkexec dnf5` and `pkexec npm` paths are deliberately not reused (arbitrary privileged commands) |
+| Package Uninstaller GUI `07e51ba` | GPL-3.0-or-later (relicensed by author) | `pkgcenter/permissions/override_parser.py`, `pkgcenter/models.py` | `py/vendor/pkgcenter/` | Unchanged (`git archive`). Its permission editor UI is replaced by the Applications page; writing goes through `flatpak override --user` (`py/flatpak_perms.py`) instead of editing the keyfile |
 
 Planned reuse, added to this table as each piece is copied:
 
 | Source (commit) | License | What | Milestone |
 |---|---|---|---|
 | Fedora Firewall GUI `5307b4d` | GPL-3.0-or-later (relicensed by author) | the helper's DNS, crypto-policy and SSH verbs; `test_local_names.py` | M5 |
-| Package Uninstaller GUI `07e51ba` | GPL-3.0-or-later (relicensed by author) | `permissions/*` (Flatpak permission overrides) | M3 |
 | Desktop Studio `52ad632` | GPL-3.0-or-later | GNOME Shell extension, `desktop-studiod`, `customize/*`, CLIVE | M7 |
 | Simple Setup (public tag) | MIT OR Apache-2.0 | `simple-setup-core` `catalog` (GitHub asset picking, version comparison, verified downloads) and `installers` | M4 |
 | Windows Firewall & Hardening `71a5560` | MIT (© 2026 jrf) | Windows Firewall, Defender and hardening logic | M5 |

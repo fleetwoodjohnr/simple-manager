@@ -33,6 +33,8 @@ Choose an app to see where it came from: what installed it, the package name, ve
 
 Removal is refused, with the reason, when the package manager won't do it (for example, other packages need it) or when anything in the plan is protected by the system, essential to it, or the kernel you are running. Then **Remove** runs it: system packages through PackageKit, which asks for your administrator password in your system's own window; Flatpaks, Snaps and tools through their own commands. If the plan changed since you reviewed it, nothing is removed and the new plan is shown. Afterwards Simple Manager scans again and only says **removed** if the app is really gone. Your settings and files in your home folder are kept.
 
+**Sandbox permissions** (Flatpaks): what the app may reach outside its sandbox, in plain words (Advanced mode adds Flatpak's own names). **Take away** removes one, **Give back** returns one you took away, and **Undo all my changes** removes your overrides for that app. Changes are your own (`flatpak override --user`), affect only you, and apply the next time the app starts. Simple Manager never gives an app more than it came with.
+
 Apps installed by hand (a program in a folder, a source checkout) can't be removed from here: there is no package manager to ask what they own. Simple Manager says so instead of guessing.
 
 ## Simple and Advanced

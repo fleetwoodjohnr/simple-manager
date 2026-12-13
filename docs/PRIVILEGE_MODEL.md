@@ -23,6 +23,7 @@
 | Installed apps | user | `sm-native inventory`: the package managers' own list commands and files they own |
 | What removing a system package would do (Linux) | user | sidecar → PackageKit D-Bus: `Resolve`, `RemovePackages` with the *simulate* flag, `RequiredBy`/`DependsOn` one level at a time. No password |
 | Removing a system package (Linux) | root, inside PackageKit | sidecar → PackageKit `RemovePackages`, only when a fresh simulation equals the plan the user reviewed and nothing in it is protected. PackageKit's own polkit action (`org.freedesktop.packagekit.package-remove`) asks for the password. Simple Manager runs no root code for it |
+| Flatpak sandbox permissions | user | `flatpak override --user --no<kind>=<item> -- <id>` (or `--<kind>=` to give back what your override took away, `--reset`); writes only your own overrides |
 | Removing a Flatpak | user; system installs through `flatpak-system-helper` | `flatpak uninstall -y --user\|--system -- <id>`; system installs ask through Flatpak's own polkit action |
 | Removing a Snap (experimental) | snapd | `snap remove -- <name>` |
 | Removing cargo, pipx and npm tools | user | `<tool> uninstall [--global] -- <name>`; npm only when its prefix is inside your home folder |

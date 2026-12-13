@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { FlaskConical, Loader2, RefreshCw, Trash2 } from 'lucide-react'
-import type { InstalledApp, Inventory, PlanPackage, RemovalPlan, RemovalResult } from '../../shared/ipc-types'
+import type { FlatpakPermissions, InstalledApp, Inventory, PermCategory, PermChange, PlanPackage, RemovalPlan, RemovalResult } from '../../shared/ipc-types'
 import { Btn, Card, Modal, PageHeader, Segmented, cx, inputCls } from '../ui'
 import { useApp } from '../app/store'
 import { bytes } from './format'
@@ -204,6 +204,7 @@ function AppDetails({ app: a, advanced, onRemoved }: { app: InstalledApp; advanc
           ))}
         </ul>
       </details>
+      {a.source === 'flatpak' && <FlatpakPermissionsPanel key={a.id} appId={a.id} advanced={advanced} />}
       <div className="mt-4 border-t border-border pt-3">
         {a.removal.how === 'none' ? (
           <p className="text-[12.5px] text-text-2">{a.removal.reason}</p>
@@ -228,6 +229,143 @@ function AppDetails({ app: a, advanced, onRemoved }: { app: InstalledApp; advanc
       </div>
       {plan && <RemovalDialog plan={plan} onClose={() => setPlan(null)} onRemoved={onRemoved} onReplan={setPlan} />}
     </Card>
+  )
+}
+
+// Plain words for Flatpak's permission names; anything else is shown as Flatpak writes it.
+const PERM: Record<string, string> = {
+  'shared:network': 'Internet and local network',
+  'shared:ipc': 'Shared memory with other programs',
+  'sockets:x11': 'X11 display (can read other X11 windows and keystrokes)',
+  'sockets:fallback-x11': 'X11 display when Wayland isn’t available',
+  'sockets:wayland': 'Wayland display',
+  'sockets:pulseaudio': 'Sound and microphone',
+  'sockets:session-bus': 'Every service on your session bus',
+  'sockets:system-bus': 'Every service on the system bus',
+  'sockets:ssh-auth': 'Your SSH keys (through the agent)',
+  'sockets:gpg-agent': 'Your GPG keys (through the agent)',
+  'sockets:pcsc': 'Smart cards',
+  'sockets:cups': 'Printing',
+  'devices:dri': 'Graphics acceleration',
+  'devices:all': 'All devices: webcams, USB, game controllers…',
+  'devices:kvm': 'Virtual machines (KVM)',
+  'devices:input': 'Input devices',
+  'devices:usb': 'USB devices',
+  'devices:shm': 'Shared memory folder',
+  'features:bluetooth': 'Bluetooth',
+  'features:devel': 'Debugging tools (ptrace)',
+  'features:multiarch': '32-bit programs',
+  'features:canbus': 'CAN bus',
+  'filesystems:host': 'All your files and the system’s',
+  'filesystems:host-os': 'System programs and libraries',
+  'filesystems:host-etc': 'System settings (/etc)',
+  'filesystems:home': 'Your home folder',
+  'filesystems:xdg-download': 'Downloads',
+  'filesystems:xdg-documents': 'Documents',
+  'filesystems:xdg-pictures': 'Pictures',
+  'filesystems:xdg-music': 'Music',
+  'filesystems:xdg-videos': 'Videos',
+  'filesystems:xdg-desktop': 'Desktop'
+}
+const CATEGORY: [PermCategory, string][] = [
+  ['filesystems', 'Files and folders'],
+  ['shared', 'Network'],
+  ['sockets', 'Display, sound and services'],
+  ['devices', 'Devices'],
+  ['features', 'Other']
+]
+function permLabel(category: PermCategory, item: string): string {
+  const [base, mode] = category === 'filesystems' ? item.split(/:(?=ro$|rw$|create$)/) : [item]
+  const name = PERM[`${category}:${base}`] ?? base
+  return mode === 'ro' ? `${name} (read only)` : mode === 'create' ? `${name} (created if missing)` : name
+}
+
+function FlatpakPermissionsPanel({ appId, advanced }: { appId: string; advanced: boolean }) {
+  const [perms, setPerms] = useState<FlatpakPermissions | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  const load = async (change?: PermChange) => {
+    setBusy(true)
+    const r = await window.simpleManager.appsFlatpakPermissions(appId, change)
+    setBusy(false)
+    if (r.ok) {
+      setPerms(r.value)
+      setError(null)
+    } else setError(r.message)
+  }
+  useEffect(() => {
+    void load()
+  }, [appId])
+
+  if (!perms) return error ? <p role="alert" className="mt-3 text-[12.5px] text-[var(--st-bad)]">{error}</p> : null
+  const rows = CATEGORY.flatMap(([cat, title]) => {
+    const granted = perms.effective[cat].granted.map((item) => ({ item, allow: false, added: perms.yours[cat].granted.includes(item) }))
+    const came = perms.baseline[cat].granted.map((g) => (cat === 'filesystems' ? g.replace(/:(ro|rw|create)$/, '') : g))
+    const yours = perms.yours[cat].revoked.filter((item) => came.includes(item)).map((item) => ({ item, allow: true, added: false }))
+    return granted.length + yours.length ? [{ cat, title, items: [...granted, ...yours] }] : []
+  })
+  const buses = [...Object.entries(perms.effective.session_bus), ...Object.entries(perms.effective.system_bus)]
+  return (
+    <section aria-labelledby="fp-perms" className="mt-4 border-t border-border pt-3 text-[12.5px]">
+      <h3 id="fp-perms" className="font-medium">
+        Sandbox permissions
+      </h3>
+      <p className="mt-0.5 text-text-2">What this app may reach outside its sandbox. Changes are yours alone and apply the next time it starts.</p>
+      {rows.length === 0 && <p className="mt-2 text-text-2">None: it is fully sandboxed.</p>}
+      {rows.map(({ cat, title, items }) => (
+        <div key={cat} className="mt-2">
+          <h4 className="text-text-3">{title}</h4>
+          <ul className="mt-1 space-y-1">
+            {items.map(({ item, allow, added }) => (
+              <li key={`${allow}:${item}`} className="flex items-center justify-between gap-2">
+                <span className={cx('min-w-0 break-words', allow && 'text-text-3 line-through')}>
+                  {permLabel(cat, item)}
+                  {advanced && <code className="ml-1.5 text-[11.5px] text-text-3">{item}</code>}
+                  {allow && <span className="sr-only"> (taken away by you)</span>}
+                  {added && <span className="text-text-3"> · added by you</span>}
+                </span>
+                <Btn size="sm" variant="ghost" disabled={busy} aria-label={`${allow ? 'Give back' : 'Take away'}: ${permLabel(cat, item)}`} onClick={() => void load({ category: cat, item, allow })}>
+                  {allow ? 'Give back' : 'Take away'}
+                </Btn>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+      {buses.length > 0 && (
+        <details className="mt-2 text-text-2" open={advanced}>
+          <summary className="cursor-pointer select-none text-text-3">Can talk to {buses.length} other service{buses.length === 1 ? '' : 's'} (D-Bus)</summary>
+          <ul className="mt-1 list-disc pl-5">
+            {buses.map(([name, policy]) => (
+              <li key={name}>
+                <code className="text-[11.5px]">{name}</code> ({policy})
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {Object.keys(perms.yours.environment).length > 0 && (
+        <p className="mt-2 text-text-2">
+          Your changes also set:{' '}
+          {Object.entries(perms.yours.environment).map(([k, v]) => (
+            <code key={k} className="mr-1.5 text-[11.5px]">
+              {k}={v}
+            </code>
+          ))}
+        </p>
+      )}
+      {perms.has_yours && (
+        <Btn size="sm" variant="secondary" className="mt-2" disabled={busy} onClick={() => void load('reset')}>
+          Undo all my changes
+        </Btn>
+      )}
+      {error && (
+        <p role="alert" className="mt-2 text-[var(--st-bad)]">
+          {error}
+        </p>
+      )}
+    </section>
   )
 }
 

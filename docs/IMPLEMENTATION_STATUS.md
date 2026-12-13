@@ -2,7 +2,7 @@
 
 The persistent checklist for the milestones in the plan. ✅ = built and verified by the tests named; 🟡 = built, not verified on that platform; ⬜ = not built yet. Nothing is ticked without a test or a recorded manual check.
 
-Last updated: 2026-12-13, version 0.3.0 (in progress).
+Last updated: 2026-12-13, version 0.3.0.
 
 ## M0 — Foundation ✅
 
@@ -34,7 +34,7 @@ Last updated: 2026-12-13, version 0.3.0 (in progress).
 - 🟡 Overview → *Check with administrator rights* (nftables-only systems, installed package): pkexec → helper → finding. *On* needs IPv4 and IPv6 both dropped by default (an `ip`-only table is *IPv4 only*); loaded legacy iptables tables make it *Unable to verify*, never *Off*. The parts are tested separately (helper in a container, output parsing and findings in unit tests); the password prompt itself has not been run end to end (the development machine uses firewalld, and helper tests never run on the host).
 - ✅ Original Python tests of the reused modules: 29 of firewall-gui's tests run against the copied code (`npm run test:py`). Its local-names test exercises the original helper's DNS verbs and moves here in M5 with those verbs. pkgcenter's removal code is superseded in M3 (see [CODE_REUSE.md](CODE_REUSE.md)); its protected-packages reader is reused.
 
-## M3 — Applications (in progress)
+## M3 — Applications ✅ (0.3.0)
 
 - ✅ **Inventory, every OS**: `sm-native inventory` (`native/`, Rust) over Simple Setup's `discovery::scan`, pinned to the public v0.5.0 commit `11774ac`. Lists system packages, Flatpaks, Snaps, AppImages, hand-installed programs, cargo/pipx/npm tools, Windows installed apps, Homebrew and app bundles, with evidence and confidence; libraries are counted, not listed. Static musl binaries on Linux. On this Fedora 45 machine: 79 apps in 3 s, matching `rpm -qa`, `flatpak list` and cargo's records (manual check; e2e reads the real inventory, read-only). 🧪 Windows and macOS: the packaged inventory runs in CI on the native runners; each packaged binary's architecture is checked from its header (`scripts/check-native-arch.ts`); deb/rpm installs run it on Ubuntu 22.04/24.04, Debian 13, Fedora 44/45.
 - ✅ **Applications page**: Apps / Command-line tools / Everything, search, details (source, package, version, size, publisher, data folders, evidence). axe WCAG 2.2 AA in light and dark (e2e).
@@ -44,7 +44,7 @@ Last updated: 2026-12-13, version 0.3.0 (in progress).
 - 🟡 **Flatpak** (`flatpak uninstall -y --user|--system -- <id>`; system installs prompt through Flatpak), **pipx**, **npm** (home prefix only; system-wide npm is refused), **Snap**, **AppImage to Trash**: built on the same path as cargo, argv unit-tested; not yet run end to end.
 - 🧪 **Windows** `winget uninstall --product-code <key> --exact`; **macOS** `brew uninstall [--cask]`, app bundles in an Applications folder to the Trash. Argv unit-tested; never run (CI-only platforms, and removal isn't exercised in CI).
 - Not removable here, with the reason shown: hand-installed programs, source checkouts, Chocolatey (needs an administrator prompt), Scoop, and Simple Manager itself.
-- ⬜ **Flatpak permissions**: pkgcenter's `permissions/` override parser and diff, writing user overrides only.
+- ✅ **Flatpak permissions** (`py/flatpak_perms.py`, parsing by Package Center's `override_parser`, unchanged): what the app came with, your own overrides, and the result; take one away, give back one you took away, undo all your changes, all with `flatpak override --user`. It can never widen a sandbox: “give back” is refused unless your own override removed it and the app came with it. Your overrides' environment variables and your own grants are shown, so “undo” hides nothing. e2e against a real system Flatpak with overrides in a throwaway home (this machine's own overrides are compared before and after); real overrides read back (OrcaSlicer's). D-Bus names are shown, not editable. System-wide and global overrides are counted in the result but not editable.
 - Supply chain: `native/Cargo.lock` with `--locked`; RustSec audit in CI (`scripts/audit-native.sh`), with two advisories ignored in crypto crates the binary doesn't contain (unstripped build checked for their symbols).
 ## M4 — Universal updates ⬜
 ## M5 — Security Center, Firewall, DNS, Encryption, Privacy ⬜

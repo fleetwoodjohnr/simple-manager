@@ -134,6 +134,7 @@ function registerIpc() {
   handle('apps:inventory', (_e, refresh: unknown) => apps.inventory(refresh === true))
   handle('apps:plan-removal', (_e, id: unknown) => (typeof id === 'string' ? apps.planRemoval(id) : { ok: false as const, message: 'bad request' }))
   handle('apps:remove', (_e, token: unknown) => apps.remove(token))
+  handle('apps:flatpak-permissions', (_e, id: unknown, change: unknown) => (typeof id === 'string' ? apps.flatpakPermissions(id, change) : { ok: false as const, message: 'bad request' }))
   handle('activity:list', () => activity.list())
   handle('activity:export', async (_e, format: unknown) => {
     if (format !== 'json' && format !== 'csv') throw new Error('Invalid format')
