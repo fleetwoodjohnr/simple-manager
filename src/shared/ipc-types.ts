@@ -125,7 +125,35 @@ export interface NftState {
   legacyIptables?: boolean
 }
 
-export type UpdateSource = 'packagekit' | 'flatpak' | 'brew'
+export type UpdateSource = 'packagekit' | 'flatpak' | 'brew' | 'github'
+/** An app whose updates come from a GitHub project's releases (added by the user). */
+export interface GithubApp {
+  repo: string
+  /** The installed app it updates (InstalledApp.id). */
+  appId: string
+  name: string
+  channel: 'stable' | 'beta'
+  /** A file-name pattern (`*-linux-x64.tar.gz`) when the automatic choice is wrong. */
+  pattern: string | null
+  /** The installed version, as the user confirmed it, for apps that don't say. */
+  version: string | null
+}
+export interface GithubLookup {
+  repo: string
+  appId: string | null
+  /** Installed apps a release could update; `matches` when the app itself names this project. */
+  candidates: { id: string; name: string; source: string; version: string | null; matches: boolean }[]
+  release: string | null
+  prerelease: boolean
+  file: string | null
+  /** Why that file was chosen, or why none could be. */
+  detail: string
+  /** Where its checksum comes from; null: none is published, so it can't be installed. */
+  checksum: string | null
+  installed: string | null
+  order: 'newer' | 'same' | 'older' | null
+  how: 'packagekit' | 'appimage' | null
+}
 /** One available update, from the source that installed it. */
 export interface UpdateItem {
   /** Names this exact update; a newer version gets a new id. */
@@ -151,6 +179,8 @@ export interface UpdateItem {
   blocked: string | null
   skipped: boolean
   experimental: boolean
+  /** Release notes weren't read while listing (they take long here); updatesDetail reads them. */
+  detailsLater?: boolean
 }
 export interface UpdateList {
   items: UpdateItem[]
@@ -314,15 +344,21 @@ export interface SimpleManagerApi {
   /** Runs a reviewed plan (it may ask for an administrator password), then scans again to confirm. */
   appsRemove(token: string): Promise<RemovalResult>
   /** Every available update; `refresh` checks again (it can take a minute). */
-  updatesList(refresh?: boolean): Promise<Checked<UpdateList>>
+  /** `refresh` checks again; `force` (default: refresh) also downloads fresh package lists. */
+  updatesList(refresh?: boolean, force?: boolean): Promise<Checked<UpdateList>>
   /** What updating these would do, per source, without changing anything. */
   updatesPlan(ids: string[]): Promise<Checked<UpdatePlan>>
   /** Runs a reviewed plan, one source at a time; a failure in one doesn't stop the others. Then checks again. */
   updatesApply(token: string): Promise<UpdateResult>
   /** Skips this version of an update (`skip: false` offers it again). */
   updatesSkip(id: string, skip: boolean): Promise<Checked<UpdateList>>
+  updatesDetail(id: string): Promise<Checked<UpdateItem>>
   /** A Flatpak's sandbox permissions, after applying `change` to your own overrides if given. */
   appsFlatpakPermissions(appId: string, change?: PermChange): Promise<Checked<FlatpakPermissions>>
+  githubTracked(): Promise<GithubApp[]>
+  githubLookup(q: { repo: string; appId?: string; channel?: 'stable' | 'beta'; pattern?: string; version?: string }): Promise<Checked<GithubLookup>>
+  githubAdd(q: { repo: string; appId: string; channel: 'stable' | 'beta'; pattern?: string; version?: string }): Promise<Checked<GithubApp[]>>
+  githubRemove(appId: string): Promise<Checked<GithubApp[]>>
   activityList(): Promise<ActivityEntry[]>
   /** Asks where to save, then writes the activity history as JSON or CSV. Null when cancelled. */
   activityExport(format: 'json' | 'csv'): Promise<string | null>

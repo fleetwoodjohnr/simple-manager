@@ -1,25 +1,39 @@
 import { expect, test } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
+import type { ElectronApplication } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { launch, quit, tempDir } from './helpers'
 
 const shots = process.env.SM_SHOTS
 
+/** Answers the app's own requests to GitHub from inside its main process: `releases` per repository (any other: none),
+ * and file bytes (base64) per download address. Nothing reaches the network; the app's code is unchanged. */
+async function fakeGithub(app: ElectronApplication, releases: Record<string, unknown[]>, files: Record<string, string> = {}) {
+  await app.evaluate(({ protocol }, d) => {
+    const g = globalThis as unknown as { smGithub: typeof d }
+    g.smGithub = d
+    protocol.handle('https', (req) => {
+      const u = new URL(req.url)
+      const m = /^\/repos\/([^/]+\/[^/]+)\/releases$/.exec(u.pathname)
+      if (u.hostname === 'api.github.com' && m) return new Response(JSON.stringify(g.smGithub.releases[m[1]] ?? []), { headers: { 'content-type': 'application/json' } })
+      const file = g.smGithub.files[req.url]
+      return file === undefined ? new Response('not in this test', { status: 404 }) : new Response(Buffer.from(file, 'base64'))
+    })
+  }, { releases, files })
+}
+
 test('updates: checks this computer, on every system', async () => {
+  test.setTimeout(420_000)
   const { app, page } = await launch()
   await page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: /^Updates/ }).click()
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Updates')
-  if (process.platform === 'win32') {
-    // Nothing is checked on Windows yet: it must say so, with no button pretending to check
-    await expect(page.getByText('Simple Manager can’t check for updates on this system yet.')).toBeVisible({ timeout: 300_000 })
-    await expect(page.getByRole('button', { name: 'Check again' })).toHaveCount(0)
-  } else {
-    // Updates, or "no updates from" the sources that were checked, never a bare "up to date"
-    await expect(page.getByText(/available · checked|No updates from .+ · checked|Simple Manager can’t check/)).toBeVisible({ timeout: 300_000 })
-    await expect(page.getByText(/^Not (checked|covered) yet: /)).toBeVisible()
-  }
+  // Updates, or "no updates from" the sources that were checked (GitHub apps on every system), never a bare "up to date"
+  await expect(page.getByText(/available · checked|No updates from .+ · checked/)).toBeVisible({ timeout: 300_000 })
+  await expect(page.getByText(/^Not checked yet: /)).toBeVisible()
+  if (process.platform === 'win32') await expect(page.getByText(/No updates from GitHub and Simple Suite apps|available/)).toBeVisible()
   await expect(page.getByRole('alert')).toHaveCount(0)
   const axe = await new AxeBuilder({ page }).setLegacyMode(true).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
   expect(axe.violations.map((v) => `${v.id} — ${v.help} (${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(' | ')})`)).toEqual([])
@@ -79,6 +93,7 @@ test('flatpak update: review, update, confirm by checking again (throwaway home,
     flatpak('build-update-repo', ...sign, signedRepo)
 
     const { app, page } = await launch({ env: { HOME: home, XDG_DATA_HOME: data } })
+    await fakeGithub(app, {}) // this computer's Simple Suite apps are checked too: no releases here
     await page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: /^Updates/ }).click()
     const mine = page.getByRole('checkbox', { name: /^Update (org\.smtest\.)?SmUpdateTest$/ })
     await expect(mine).toBeVisible({ timeout: 300_000 })
@@ -110,4 +125,86 @@ test('flatpak update: review, update, confirm by checking again (throwaway home,
     }
   }
   expect(realList()).toBe(before)
+})
+
+// A GitHub app the user adds: an AppImage in a throwaway home, with releases and files served by fakeGithub. A file that
+// doesn't match its published digest is refused; the right one replaces the AppImage and the old one goes to the Trash.
+test('github app: add, refuse a file that fails its checksum, update an AppImage', async () => {
+  test.skip(process.platform !== 'linux', 'AppImages are Linux-only')
+  test.setTimeout(600_000)
+  const home = tempDir('sm-home-')
+  const data = path.join(home, '.local', 'share')
+  const apps = path.join(home, 'Applications')
+  mkdirSync(apps, { recursive: true })
+  writeFileSync(path.join(apps, 'SmGhTest-1.0.0.AppImage'), '#!/bin/sh\necho 1.0.0\n', { mode: 0o755 })
+  const good = Buffer.from('#!/bin/sh\necho 1.1.0\n' + 'x'.repeat(4096))
+  const sha = createHash('sha256').update(good).digest('hex')
+  const url = 'https://github.com/smtest/smghtest/releases/download/v1.1.0/SmGhTest-1.1.0.AppImage'
+  const release = {
+    tag_name: 'v1.1.0', draft: false, prerelease: false, body: 'Fixes the frobnicator.', published_at: '2026-12-01T00:00:00Z', html_url: 'https://github.com/smtest/smghtest/releases/tag/v1.1.0',
+    assets: [
+      { name: 'SmGhTest-1.1.0.AppImage', size: good.length, digest: `sha256:${sha}`, browser_download_url: url },
+      { name: 'SmGhTest-1.1.0-arm64.AppImage', size: 10, digest: `sha256:${'0'.repeat(64)}`, browser_download_url: url + '-arm64' },
+      { name: 'smghtest-1.1.0.tar.gz', size: 10, browser_download_url: 'https://github.com/smtest/smghtest/archive/refs/tags/v1.1.0.tar.gz' },
+      { name: 'SmGhTest-1.1.0-linux.tar.gz', size: 10, digest: `sha256:${'1'.repeat(64)}`, browser_download_url: url + '.tar.gz' }
+    ]
+  }
+  if (process.arch === 'arm64') [release.assets[0].name, release.assets[1].name] = [release.assets[1].name, release.assets[0].name]
+  const tampered = Buffer.from(good).fill(0x41, 30, 40)
+
+  const { app, page } = await launch({ env: { HOME: home, XDG_DATA_HOME: data } })
+  await fakeGithub(app, { 'smtest/smghtest': [release] }, { [url]: tampered.toString('base64') })
+  await page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: /^Updates/ }).click()
+  await expect(page.getByText(/available · checked|No updates from .+ · checked/)).toBeVisible({ timeout: 300_000 })
+
+  await page.getByRole('button', { name: 'GitHub apps…' }).click()
+  const gh = page.getByRole('dialog', { name: 'GitHub apps' })
+  await gh.getByRole('textbox', { name: 'GitHub project' }).fill('https://github.com/smtest/smghtest/releases')
+  await gh.getByRole('button', { name: 'Look up' }).click()
+  await gh.getByRole('combobox', { name: 'Installed app it updates' }).selectOption({ label: 'SmGhTest 1.0.0 (app_image)' })
+  const found = gh.getByRole('definition')
+  await expect(found.filter({ hasText: 'v1.1.0' })).toBeVisible()
+  await expect(found.filter({ hasText: /^SmGhTest-1\.1\.0\.AppImage$/ })).toBeVisible() // not the other processor's file, nor the source archive
+  await expect(found.filter({ hasText: /^GitHub’s digest/ })).toBeVisible()
+  await expect(found.filter({ hasText: 'replaces the AppImage file' })).toBeVisible()
+  // A pattern that picks another kind of file is refused: an AppImage stays an AppImage
+  const pattern = gh.getByRole('textbox', { name: /^Only use files matching/ })
+  await pattern.fill('*.tar.gz')
+  await pattern.blur()
+  await expect(found.filter({ hasText: 'SmGhTest-1.1.0-linux.tar.gz isn’t an AppImage, which is how SmGhTest is installed. Change the file pattern.' })).toBeVisible()
+  await pattern.fill('')
+  await pattern.blur()
+  await expect(found.filter({ hasText: /^SmGhTest-1\.1\.0\.AppImage$/ })).toBeVisible()
+  const axe = await new AxeBuilder({ page }).setLegacyMode(true).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
+  expect(axe.violations.map((v) => `${v.id} — ${v.help} (${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(' | ')})`)).toEqual([])
+  if (shots) await page.screenshot({ path: path.join(shots, 'github-add.png') })
+  await gh.getByRole('button', { name: 'Add' }).click()
+  await expect(gh.getByRole('region', { name: 'Your GitHub apps' })).toContainText('github.com/smtest/smghtest')
+  await gh.getByRole('button', { name: 'Close' }).last().click()
+
+  const mine = page.getByRole('checkbox', { name: 'Update SmGhTest' })
+  await expect(mine).toBeVisible({ timeout: 300_000 })
+  await mine.check()
+  await page.getByRole('button', { name: 'Review 1 update…' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Review updates' })
+  await expect(dialog.getByRole('region', { name: 'GitHub' })).toContainText('doesn’t match its published checksum, so it was deleted and not used', { timeout: 120_000 })
+  await expect(dialog.getByRole('button', { name: 'Update', exact: true })).toBeDisabled()
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+
+  await app.evaluate((_e, d) => Object.assign((globalThis as unknown as { smGithub: { files: Record<string, string> } }).smGithub.files, d), { [url]: good.toString('base64') })
+  await page.getByRole('button', { name: 'Review 1 update…' }).click()
+  await expect(dialog.getByRole('region', { name: 'GitHub' })).toContainText(/downloaded and checked against GitHub.s digest/, { timeout: 120_000 })
+  if (shots) await page.screenshot({ path: path.join(shots, 'github-review.png') })
+  await dialog.getByRole('button', { name: 'Update', exact: true }).click()
+  await expect(dialog.getByRole('status').first()).toHaveText(/^Installed: /, { timeout: 300_000 })
+  const now = path.join(apps, 'SmGhTest-1.1.0.AppImage')
+  expect(readFileSync(now).equals(good)).toBe(true)
+  expect(statSync(now).mode & 0o111).toBeTruthy()
+  expect(existsSync(path.join(apps, 'SmGhTest-1.0.0.AppImage'))).toBe(false)
+  expect(existsSync(path.join(data, 'Trash', 'files', 'SmGhTest-1.0.0.AppImage'))).toBe(true) // recoverable
+  await dialog.getByRole('button', { name: 'Close' }).last().click()
+  await expect(mine).toHaveCount(0)
+  const history = await page.evaluate(() => window.simpleManager.activityList())
+  expect(history[0]).toMatchObject({ module: 'updates', action: 'Updated GitHub: SmGhTest', outcome: 'ok' })
+  await quit(app)
 })

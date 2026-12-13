@@ -45,6 +45,8 @@ Choose updates and **Review…**: Simple Manager asks each package manager what 
 
 **Skip this version** hides an update until a newer version appears. **Check again** downloads fresh package lists.
 
+**GitHub apps…** adds an app whose updates come from a GitHub project's releases: paste the project's address, choose the installed app it updates, and choose stable releases or beta releases too. Simple Manager shows the release, the file it would use and why, and what it checks the download against. For projects with unusual file names, give a pattern such as `*-linux-x86_64.AppImage`. RPMs installed from a downloaded file, deb packages and AppImages can be updated this way; apps from a repository, Flatpak, Snap or Homebrew keep their own updates. Simple Suite apps are checked without adding them. On Windows and macOS, GitHub apps are listed but not installed yet.
+
 The page says which sources it checked ("No updates from system packages and Flatpak") and which it doesn't check yet, such as Snaps, AppImages and GitHub apps. On Windows it checks nothing yet and says so.
 
 ## Simple and Advanced

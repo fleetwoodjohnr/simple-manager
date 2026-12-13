@@ -1,0 +1,164 @@
+import { useEffect, useState } from 'react'
+import { Loader2 } from 'lucide-react'
+import type { GithubApp, GithubLookup } from '../../shared/ipc-types'
+import { Btn, Field, Modal, Segmented, cx, inputCls } from '../ui'
+
+const HOW = { packagekit: 'installs the package through your system’s package manager, which asks for your administrator password', appimage: 'replaces the AppImage file' }
+
+/** Apps whose updates come from a GitHub project's releases: the list, and adding one (spec §8). */
+export function GithubAppsDialog({ open, onOpenChange, onChanged }: { open: boolean; onOpenChange: (o: boolean) => void; onChanged: () => void }) {
+  const [apps, setApps] = useState<GithubApp[]>([])
+  const [repo, setRepo] = useState('')
+  const [appId, setAppId] = useState('')
+  const [channel, setChannel] = useState<'stable' | 'beta'>('stable')
+  const [pattern, setPattern] = useState('')
+  const [version, setVersion] = useState('')
+  const [found, setFound] = useState<GithubLookup | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (open) void window.simpleManager.githubTracked().then(setApps)
+  }, [open])
+
+  const look = async (over: { appId?: string; channel?: 'stable' | 'beta' } = {}) => {
+    setBusy(true)
+    setError(null)
+    const r = await window.simpleManager.githubLookup({ repo, appId: over.appId ?? (appId || undefined), channel: over.channel ?? channel, pattern: pattern || undefined, version: version || undefined })
+    setBusy(false)
+    if (!r.ok) return setError(r.message)
+    setFound(r.value)
+    setAppId(r.value.appId ?? '')
+  }
+  const add = async () => {
+    setBusy(true)
+    const r = await window.simpleManager.githubAdd({ repo: found!.repo, appId, channel, pattern: pattern || undefined, version: version || undefined })
+    setBusy(false)
+    if (!r.ok) return setError(r.message)
+    setApps(r.value)
+    setFound(null)
+    setRepo('')
+    setPattern('')
+    setVersion('')
+    onChanged()
+  }
+  const chosen = found?.candidates.find((c) => c.id === appId)
+
+  return (
+    <Modal open={open} onOpenChange={onOpenChange} title="GitHub apps" description="Apps that get their updates from a GitHub project’s releases. Simple Suite apps are recognized by themselves." width={620}>
+      <div className="max-h-[62vh] space-y-4 overflow-y-auto pb-2 text-[13px]">
+        <section aria-label="Your GitHub apps">
+          {apps.length === 0 ? (
+            <p className="text-text-2">You haven’t added any.</p>
+          ) : (
+            <ul className="divide-y divide-border rounded-lg border border-border">
+              {apps.map((a) => (
+                <li key={a.appId} className="flex items-center justify-between gap-3 px-3 py-2">
+                  <span>
+                    <span className="font-medium">{a.name}</span>
+                    <span className="block text-[12px] text-text-2">
+                      github.com/{a.repo} · {a.channel === 'beta' ? 'beta releases too' : 'stable releases'}
+                      {a.pattern ? ` · files matching ${a.pattern}` : ''}
+                    </span>
+                  </span>
+                  <Btn
+                    aria-label={`Stop checking GitHub for ${a.name}`}
+                    onClick={async () => {
+                      const r = await window.simpleManager.githubRemove(a.appId)
+                      if (r.ok) setApps(r.value)
+                      onChanged()
+                    }}
+                  >
+                    Remove
+                  </Btn>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+        <section aria-label="Add a GitHub app" className="space-y-3 rounded-lg border border-border p-3">
+          <Field label="GitHub project">
+            <div className="flex gap-2">
+              <input className={inputCls} placeholder="https://github.com/owner/name" value={repo} onChange={(e) => setRepo(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && repo && void look()} />
+              <Btn onClick={() => void look()} disabled={!repo || busy}>
+                {busy && <Loader2 className="size-3.5 animate-spin" />}
+                Look up
+              </Btn>
+            </div>
+          </Field>
+          {error && (
+            <p role="alert" className="text-[var(--st-bad)]">
+              {error}
+            </p>
+          )}
+          {found && (
+            <>
+              <Field label="Installed app it updates">
+                <select
+                  className={inputCls}
+                  value={appId}
+                  onChange={(e) => {
+                    setAppId(e.target.value)
+                    void look({ appId: e.target.value })
+                  }}
+                >
+                  <option value="">Choose…</option>
+                  {found.candidates.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name} {c.version ?? ''} ({c.source}){c.matches ? ' — names this project' : ''}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              {chosen && !chosen.version && (
+                <Field label="Installed version" hint="This app doesn’t say which version it is. Type the version you installed, as the release names it.">
+                  <input className={inputCls} value={version} onChange={(e) => setVersion(e.target.value)} onBlur={() => void look()} />
+                </Field>
+              )}
+              <div className="flex flex-wrap items-center gap-3">
+                <Segmented
+                  label="Releases"
+                  value={channel}
+                  onChange={(c) => {
+                    setChannel(c)
+                    void look({ channel: c })
+                  }}
+                  options={[
+                    { value: 'stable', label: 'Stable releases' },
+                    { value: 'beta', label: 'Beta releases too' }
+                  ]}
+                />
+              </div>
+              <Field label="Only use files matching (optional)" hint="For projects with unusual file names, e.g. *-linux-x86_64.AppImage">
+                <input className={inputCls} value={pattern} onChange={(e) => setPattern(e.target.value)} onBlur={() => void look()} />
+              </Field>
+              <dl className="grid grid-cols-[140px_1fr] gap-x-3 gap-y-1.5 rounded-lg bg-hover p-3" aria-label="What Simple Manager found">
+                <dt className="text-text-2">Latest release</dt>
+                <dd>{found.release ? `${found.release}${found.prerelease ? ' (beta)' : ''}` : 'None it can use'}</dd>
+                <dt className="text-text-2">File</dt>
+                <dd>{found.file ?? found.detail}</dd>
+                {found.file && (
+                  <>
+                    <dt className="text-text-2">Why this file</dt>
+                    <dd>{found.detail}</dd>
+                    <dt className="text-text-2">Checked against</dt>
+                    <dd className={cx(!found.checksum && 'text-[var(--st-bad)]')}>{found.checksum ?? 'Nothing: the project publishes no checksum, so Simple Manager won’t install it.'}</dd>
+                  </>
+                )}
+                <dt className="text-text-2">Installed</dt>
+                <dd>{found.installed ?? 'Unknown'}</dd>
+                <dt className="text-text-2">Updating</dt>
+                <dd>{!chosen ? 'Choose the installed app.' : found.how ? `Simple Manager ${HOW[found.how]}.` : 'Simple Manager tells you about new releases; you install them yourself.'}</dd>
+              </dl>
+              <div className="flex justify-end">
+                <Btn variant="primary" onClick={() => void add()} disabled={!appId || busy || (!chosen?.version && !version)}>
+                  Add
+                </Btn>
+              </div>
+            </>
+          )}
+        </section>
+      </div>
+    </Modal>
+  )
+}

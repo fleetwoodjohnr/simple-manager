@@ -40,4 +40,15 @@ Simple Manager updates an app only through the source that installed it, and tru
 - **Flatpak**: Flatpak verifies its remotes' GPG signatures; remotes with signature checks turned off (`no-gpg-verify`) are refused. The review reads the exact commit offered and compares its sandbox permissions with the installed version's; new access is listed, and the update installs that commit (`flatpak update --commit=`) and is checked afterwards, so a newer one published in the meantime isn't taken unreviewed.
 - **Homebrew** (experimental): Homebrew's own checksums.
 
-Nothing is matched by name: each update comes from the package manager that owns the app. GitHub and Simple Suite sources, which Simple Manager has to verify itself, come later in M4.
+Nothing is matched by name: each update comes from the package manager that owns the app.
+
+### GitHub and Simple Suite apps
+
+Apps you add from a GitHub project, and the Simple Suite's own apps (recognized only when the installed package itself names the project), are checked against the project's releases. Simple Manager verifies these itself:
+
+1. The release list is read without cookies or tokens. The file is chosen by Simple Setup's rules for this system, processor and install format; source archives and update metadata are never chosen.
+2. The download must match GitHub's published digest, and the release's checksum list when there is one (they must agree). A file that doesn't match is deleted. Projects that publish no checksum can't be installed from here.
+3. RPM and deb files go to PackageKit, which asks for an administrator password every time. Simple Manager first simulates the install and refuses it unless it updates the installed package of the same name, removes nothing and downgrades nothing.
+4. AppImages replace the old file, which goes to the Trash.
+
+Trusting a GitHub project is your choice: its packages' install scripts run as administrator, as with any package.

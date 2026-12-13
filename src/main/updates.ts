@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto'
 import type { Checked, UpdateItem, UpdateList, UpdateOutcome, UpdatePlan, UpdatePlanGroup, UpdatePlanPackage, UpdateResult, UpdateSource } from '../shared/ipc-types'
 import * as activity from './activity'
 import { inventory, safeArg } from './apps'
+import * as github from './github'
 import { run, systemTool } from './exec'
 import { call, SidecarError } from './sidecar'
 import { getSettings, setSettings } from './store'
@@ -34,7 +35,8 @@ export function fromPackageKit(raw: unknown): UpdateItem[] {
     links: [...strs(u.cves), ...strs(u.bugs)],
     blocked: null,
     skipped: false,
-    experimental: false
+    experimental: false,
+    detailsLater: (u as { later?: unknown }).later === true
   }))
 }
 
@@ -147,11 +149,11 @@ let listing: Promise<Checked<UpdateList>> | null = null
 
 /** `refresh` checks again; `force` (the user asked to) also downloads package lists whose cached copy hasn't expired. */
 export function list(refresh = false, force = refresh): Promise<Checked<UpdateList>> {
-  if (!listing || refresh) listing = check(force)
+  if (!listing || refresh) listing = check(force, refresh)
   return listing
 }
 
-async function check(force: boolean): Promise<Checked<UpdateList>> {
+async function check(force: boolean, refresh: boolean): Promise<Checked<UpdateList>> {
   const items: UpdateItem[] = []
   const problems: string[] = []
   const checked: string[] = []
@@ -174,7 +176,7 @@ async function check(force: boolean): Promise<Checked<UpdateList>> {
     items.push(...pk, ...fp.items)
     problems.push(...fp.problems)
     if (fp.checked) checked.push('Flatpak')
-    notChecked.push('Snaps', 'AppImages and apps installed by hand', 'cargo, pipx and npm tools')
+    notChecked.push('Snaps', 'AppImages and apps installed by hand that aren’t GitHub apps', 'cargo, pipx and npm tools')
   } else if (process.platform === 'darwin') {
     const brew = systemTool('brew')
     if (brew) {
@@ -186,7 +188,14 @@ async function check(force: boolean): Promise<Checked<UpdateList>> {
     }
     notChecked.push('App Store apps', 'apps installed by hand', 'macOS itself')
   } else notChecked.push('apps from installers and winget', 'Windows itself')
-  notChecked.push('GitHub and Simple Suite apps')
+  // GitHub apps need the installed versions: a fresh scan when checking again (after an update, too)
+  const inv = await inventory(refresh)
+  if (inv.ok) {
+    const gh = await github.items(inv.value.apps)
+    items.push(...gh.items)
+    problems.push(...gh.problems)
+    checked.push('GitHub and Simple Suite apps')
+  } else problems.push(`GitHub apps: ${inv.message}`)
   const skipped = new Set((await getSettings()).skippedUpdates)
   for (const i of items) i.skipped = skipped.has(`${i.key}@${i.available}`)
   return { ok: true, value: { items, problems, checked, notChecked, checkedAt: Date.now() } }
@@ -204,6 +213,28 @@ export async function skip(id: string, on: boolean): Promise<Checked<UpdateList>
   return l
 }
 
+/** Reads the release notes the list skipped for time (PackageKit's apt backend downloads each changelog). */
+export async function detail(id: string): Promise<Checked<UpdateItem>> {
+  const l = await list()
+  const item = l.ok ? l.value.items.find((i) => i.id === id) : undefined
+  if (!l.ok || !item) return { ok: false, message: 'That update is not in the list any more. Check again.' }
+  if (!item.detailsLater) return { ok: true, value: item }
+  try {
+    const d = await call<{ cves: unknown; bugs: unknown; restart: unknown; notes: unknown; issued: unknown } | null>('packages.update_detail', { id: id.slice('packagekit:'.length) }, 3 * 60_000)
+    if (d) {
+      if (strs(d.cves).length) item.security = 'yes'
+      item.links = [...strs(d.cves), ...strs(d.bugs)]
+      item.restart = d.restart === 'app' || d.restart === 'session' || d.restart === 'system' ? d.restart : null
+      item.notes = str(d.notes) || item.notes
+      item.issued = str(d.issued) || null
+    }
+    item.detailsLater = false
+    return { ok: true, value: item }
+  } catch (e) {
+    return { ok: false, message: `Couldn’t read the release notes: ${(e as Error).message}` }
+  }
+}
+
 // --- Plans
 
 interface Run {
@@ -213,15 +244,21 @@ interface Run {
   expect?: string[]
   /** `verify`: Flatpak's installed commit must be the reviewed one afterwards. */
   commands?: { tool: string; args: string[]; verify?: { scope: Scope; ref: string; commit: string; name: string } }[]
+  /** GitHub: downloaded, checked files and how each is installed. */
+  steps?: github.Step[]
 }
 const pending = new Map<string, { runs: Run[]; expires: number }>()
 const PLAN_LIFETIME = 15 * 60_000
-const TITLE: Record<UpdateSource, string> = { packagekit: 'System packages', flatpak: 'Flatpak', brew: 'Homebrew' }
+const TITLE: Record<UpdateSource, string> = { packagekit: 'System packages', flatpak: 'Flatpak', brew: 'Homebrew', github: 'GitHub' }
 
 const pkg = (i: UpdateItem, role: 'selected' | 'other' = 'selected'): UpdatePlanPackage => ({ name: i.name, version: i.available ?? '', arch: '', repo: i.origin, action: 'update', role })
 
 async function planSource(source: UpdateSource, items: UpdateItem[]): Promise<Run> {
   const group: UpdatePlanGroup = { source, title: TITLE[source], packages: items.map((i) => pkg(i)), blocked: [], notes: [], access: [], needsPassword: false, experimental: source === 'brew' }
+  if (source === 'github') {
+    group.experimental = items.some((i) => i.experimental)
+    return { group, items, steps: await github.plan(items, group) }
+  }
   for (const i of items) if (i.blocked) group.blocked.push(`${i.name}: ${i.blocked}`)
   if (source === 'packagekit') {
     group.needsPassword = true
@@ -273,7 +310,7 @@ export async function plan(ids: unknown): Promise<Checked<UpdatePlan>> {
   const chosen = l.value.items.filter((i) => ids.includes(i.id))
   if (chosen.length !== new Set(ids).size) return { ok: false, message: 'Some of these updates are not in the list any more. Check again.' }
   const runs: Run[] = []
-  for (const source of ['packagekit', 'flatpak', 'brew'] as const) {
+  for (const source of ['packagekit', 'flatpak', 'brew', 'github'] as const) {
     const items = chosen.filter((i) => i.source === source)
     if (items.length) runs.push(await planSource(source, items))
   }
@@ -285,6 +322,10 @@ export async function plan(ids: unknown): Promise<Checked<UpdatePlan>> {
 
 async function execute(r: Run): Promise<UpdateOutcome | null> {
   const { group } = r
+  if (group.source === 'github') {
+    const why = await github.install(r.steps ?? [])
+    return why ? { source: group.source, title: group.title, outcome: 'failed', message: why } : null
+  }
   if (group.source === 'packagekit') {
     try {
       const res = await call<{ not_updated: string[]; error: string | null }>('packages.update', { ids: r.items.map((i) => i.id.slice('packagekit:'.length)), expect: r.expect ?? [] }, 4 * 60 * 60_000)

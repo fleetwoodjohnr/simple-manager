@@ -10,6 +10,7 @@ import { liveStats } from './platform/stats'
 import { checkForUpdates, installIfRequested, scheduleUpdateCheck } from './updater'
 import * as firewall from './firewall'
 import * as apps from './apps'
+import * as github from './github'
 import * as updates from './updates'
 import icon from '../../resources/icon.png?asset'
 
@@ -135,11 +136,16 @@ function registerIpc() {
   handle('apps:inventory', (_e, refresh: unknown) => apps.inventory(refresh === true))
   handle('apps:plan-removal', (_e, id: unknown) => (typeof id === 'string' ? apps.planRemoval(id) : { ok: false as const, message: 'bad request' }))
   handle('apps:remove', (_e, token: unknown) => apps.remove(token))
-  handle('updates:list', (_e, refresh: unknown) => updates.list(refresh === true))
+  handle('updates:list', (_e, refresh: unknown, force: unknown) => updates.list(refresh === true, force === true))
   handle('updates:plan', (_e, ids: unknown) => updates.plan(ids))
   handle('updates:apply', (_e, token: unknown) => updates.apply(token))
   handle('updates:skip', (_e, id: unknown, skip: unknown) => (typeof id === 'string' ? updates.skip(id, skip === true) : { ok: false as const, message: 'bad request' }))
+  handle('updates:detail', (_e, id: unknown) => (typeof id === 'string' ? updates.detail(id) : { ok: false as const, message: 'bad request' }))
   handle('apps:flatpak-permissions', (_e, id: unknown, change: unknown) => (typeof id === 'string' ? apps.flatpakPermissions(id, change) : { ok: false as const, message: 'bad request' }))
+  handle('github:tracked', () => github.tracked())
+  handle('github:lookup', (_e, q: unknown) => github.lookup(q))
+  handle('github:add', (_e, q: unknown) => github.add(q))
+  handle('github:remove', (_e, id: unknown) => github.remove(id))
   handle('activity:list', () => activity.list())
   handle('activity:export', async (_e, format: unknown) => {
     if (format !== 'json' && format !== 'csv') throw new Error('Invalid format')

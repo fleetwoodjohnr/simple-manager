@@ -1,0 +1,14 @@
+# Application update providers
+
+Every update comes from the source that installed the app (spec §7). Code: `src/main/updates.ts` (list, plan, run, verify), one section per provider.
+
+| Provider | Systems | Lists with | Installs with | Verified by | Blocked when |
+|---|---|---|---|---|---|
+| System packages (PackageKit) | Linux | `GetUpdates`, `GetUpdateDetail` (20 s budget; the rest when opened) | `UpdatePackages` with only-trusted, after a simulation equal to the reviewed plan | the package manager's signatures, and Simple Manager's own check that each repository verifies them (dnf5's effective settings; apt's sources and options) | protected/essential/running-kernel removals, downgrades, unverifiable repositories |
+| Flatpak | Linux | `flatpak remote-ls --updates` | `flatpak update --commit=<reviewed> -- <ref>` | the remote's GPG signature; the installed commit checked afterwards | remotes with `no-gpg-verify`; new sandbox access is shown and approved by updating |
+| Homebrew (experimental) | macOS | `brew outdated --json=v2` | `brew upgrade [--cask] -- <names>` | Homebrew's checksums | pinned formulae |
+| GitHub and Simple Suite apps | all (installing: Linux) | release lists from `api.github.com` | PackageKit `InstallFiles` (RPM, deb) or replacing the AppImage | GitHub's digest and the release's checksum list | no checksum, another package in the file, downgrades, removals; see [CUSTOM_GITHUB_APPLICATIONS.md](CUSTOM_GITHUB_APPLICATIONS.md) |
+
+All providers share the same path: the list says which sources were checked and which aren't yet → **Review** shows each source's plan (packages it brings or removes, new access, blocks) bound to a 15-minute token → **Update** runs one source at a time; a failure doesn't stop the others → a fresh check decides what was installed → Activity & History records it.
+
+Not built yet: winget (Windows), Snap, developer tools (pipx, npm, cargo), custom declarative sources, automatic update policies.

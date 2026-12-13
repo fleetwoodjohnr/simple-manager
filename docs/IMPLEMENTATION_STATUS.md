@@ -55,7 +55,19 @@ Part 1, updates from the sources that installed each app:
 - ✅ **Flatpak** (apps and runtimes, for you and for everyone): `flatpak remote-ls --updates`; the review reads the exact commit offered (`remote-info --show-commit`) and lists sandbox access it adds over the installed version; `flatpak update --commit=<reviewed> -- <ref>` installs that commit, checked afterwards; remotes with `no-gpg-verify` are blocked. e2e: a real update in a throwaway home from a local repository signed with a throwaway key, whose new version adds network access (shown in the review), an unsigned remote blocked, confirmed by checking again; this machine's own installations compared before and after. System-wide Flatpak updates (Flatpak's own polkit prompt) are not tested end to end.
 - 🧪 **Homebrew** (macOS): `brew outdated --json=v2`, `brew upgrade [--cask] -- <names>`; pinned formulae blocked. Unit-tested parsing; never run.
 - Sources run one at a time; a failure in one doesn't stop the others; each result is decided by checking again, then recorded in Activity.
-- ⬜ Next: GitHub apps (Simple Setup's asset picking and checksum verification; downloaded rpm/deb through PackageKit `InstallFiles`, never `pkexec`), Simple Suite apps, Windows (winget), developer tools, automatic update policies, custom update sources. Simple Setup's `installers` module is not reused for privileged installs: it runs `sudo`/`pkexec` with the package manager. Discovery's GitHub links (AppStream, home pages) are evidence only: an app's own package manager stays its update source, and a GitHub source needs your confirmation.
+- PackageKit's apt backend downloads each update's changelog (about 2 s a package on Ubuntu): release notes are read for 20 seconds while listing, and the rest when an update is opened. Measured in an Ubuntu 24.04 container; found when CI's Ubuntu runner took more than five minutes.
+
+Part 2, GitHub and Simple Suite apps:
+
+- ✅ **Choosing the release file** (`sm-native github`, Simple Setup's `pick_asset`): the newest release on the chosen channel (stable, or beta too; drafts never) with a file for this system and processor, in the format the app is installed as (an AppImage stays an AppImage, an RPM an RPM), or matching the user's pattern; never source archives, checksum lists or update metadata. `cargo test` against recorded release lists (Simple Manager's own, ripgrep's).
+- ✅ **Checksums** (`sm-native verify`, Simple Setup's `verified_sha`): GitHub's digest and the release's checksum list must agree when both exist; a project that publishes neither can't be installed from here. A download that doesn't match is deleted, never used; the file is hashed again right before installing.
+- ✅ **No hidden credentials**: releases are read with Electron's network stack, without cookies or tokens. Simple Setup's own fetching (which falls back to the GitHub CLI's sign-in) is not used. Without a token GitHub allows 60 requests an hour; answers are kept for 10 minutes and the limit is explained when reached.
+- ✅ **RPM and deb files through PackageKit** (`packages.plan_file`, `packages.install_file`): `InstallFiles` simulated first; allowed only as an update of the very package already installed (a release file naming another package, such as `sudo 99`, is refused), with no removals or downgrades, and dependencies from repositories checked like any update. PackageKit asks for an administrator password every time (`package-install-untrusted`). Containers: Fedora 45 and Debian 13, as a user typing a password: wrong-name file and older file refused before any prompt, changed plan refused, wrong password installs nothing, right password installs and is verified. On this machine, read only: PackageKit (SELinux enforcing) read a file from Simple Manager's data folder in a simulation.
+- ✅ **AppImages**: the new file is written next to the old one under the release's file name, made executable, and the old one moved to the Trash. e2e in a throwaway home with GitHub answered inside the app: a tampered file refused, the right one installed, the old one in the Trash.
+- ✅ **GitHub apps dialog**: a GitHub address → the installed app it updates (apps that name the project first), channel, optional file pattern, the version for apps that don't say → the release, the file, why it was chosen and what it is checked against → added. Only apps a release file can replace: RPMs installed from a file (not from a repository), debs, AppImages; Flatpaks, Snaps and Homebrew keep their own updates.
+- ✅ **Simple Suite apps** are checked without being added: Simple Cell, Docs, Viz, CAD, Setup, Budget, Vault and Pod, when the package's own metadata names the same repository (all but Budget, Connect and Share do on this machine).
+- 🧪 Windows and macOS: GitHub apps are checked and listed (experimental); installing their files isn't built yet, so they are marked as such.
+- ⬜ Next: private repositories (a token you give, kept with the system's secret storage), Windows (winget), developer tools, automatic update policies, custom update sources.
 ## M5 — Security Center, Firewall, DNS, Encryption, Privacy ⬜
 ## M6 — Storage, Performance, Hardware, Startup ⬜
 ## M7 — Desktop & CLIVE ⬜
@@ -69,7 +81,7 @@ The plan's milestone contents are summarized in [REPOSITORY_MIGRATION.md](REPOSI
 Written: README, CHANGELOG, CONTRIBUTING, SECURITY, ARCHITECTURE, IMPLEMENTATION_STATUS, FEATURE_MATRIX, PLATFORM_COMPATIBILITY, THREAT_MODEL, PRIVILEGE_MODEL, UPDATE_SECURITY, REPOSITORY_MIGRATION, CODE_REUSE, BUILD_AND_RELEASE, TESTING, USER_GUIDE.
 
 Written with the feature they describe, so they document real behaviour:
-- ⬜ APPLICATION_UPDATE_PROVIDERS, CUSTOM_GITHUB_APPLICATIONS (M4)
+- ✅ APPLICATION_UPDATE_PROVIDERS, CUSTOM_GITHUB_APPLICATIONS (M4; grow with each provider)
 - ⬜ SECURITY_AUDIT_RULES (M5)
 - ⬜ CLEANUP_SAFETY (M6)
 - ⬜ RECOVERY_AND_ROLLBACK (M8)

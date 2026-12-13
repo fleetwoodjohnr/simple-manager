@@ -72,14 +72,16 @@ export interface RunResult {
 }
 
 /** Runs an absolute program path with fixed arguments. Never throws for a non-zero exit; check `code`. */
-export function run(file: string, args: string[], { timeoutMs = 15_000, maxBytes = 16 * 1024 * 1024 } = {}): Promise<RunResult> {
+export function run(file: string, args: string[], { timeoutMs = 15_000, maxBytes = 16 * 1024 * 1024, input }: { timeoutMs?: number; maxBytes?: number; input?: string } = {}): Promise<RunResult> {
   if (!path.isAbsolute(file)) return Promise.reject(new Error(`Refusing to run a program without an absolute path: ${file}`))
   return new Promise((resolve) => {
-    execFile(file, args, { env: cleanEnv(), timeout: timeoutMs, maxBuffer: maxBytes, windowsHide: true, shell: false, encoding: 'utf8' }, (err, stdout, stderr) => {
+    const child = execFile(file, args, { env: cleanEnv(), timeout: timeoutMs, maxBuffer: maxBytes, windowsHide: true, shell: false, encoding: 'utf8' }, (err, stdout, stderr) => {
       const e = err as (NodeJS.ErrnoException & { killed?: boolean; code?: number | string }) | null
       const code = e ? (typeof e.code === 'number' ? e.code : null) : 0
       resolve({ code, stdout: stdout ?? '', stderr: stderr ?? '', timedOut: !!e?.killed })
     })
+    child.stdin?.on('error', () => {}) // a program that exits without reading its input
+    child.stdin?.end(input ?? '')
   })
 }
 

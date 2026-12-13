@@ -181,6 +181,32 @@ res = r.get("result", {})
 check("right password: updated and verified", res.get("updated") == [updates[signed]["id"]] and res.get("not_updated") == [] and version(signed) == updates[signed]["version"].split(":")[-1], r)
 r = ask("packages.updates")
 check(f"{signed} is no longer offered; {unsigned} still is", signed not in {u["name"] for u in r["result"]["updates"]} and unsigned in {u["name"] for u in r["result"]["updates"]}, r)
+
+# Package files: a verified GitHub download, which only updates the package of the same name (/files, made by the
+# container script: sm-gh 1 and 3 around the installed 2, and a file that calls itself sudo 99)
+files = sorted(os.listdir("/files"))
+f = lambda stem: "/files/" + next(n for n in files if n.startswith(stem))
+before = version("sudo")
+r = ask("packages.plan_file", path=f("evil"), name="sm-gh")
+check("a file holding another package (sudo 99) is blocked", any("The file holds sudo, not sm-gh" in b for b in r.get("result", {}).get("blocked", [])), r)
+prompts = answer["prompts"]
+r = ask("packages.install_file", path=f("evil"), name="sm-gh", expect=[p["id"] for p in r["result"]["plan"]])
+check("installing it is refused before any password prompt", r.get("error", {}).get("code") == "blocked" and answer["prompts"] == prompts and version("sudo") == before, r)
+r = ask("packages.plan_file", path=f("sm-gh-1"), name="sm-gh")
+check("an older file is blocked as a downgrade", "It would downgrade packages." in r.get("result", {}).get("blocked", []), r)
+r = ask("packages.plan_file", path=f("sm-gh-3"), name="sm-gh")
+plan = r.get("result", {})
+check("the newer file plans as an update of sm-gh", plan.get("blocked") == [] and [p["action"] for p in plan.get("plan", []) if p["name"] == "sm-gh"] == ["update"], r)
+expect = [p["id"] for p in plan["plan"]]
+r = ask("packages.install_file", path=f("sm-gh-3"), name="sm-gh", expect=expect + ["extra;1;noarch;x"])
+check("a file plan that differs from the reviewed one is refused", r.get("error", {}).get("code") == "changed" and answer["prompts"] == prompts, r)
+answer["password"] = "wrong"
+r = ask("packages.install_file", path=f("sm-gh-3"), name="sm-gh", expect=expect)
+check("wrong password: not installed", r.get("error", {}).get("code") == "not-authorized" and answer["prompts"] > prompts and version("sm-gh").startswith("2"), r)
+answer["password"] = password
+r = ask("packages.install_file", path=f("sm-gh-3"), name="sm-gh", expect=expect)
+check("right password: updated and verified", r.get("result", {}).get("updated") is True and version("sm-gh").startswith("3"), r)
+
 sidecar.stdin.close()
 sidecar.wait(timeout=30)
 print("packagekit container test passed")

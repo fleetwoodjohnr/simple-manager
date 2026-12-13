@@ -2,12 +2,13 @@ import { useEffect, useMemo, useState } from 'react'
 import { ExternalLink, FlaskConical, Loader2, RefreshCw } from 'lucide-react'
 import type { PermCategory, UpdateItem, UpdateList, UpdatePlan, UpdateResult, UpdateSource } from '../../shared/ipc-types'
 import { permLabel } from './Applications'
+import { GithubAppsDialog } from './GithubApps'
 import { Btn, Card, Modal, PageHeader, Segmented, cx } from '../ui'
 
 type Show = 'all' | 'security' | 'apps' | 'system' | 'skipped'
-const SOURCE: Record<UpdateSource, string> = { packagekit: 'System package', flatpak: 'Flatpak', brew: 'Homebrew' }
+const SOURCE: Record<UpdateSource, string> = { packagekit: 'System package', flatpak: 'Flatpak', brew: 'Homebrew', github: 'GitHub release' }
 const RESTART = { app: 'Restart the app afterwards', session: 'Sign out and back in afterwards', system: 'Restart the computer afterwards' }
-const SECURITY = { yes: 'Yes', no: 'Not marked as a security fix', unknown: 'The package manager doesn’t say' }
+const SECURITY = { yes: 'Yes', no: 'Not marked as a security fix', unknown: 'Not said' }
 
 const and = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`)
 const versions = (u: UpdateItem) =>
@@ -22,10 +23,11 @@ export function UpdatesPage() {
   const [current, setCurrent] = useState<string | null>(null)
   const [plan, setPlan] = useState<UpdatePlan | null>(null)
   const [planning, setPlanning] = useState(false)
+  const [githubOpen, setGithubOpen] = useState(false)
 
-  const load = async (refresh: boolean) => {
+  const load = async (refresh: boolean, force = refresh) => {
     setBusy(true)
-    const r = await window.simpleManager.updatesList(refresh)
+    const r = await window.simpleManager.updatesList(refresh, force)
     setBusy(false)
     if (r.ok) {
       setList(r.value)
@@ -61,15 +63,19 @@ export function UpdatesPage() {
         title="Updates"
         description="Updates for this computer, from the package manager or store that installed each app. Simple Manager shows what each update would do before anything changes."
         actions={
-          // Nothing to check on this system: no button that would only pretend to.
-          list && list.checked.length === 0 && list.problems.length === 0 ? undefined : (
-            <Btn onClick={() => void load(true)} disabled={busy}>
-              <RefreshCw className={cx('size-3.5', busy && 'animate-spin')} />
-              Check again
-            </Btn>
-          )
+          <>
+            <Btn onClick={() => setGithubOpen(true)}>GitHub apps…</Btn>
+            {/* Nothing to check on this system: no button that would only pretend to. */}
+            {list && list.checked.length === 0 && list.problems.length === 0 ? null : (
+              <Btn onClick={() => void load(true)} disabled={busy}>
+                <RefreshCw className={cx('size-3.5', busy && 'animate-spin')} />
+                Check again
+              </Btn>
+            )}
+          </>
         }
       />
+      <GithubAppsDialog open={githubOpen} onOpenChange={setGithubOpen} onChanged={() => void load(true, false)} />
       {error && (
         <p role="alert" className="mb-3 rounded-lg border border-border bg-panel p-3 text-[13px] text-[var(--st-bad)]">
           {error}
@@ -171,8 +177,24 @@ export function UpdatesPage() {
   )
 }
 
-function UpdateDetails({ u, onSkip }: { u: UpdateItem; onSkip: (l: UpdateList) => void }) {
+function UpdateDetails({ u: listed, onSkip }: { u: UpdateItem; onSkip: (l: UpdateList) => void }) {
   const [error, setError] = useState<string | null>(null)
+  const [read, setRead] = useState<UpdateItem | null>(null)
+  useEffect(() => {
+    setRead(null)
+    setError(null)
+    if (!listed.detailsLater) return
+    let live = true
+    void window.simpleManager.updatesDetail(listed.id).then((r) => {
+      if (!live) return
+      if (r.ok) setRead(r.value)
+      else setError(r.message)
+    })
+    return () => {
+      live = false
+    }
+  }, [listed])
+  const u = read ?? listed
   const skip = async (on: boolean) => {
     const r = await window.simpleManager.updatesSkip(u.id, on)
     if (r.ok) onSkip(r.value)
@@ -215,6 +237,11 @@ function UpdateDetails({ u, onSkip }: { u: UpdateItem; onSkip: (l: UpdateList) =
       {u.experimental && (
         <p className="mt-2 flex items-center gap-1.5 text-[11.5px] text-text-3">
           <FlaskConical className="size-3.5" /> Experimental on this system: not yet tested end to end.
+        </p>
+      )}
+      {u.detailsLater && !error && (
+        <p role="status" className="mt-3 flex items-center gap-1.5 text-[12px] text-text-3">
+          <Loader2 className="size-3.5 animate-spin" /> Reading the release notes…
         </p>
       )}
       {u.notes && <p className="mt-3 max-h-48 overflow-auto whitespace-pre-wrap text-[12px] text-text-2">{u.notes}</p>}

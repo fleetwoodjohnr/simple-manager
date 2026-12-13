@@ -1,0 +1,32 @@
+import { describe, expect, it } from 'vitest'
+import type { InstalledApp } from '../../src/shared/ipc-types'
+import { parseRepo, target, upstreamVersion } from '../../src/main/github'
+
+const app = (o: Partial<InstalledApp>): InstalledApp => ({ id: 'x', name: 'X', version: '1.0', source: 'rpm', nativeId: 'x', kind: 'desktop', system: false, repository: null, size: null, path: null, publisher: null, category: null, github: null, confidence: 'probable', evidence: [], dataFolders: [], removal: { how: 'none', reason: '' }, ...o })
+
+describe('GitHub apps', () => {
+  it('reads a project from what people paste, and nothing else', () => {
+    for (const ok of ['https://github.com/fleetwoodjohnr/simple-cell', 'github.com/fleetwoodjohnr/simple-cell/', 'https://github.com/fleetwoodjohnr/simple-cell.git', 'https://github.com/fleetwoodjohnr/simple-cell/releases/tag/v0.3.0', 'fleetwoodjohnr/simple-cell'])
+      expect(parseRepo(ok)).toBe('fleetwoodjohnr/simple-cell')
+    for (const bad of ['', 'simple-cell', 'https://gitlab.com/a/b', 'https://github.com/a', '-x/y', 'a/..', 'a/.', 'a b/c', 'https://github.com.evil.example/a/b', 'git@github.com:a/b'])
+      expect(parseRepo(bad), bad).toBeNull()
+  })
+
+  it('compares package versions without the epoch or the packager’s release', () => {
+    expect(upstreamVersion('0.3.0-1', 'rpm')).toBe('0.3.0')
+    expect(upstreamVersion('2:1.4.0-3.fc45', 'rpm')).toBe('1.4.0')
+    expect(upstreamVersion('1.2.3-1ubuntu2', 'dpkg')).toBe('1.2.3')
+    expect(upstreamVersion('1.0.0-beta.1', 'app_image')).toBe('1.0.0-beta.1')
+  })
+
+  it('updates only what a release file can replace', () => {
+    expect(target(app({ repository: '@commandline' }), 'linux')).toMatchObject({ format: 'rpm', how: 'packagekit', refused: null })
+    expect(target(app({ repository: 'updates' }), 'linux').refused).toMatch(/updates repository/)
+    expect(target(app({ source: 'dpkg' }), 'linux')).toMatchObject({ format: 'deb', how: 'packagekit' })
+    expect(target(app({ source: 'app_image', path: '/home/u/Applications/X-1.0.AppImage' }), 'linux')).toMatchObject({ format: 'appimage', how: 'appimage' })
+    expect(target(app({ source: 'flatpak' }), 'linux').refused).toMatch(/Flatpak/)
+    expect(target(app({ source: 'custom' }), 'linux').refused).toBeTruthy()
+    expect(target(app({ source: 'arp' }), 'win32')).toMatchObject({ how: null, refused: null }) // told about, not installed
+    expect(target(app({ nativeId: 'simple-manager', repository: '@commandline' }), 'linux').refused).toMatch(/updates itself/)
+  })
+})

@@ -175,6 +175,30 @@ def flatpak_change(params, done):
     flatpak_perms.change(params, done)
 
 
+@method("packages.update_detail")
+def packages_update_detail(params, done):
+    """Release notes, advisories and restart needs for one update (read when the list skipped them for time)."""
+    import packagekit
+
+    packagekit.update_detail(params, done)
+
+
+@method("packages.plan_file")
+def packages_plan_file(params, done):
+    """What installing a downloaded package file would do; it must update the installed package of that name."""
+    import packagekit
+
+    packagekit.plan_file(params, done)
+
+
+@method("packages.install_file")
+def packages_install_file(params, done):
+    """Installs a downloaded package file if a fresh plan still equals the reviewed one (PackageKit asks for a password)."""
+    import packagekit
+
+    packagekit.install_file(params, done)
+
+
 @method("flatpak.update_check")
 def flatpak_update_check(params, done):
     """The exact commit an update would install, and any access it adds."""

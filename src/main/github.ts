@@ -1,0 +1,391 @@
+// GitHub apps (spec §8): apps whose updates come from a GitHub project's release files. The user adds them, and the
+// Simple Suite's own apps are recognized from a fixed list when the package's own metadata names the same repository.
+// Releases are read here through Electron's network stack, never with a token Simple Manager wasn't given (such as
+// the GitHub CLI's); sm-native chooses the file and checks checksums with Simple Setup's rules. A download is used only
+// after it matches GitHub's digest or the release's checksum list. Linux packages install through PackageKit (which
+// asks for an administrator password and refuses any package but the installed one, py/packagekit.py); AppImages are
+// replaced as the user.
+import { app, net, shell } from 'electron'
+import { createHash } from 'node:crypto'
+import { createReadStream, promises as fs } from 'node:fs'
+import path from 'node:path'
+import type { Checked, GithubApp, GithubLookup, InstalledApp, UpdateItem, UpdatePlanGroup, UpdatePlanPackage } from '../shared/ipc-types'
+import { inventory, nativePath } from './apps'
+import { run } from './exec'
+import { call, SidecarError } from './sidecar'
+import { atomicWrite, readJson, userFile } from './store'
+
+export const REPO_RE = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9._-]{1,100}$/
+
+/** `owner/name` from a GitHub address or `owner/name`; null for anything else. */
+export function parseRepo(text: string): string | null {
+  const t = text.trim().replace(/\/+$/, '').replace(/\.git$/, '')
+  const m = /^(?:https?:\/\/)?(?:www\.)?github\.com\/([^/\s?#]+\/[^/\s?#]+)/i.exec(t) ?? /^([^/\s:]+\/[^/\s]+)$/.exec(t)
+  const repo = m?.[1]
+  return repo && REPO_RE.test(repo) && !/(^|\/)\.\.?$|\/\.\.?\//.test(repo) ? repo : null
+}
+
+/** A package version without the epoch and the packager's release ("2:1.4.0-3.fc45" → "1.4.0"). */
+export const upstreamVersion = (v: string, source: string) => (source === 'rpm' || source === 'dpkg' ? v.replace(/^\d+:/, '').replace(/-[^-]*$/, '') : v)
+
+/** Simple Suite apps: repository → package name. */
+export const SUITE: Record<string, string> = {
+  'fleetwoodjohnr/simple-cell': 'simple-cell',
+  'fleetwoodjohnr/simple-docs': 'simple-docs',
+  'fleetwoodjohnr/simple-viz': 'simple-viz',
+  'fleetwoodjohnr/simplecad': 'simplecad',
+  'fleetwoodjohnr/simple-setup': 'simple-setup',
+  'fleetwoodjohnr/simple-budget': 'simple-budget',
+  'fleetwoodjohnr/simple-vault': 'simple-vault',
+  'fleetwoodjohnr/simple-pod': 'simple-pod'
+}
+
+export interface Target {
+  /** The file format to keep (an AppImage stays an AppImage); null: whatever the release offers this system. */
+  format: 'rpm' | 'deb' | 'appimage' | null
+  /** How it is installed; null: Simple Manager only tells you about it. */
+  how: 'packagekit' | 'appimage' | null
+  /** Why it can't be updated from GitHub at all. */
+  refused: string | null
+  note: string | null
+}
+
+export function target(a: InstalledApp, platform: NodeJS.Platform = process.platform): Target {
+  const no = (refused: string): Target => ({ format: null, how: null, refused, note: null })
+  if (a.nativeId === 'simple-manager' || a.name === 'Simple Manager') return no('Simple Manager updates itself (Settings → Simple Manager updates).')
+  switch (a.source) {
+    case 'rpm':
+      if (a.repository && a.repository !== '@commandline') return no(`Its updates come from the ${a.repository} repository.`)
+      return { format: 'rpm', how: platform === 'linux' ? 'packagekit' : null, refused: null, note: null }
+    case 'dpkg':
+      return { format: 'deb', how: platform === 'linux' ? 'packagekit' : null, refused: null, note: 'If a repository also provides it, the package manager may update it too.' }
+    case 'app_image':
+      if (!a.path || a.path === process.env.APPIMAGE) return no('Its file could not be found.')
+      return { format: 'appimage', how: 'appimage', refused: null, note: null }
+    case 'arp':
+    case 'app_bundle':
+      return { format: null, how: null, refused: null, note: null }
+    case 'flatpak':
+    case 'snap':
+    case 'brew':
+    case 'brew_cask':
+      return no(`Its updates come from ${a.source === 'flatpak' ? 'Flatpak' : a.source === 'snap' ? 'the Snap Store' : 'Homebrew'}.`)
+    default:
+      return no('Simple Manager can’t tell how it was installed, so it can’t replace it with a release file.')
+  }
+}
+
+// --- Tracked apps (their own file, written only through the checks below; settings are writable by the page)
+
+const FILE = () => userFile('github-apps.json')
+
+function valid(x: unknown): x is GithubApp {
+  const g = x as GithubApp
+  return !!g && typeof g === 'object' && typeof g.repo === 'string' && REPO_RE.test(g.repo) && typeof g.appId === 'string' && g.appId.length < 4096 && typeof g.name === 'string' &&
+    (g.channel === 'stable' || g.channel === 'beta') && (g.pattern === null || (typeof g.pattern === 'string' && g.pattern.length <= 200)) &&
+    (g.version === null || (typeof g.version === 'string' && g.version.length <= 100))
+}
+
+export async function tracked(): Promise<GithubApp[]> {
+  const all = await readJson<unknown>(FILE(), [])
+  return Array.isArray(all) ? all.filter(valid) : []
+}
+
+async function save(apps: GithubApp[]): Promise<void> {
+  await atomicWrite(FILE(), JSON.stringify(apps, null, 2))
+}
+
+// --- GitHub
+
+const API = 'https://api.github.com/'
+const cache = new Map<string, { etag: string | null; body: unknown[]; at: number }>()
+
+async function get(url: string, accept: string, limit: number): Promise<Response> {
+  const r = await net.fetch(url, { headers: { Accept: accept, 'User-Agent': 'Simple-Manager', 'X-GitHub-Api-Version': '2022-11-28' }, credentials: 'omit', cache: 'no-store', redirect: 'follow' })
+  const size = Number(r.headers.get('content-length') ?? 0)
+  if (size > limit) throw new Error('GitHub sent more than expected.')
+  return r
+}
+
+async function releases(repo: string): Promise<unknown[]> {
+  const c = cache.get(repo)
+  if (c && Date.now() - c.at < 10 * 60_000) return c.body
+  const r = await net.fetch(`${API}repos/${repo}/releases?per_page=30`, {
+    headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Simple-Manager', 'X-GitHub-Api-Version': '2022-11-28', ...(c?.etag ? { 'If-None-Match': c.etag } : {}) },
+    credentials: 'omit',
+    cache: 'no-store'
+  })
+  if (r.status === 304 && c) {
+    c.at = Date.now()
+    return c.body
+  }
+  if (r.status === 404) throw new Error(`github.com/${repo} doesn’t exist, or is private (private repositories aren’t supported yet).`)
+  if ((r.status === 403 || r.status === 429) && r.headers.get('x-ratelimit-remaining') === '0') {
+    const reset = Number(r.headers.get('x-ratelimit-reset') ?? 0) * 1000
+    throw new Error(`GitHub allows 60 requests an hour without signing in, and they are used up${reset ? ` until ${new Date(reset).toLocaleTimeString()}` : ''}.`)
+  }
+  if (!r.ok) throw new Error(`GitHub answered ${r.status} for github.com/${repo}.`)
+  const text = await r.text()
+  if (text.length > 20 * 1024 * 1024) throw new Error('GitHub sent more than expected.')
+  const body = JSON.parse(text) as unknown
+  if (!Array.isArray(body)) throw new Error('GitHub’s answer was not a list of releases.')
+  cache.set(repo, { etag: r.headers.get('etag'), body, at: Date.now() })
+  return body
+}
+
+export interface Choice {
+  tag: string
+  prerelease: boolean
+  published_at: string | null
+  html_url: string | null
+  body: string | null
+  asset: { name: string; url: string; size: number | null; sha256: string; sums_url: string | null; detail: string; format: string }
+  order: 'newer' | 'same' | 'older' | null
+}
+
+async function native<T>(cmd: 'github' | 'verify', input: unknown): Promise<T> {
+  const r = await run(nativePath(), [cmd], { input: JSON.stringify(input), timeoutMs: 60_000 })
+  if (r.code !== 0) throw new Error((r.stderr || 'sm-native failed').trim().slice(0, 500))
+  return JSON.parse(r.stdout) as T
+}
+
+export async function choose(repo: string, opts: { channel: 'stable' | 'beta'; pattern: string | null; format: string | null; installed: string | null }): Promise<Choice> {
+  const c = await native<Choice>('github', { releases: await releases(repo), prerelease: opts.channel === 'beta', rules: opts.pattern ? [opts.pattern] : [], format: opts.format, installed: opts.installed })
+  if (!/^https:\/\/github\.com\//.test(c.asset.url) || (c.asset.sums_url && !/^https:\/\/github\.com\//.test(c.asset.sums_url))) throw new Error('The release file is not on github.com.')
+  return c
+}
+
+/** The SHA-256 to trust, from GitHub's digest and/or the release's checksum list (they must agree). */
+async function checksum(c: Choice): Promise<{ sha256: string; by: string }> {
+  let list: string | null = null
+  if (c.asset.sums_url) {
+    const r = await get(c.asset.sums_url, 'application/octet-stream', 1024 * 1024)
+    if (!r.ok) throw new Error(`Couldn’t download the release’s checksum list (${r.status}).`)
+    list = await r.text()
+  }
+  return native('verify', { name: c.asset.name, digest: c.asset.sha256 || null, list })
+}
+
+const downloads = () => path.join(app.getPath('userData'), 'downloads')
+
+async function sha256Of(file: string): Promise<string> {
+  const h = createHash('sha256')
+  for await (const chunk of createReadStream(file)) h.update(chunk as Buffer)
+  return h.digest('hex')
+}
+
+/** Downloads a release file into Simple Manager's own folder and keeps it only if its SHA-256 matches. */
+async function download(c: Choice, sha256: string): Promise<string> {
+  await fs.mkdir(downloads(), { recursive: true, mode: 0o700 })
+  const safe = c.asset.name.replace(/[^A-Za-z0-9._+-]/g, '_').replace(/^\.+/, '_')
+  const dest = path.join(downloads(), `${sha256.slice(0, 16)}-${safe}`)
+  if (await sha256Of(dest).then((s) => s === sha256, () => false)) return dest
+  const r = await get(c.asset.url, 'application/octet-stream', 4 * 1024 ** 3)
+  if (!r.ok || !r.body) throw new Error(`Couldn’t download ${c.asset.name} (${r.status}).`)
+  const part = `${dest}.part`
+  const h = createHash('sha256')
+  const out = await fs.open(part, 'w', 0o600)
+  let size = 0
+  try {
+    for await (const chunk of r.body as unknown as AsyncIterable<Uint8Array>) {
+      size += chunk.length
+      if (c.asset.size !== null && size > c.asset.size) throw new Error(`${c.asset.name} is bigger than GitHub says it is.`)
+      h.update(chunk)
+      await out.write(chunk)
+    }
+  } finally {
+    await out.close()
+  }
+  if (h.digest('hex') !== sha256) {
+    await fs.rm(part, { force: true })
+    throw new Error(`${c.asset.name} doesn’t match its published checksum, so it was deleted and not used.`)
+  }
+  await fs.rename(part, dest)
+  return dest
+}
+
+// --- The update list
+
+interface Found { app: InstalledApp; repo: string; choice: Choice; target: Target }
+const found = new Map<string, Found>()
+
+const mb = (n: number | null) => (n === null ? null : `${(n / 1e6).toFixed(1)} MB`)
+
+/** Updates for tracked GitHub apps and recognized Simple Suite apps. */
+export async function items(apps: InstalledApp[]): Promise<{ items: UpdateItem[]; problems: string[] }> {
+  const wanted: { a: InstalledApp; g: Pick<GithubApp, 'repo' | 'channel' | 'pattern' | 'version'> }[] = []
+  const mine = await tracked()
+  for (const g of mine) {
+    const a = apps.find((x) => x.id === g.appId)
+    if (a) wanted.push({ a, g })
+  }
+  for (const a of apps) {
+    const repo = a.github ?? ''
+    if (SUITE[repo] && (a.source === 'app_image' || a.nativeId === SUITE[repo]) && !wanted.some((w) => w.a.id === a.id)) wanted.push({ a, g: { repo, channel: 'stable', pattern: null, version: null } })
+  }
+  const out: UpdateItem[] = []
+  const problems: string[] = []
+  found.clear()
+  for (const { a, g } of wanted) {
+    const t = target(a)
+    if (t.refused) continue
+    const installed = g.version ?? (a.version ? upstreamVersion(a.version, a.source) : null)
+    if (!installed) {
+      problems.push(`${a.name}: its installed version is unknown. Set it under GitHub apps to get updates.`)
+      continue
+    }
+    try {
+      const c = await choose(g.repo, { channel: g.channel, pattern: g.pattern, format: t.format, installed })
+      if (c.order !== 'newer') continue
+      // A file pattern replaces the format rule: the file must still be what the app is installed as.
+      if (t.format && c.asset.format !== t.format) throw new Error(`The release file ${c.asset.name} isn’t ${t.format === 'appimage' ? 'an AppImage' : `a .${t.format} package`}, which is how this app is installed. Change the file pattern.`)
+      const id = `github:${g.repo}:${a.id}@${c.tag}`
+      found.set(id, { app: a, repo: g.repo, choice: c, target: t })
+      out.push({
+        id,
+        key: `github:${g.repo}:${a.id}`,
+        source: 'github',
+        name: a.name,
+        kind: 'app',
+        installed,
+        available: c.tag,
+        origin: `github.com/${g.repo}`,
+        security: 'unknown',
+        restart: 'app',
+        notes: c.body ?? '',
+        issued: c.published_at,
+        size: mb(c.asset.size),
+        links: c.html_url ? [c.html_url] : [],
+        blocked: t.how ? null : 'Simple Manager can’t install release files on this system yet. Get it from the release page.',
+        skipped: false,
+        experimental: process.platform !== 'linux'
+      })
+    } catch (e) {
+      problems.push(`${a.name} (github.com/${g.repo}): ${(e as Error).message}`)
+    }
+  }
+  return { items: out, problems }
+}
+
+// --- Plans and installing
+
+export interface Step { item: UpdateItem; found: Found; file: string; sha256: string; expect?: string[]; dest?: string }
+
+/** Downloads and checks each file, then asks PackageKit what installing it would do (or where an AppImage goes). */
+export async function plan(chosen: UpdateItem[], group: UpdatePlanGroup): Promise<Step[]> {
+  const steps: Step[] = []
+  for (const item of chosen) {
+    const f = found.get(item.id)
+    if (!f) {
+      group.blocked.push(`${item.name}: check again first.`)
+      continue
+    }
+    try {
+      const { sha256, by } = await checksum(f.choice)
+      const file = await download(f.choice, sha256)
+      group.notes.push(`${item.name}: ${f.choice.asset.name}, downloaded and checked against ${by}.`)
+      if (f.target.note) group.notes.push(`${item.name}: ${f.target.note}`)
+      if (f.target.how === 'packagekit') {
+        const r = await call<{ plan: Record<string, unknown>[]; blocked: unknown }>('packages.plan_file', { path: file, name: f.app.nativeId }, 10 * 60_000)
+        const str = (v: unknown) => (typeof v === 'string' ? v : '')
+        group.packages.push(...(r.plan ?? []).filter((p) => !(p.role === 'selected')).map((p) => ({ name: str(p.name), version: str(p.version), arch: str(p.arch), repo: str(p.repo), action: (p.action === 'remove' || p.action === 'install' ? p.action : 'update') as UpdatePlanPackage['action'], role: 'other' as const })))
+        for (const b of Array.isArray(r.blocked) ? r.blocked : []) group.blocked.push(`${item.name}: ${String(b)}`)
+        group.needsPassword = true
+        group.notes.push(`${item.name}: the package’s own install scripts run as administrator, as with any package.`)
+        steps.push({ item, found: f, file, sha256, expect: (r.plan ?? []).map((p) => str(p.id)) })
+      } else if (f.target.how === 'appimage') {
+        const old = f.app.path!
+        const dest = path.join(path.dirname(old), f.choice.asset.name)
+        if (path.basename(dest) !== f.choice.asset.name || /[/\\]/.test(f.choice.asset.name)) throw new Error('The release file’s name can’t be used as a file name.')
+        await fs.access(path.dirname(old), fs.constants.W_OK).catch(() => {
+          throw new Error(`You can’t write to ${path.dirname(old)}.`)
+        })
+        if (dest !== old) group.notes.push(`${item.name}: ${path.basename(old)} is replaced by ${f.choice.asset.name} and moved to the Trash. Shortcuts that point to the old file need updating.`)
+        steps.push({ item, found: f, file, sha256, dest })
+      } else group.blocked.push(`${item.name}: ${item.blocked}`)
+    } catch (e) {
+      group.blocked.push(`${item.name}: ${(e as Error).message}`)
+    }
+  }
+  return steps
+}
+
+/** Installs each checked file; null when everything ran (checking again decides what was installed). */
+export async function install(steps: Step[]): Promise<string | null> {
+  const problems: string[] = []
+  for (const s of steps) {
+    try {
+      if ((await sha256Of(s.file)) !== s.sha256) throw new Error('The downloaded file changed after it was checked.')
+      if (s.expect) {
+        const r = await call<{ updated: boolean; error: string | null }>('packages.install_file', { path: s.file, name: s.found.app.nativeId, expect: s.expect }, 4 * 60 * 60_000)
+        if (!r.updated) problems.push(`${s.item.name}: ${r.error ?? 'not installed.'}`)
+      } else if (s.dest) {
+        const old = s.found.app.path!
+        const tmp = path.join(path.dirname(s.dest), `.${path.basename(s.dest)}.sm-new`)
+        await fs.copyFile(s.file, tmp)
+        await fs.chmod(tmp, 0o755)
+        await fs.rename(tmp, s.dest)
+        if (s.dest !== old) await shell.trashItem(old)
+      }
+    } catch (e) {
+      const err = e as Error
+      problems.push(`${s.item.name}: ${err instanceof SidecarError && err.code === 'not-authorized' ? 'the administrator password was not given.' : err.message}`)
+    }
+  }
+  return problems.length ? problems.join(' ') : null
+}
+
+// --- Adding and removing apps (the GitHub apps dialog)
+
+const eligible = (a: InstalledApp) => !target(a).refused
+
+export async function lookup(input: unknown): Promise<Checked<GithubLookup>> {
+  const q = (input ?? {}) as Record<string, unknown>
+  const repo = typeof q.repo === 'string' ? parseRepo(q.repo) : null
+  if (!repo) return { ok: false, message: 'Enter a GitHub project, such as https://github.com/owner/name.' }
+  const channel = q.channel === 'beta' ? 'beta' : 'stable'
+  const pattern = typeof q.pattern === 'string' && q.pattern.trim() ? q.pattern.trim().slice(0, 200) : null
+  const inv = await inventory()
+  const apps = inv.ok ? inv.value.apps.filter(eligible) : []
+  const candidates = apps
+    .filter((a) => a.github === repo)
+    .concat(apps.filter((a) => a.github !== repo))
+    .map((a) => ({ id: a.id, name: a.name, source: a.source, version: a.version, matches: a.github === repo }))
+  const chosen = apps.find((a) => a.id === q.appId) ?? apps.find((a) => a.github === repo) ?? null
+  const t = chosen ? target(chosen) : null
+  const version = typeof q.version === 'string' && q.version.trim() ? q.version.trim() : chosen?.version ? upstreamVersion(chosen.version, chosen.source) : null
+  try {
+    const c = await choose(repo, { channel, pattern, format: t?.format ?? null, installed: version })
+    if (t?.format && c.asset.format !== t.format) throw new Error(`${c.asset.name} isn’t ${t.format === 'appimage' ? 'an AppImage' : `a .${t.format} package`}, which is how ${chosen!.name} is installed. Change the file pattern.`)
+    const sums = c.asset.sha256 ? 'GitHub’s digest' + (c.asset.sums_url ? ' (and the release’s checksum list, when updating)' : '') : c.asset.sums_url ? 'the release’s checksum list' : null
+    return { ok: true, value: { repo, appId: chosen?.id ?? null, candidates, release: c.tag, prerelease: c.prerelease, file: c.asset.name, detail: c.asset.detail, checksum: sums, installed: version, order: c.order, how: t?.how ?? null } }
+  } catch (e) {
+    return { ok: true, value: { repo, appId: chosen?.id ?? null, candidates, release: null, prerelease: false, file: null, detail: (e as Error).message, checksum: null, installed: version, order: null, how: t?.how ?? null } }
+  }
+}
+
+export async function add(input: unknown): Promise<Checked<GithubApp[]>> {
+  const q = (input ?? {}) as Record<string, unknown>
+  const repo = typeof q.repo === 'string' ? parseRepo(q.repo) : null
+  const inv = await inventory()
+  const a = inv.ok ? inv.value.apps.find((x) => x.id === q.appId) : undefined
+  if (!repo || !a || !eligible(a)) return { ok: false, message: 'Choose a GitHub project and an installed app it updates.' }
+  const g: GithubApp = {
+    repo,
+    appId: a.id,
+    name: a.name,
+    channel: q.channel === 'beta' ? 'beta' : 'stable',
+    pattern: typeof q.pattern === 'string' && q.pattern.trim() ? q.pattern.trim() : null,
+    version: typeof q.version === 'string' && q.version.trim() && !a.version ? q.version.trim() : null
+  }
+  if (!valid(g)) return { ok: false, message: 'Those settings can’t be saved.' }
+  const apps = (await tracked()).filter((x) => x.appId !== a.id)
+  await save([...apps, g])
+  return { ok: true, value: [...apps, g] }
+}
+
+export async function remove(appId: unknown): Promise<Checked<GithubApp[]>> {
+  const apps = (await tracked()).filter((x) => x.appId !== appId)
+  await save(apps)
+  return { ok: true, value: apps }
+}

@@ -33,7 +33,8 @@ Legend: **✅ Implemented** (tested on that platform) · **🧪 Implemented, CI-
 | Updates: system packages (PackageKit) | ✅ (Fedora/dnf5 and Debian/apt in containers) | — | — |
 | Updates: Flatpak | ✅ user installs (e2e) · system installs 🧪 | — | — |
 | Updates: Homebrew | — | — | 🧪 |
-| Updates: GitHub, Simple Suite, winget, developer tools, automatic | ⬜ M4 | ⬜ M4 | ⬜ M4 |
+| Updates: GitHub and Simple Suite apps | ✅ AppImage (e2e) · rpm/deb through PackageKit (containers) | 🧪 listed only | 🧪 listed only |
+| Updates: winget, developer tools, automatic | ⬜ M4 | ⬜ M4 | ⬜ M4 |
 | Storage & Cleanup | ⬜ M6 | ⬜ M6 | ⬜ M6 |
 | Performance | ⬜ M6 | ⬜ M6 | ⬜ M6 |
 | Hardware | ⬜ M6 | ⬜ M6 | ⬜ M6 |

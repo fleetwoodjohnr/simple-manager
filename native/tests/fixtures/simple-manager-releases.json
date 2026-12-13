@@ -1,0 +1,536 @@
+[
+ {
+  "tag_name": "v0.3.0",
+  "draft": false,
+  "prerelease": true,
+  "body": "## 0.3.0 \u2014 2026-12-13 (beta)\n\nApplications: everything installed, and safe removal.\n\n- **Applications** lists every installed app on Linux, Windows and macOS, whatever installed it: DNF/RPM, APT, pacman, Flatpak, Snap, AppImages, cargo, pipx and npm tools, Windows installers, Homebrew and app bundles. Each shows where it came from and how Simple Manager knows. It uses Simple Setup's discovery engi",
+  "published_at": "2026-12-13T19:17:58Z",
+  "html_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/tag/v0.3.0",
+  "assets": [
+   {
+    "name": "latest-linux-arm64.yml",
+    "size": 714,
+    "digest": "sha256:692bb96898347a541795c0f46c064da6631611a01e710a7cd23cfa301a73490b",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.3.0/latest-linux-arm64.yml",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/875921505"
+   },
+   {
+    "name": "latest-linux.yml",
+    "size": 702,
+    "digest": "sha256:4584f71207c15055edca139fed80be564c757484395bf27f01c961b538b8483d",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.3.0/latest-linux.yml",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/875921536"
+   },
+   {
+    "name": "latest-mac.yml",
+    "size": 834,
+    "digest": "sha256:08a3d93b2b0d69bbbc4f62df14e87bd77d67954f9930251ebff2f4a32c31bda1",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.3.0/latest-mac.yml",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/875921554"
+   },
+   {
+    "name": "latest.yml",
+    "size": 357,
+    "digest": "sha256:d659faef73e45493d2f2efee122248f7299baf06e38fb0b5ceda92aa8ae6ba48",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.3.0/latest.yml",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/875921569"
+   },
+   {
+    "name": "release-meta.json",
+    "size": 3322,
+    "digest": "sha256:cb3191e8a5e316e37f161432fbb2c7f8c67651e6b779d57d8e7afe0e159bce96",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.3.0/release-meta.json",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/876015397"
+   },
+   {
+    "name": "release-meta.json.sig",
+    "size": 89,
+    "digest": "sha256:6345784240033d00903a06c81f761195753f3a829f35a2817372f82d356a1776",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.3.0/release-meta.json.sig",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/876015400"
+   },
+   {
+    "name": "SHA256SUMS",
+    "size": 2021,
+    "digest": "sha256:1ed8b2dbcc75bc23b598d9608879dcd6c173f9fc0be8fb2a3e23d3128731183d",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.3.0/SHA256SUMS",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/876015396"
+   },
+   {
+    "name": "Simple-Manager-0.3.0-arm64-mac.zip",
+    "size": 117641644,
+    "digest": "sha256:af2eebc6899f7549dbb8a082e1037e7ef0ec284ebe78c19caccc2a6ca678b276",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.3.0/Simple-Manager-0.3.0-arm64-mac.zip",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/875920969"
+   },
+   {
+    "name": "Simple-Manager-0.3.0-arm64-mac.zip.blockmap",
+    "size": 124190,
+    "digest": "sha256:1a1dc760c7e93986e2fa0a34e26123d0df5533a0b91fbc2a19c924378646d68c",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.3.0/Simple-Manager-0.3.0-arm64-mac.zip.blockmap",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/875920972"
+   },
+   {
+    "name": "Simple-Manager-0.3.0-arm64.AppImage",
+    "size": 128447192,
+    "digest": "sha256:3541057e2a085a3ccb084e35a9f310bb2b2e038fcd749852bd53a7ca8a33205b",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.3.0/Simple-Manager-0.3.0-arm64.AppImage",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/875920978"
+   },
+   {
+    "name": "Simple-Manager-0.3.0-arm64.dmg",
+    "size": 121565545,
+    "digest": "sha256:5fc493f9a6da25d35ba6ce0d261150a448c1d251b2effd0c658cc5ca3ca275ed",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.3.0/Simple-Manager-0.3.0-arm64.dmg",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/875920977"
+   },
+   {
+    "name": "Simple-Manager-0.3.0-arm64.dmg.blockmap",
+    "size": 128398,
+    "digest": "sha256:e0f76f23b0263bef3657610d62b2861ea6399b8e5ae6185dde9e44a106d1aacd",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.3.0/Simple-Manager-0.3.0-arm64.dmg.blockmap",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/875920991"
+   },
+   {
+    "name": "Simple-Manager-0.3.0-mac.zip",
+    "size": 124914295,
+    "digest": "sha256:e7a33b9e83d794e9678783fa8faae1fec0f684beed4b1853db216d54ddcc829b",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.3.0/Simple-Manager-0.3.0-mac.zip",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/875921007"
+   },
+   {
+    "name": "Simple-Manager-0.3.0-mac.zip.blockmap",
+    "size": 132121,
+    "digest": "sha256:f290585f877528f8a1c43c2a44262b61c0945216e5367a0f3f83975019b4eca6",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.3.0/Simple-Manager-0.3.0-mac.zip.blockmap",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/875921080"
+   },
+   {
+    "name": "simple-manager-0.3.0.aarch64.rpm",
+    "size": 86804489,
+    "digest": "sha256:0f0da0889946e31e0a00535907913baeedeae53a9c62cee01afde64079c7ba05",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.3.0/simple-manager-0.3.0.aarch64.rpm",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/875921588"
+   },
+   {
+    "name": "Simple-Manager-0.3.0.AppImage",
+    "size": 127408912,
+    "digest": "sha256:2a61f1ccf168a9f59248c169bc610b511a626510245314d21390c8a7db704b6c",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.3.0/Simple-Manager-0.3.0.AppImage",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/875921132"
+   },
+   {
+    "name": "Simple-Manager-0.3.0.dmg",
+    "size": 128855631,
+    "digest": "sha256:023b595665b93bc9077debb9a304f510c5edfb899bd96090966f0a2507a6badc",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.3.0/Simple-Manager-0.3.0.dmg",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/875921369"
+   },
+   {
+    "name": "Simple-Manager-0.3.0.dmg.blockmap",
+    "size": 136779,
+    "digest": "sha256:0692136d12245da94ea7581f53bcb852f2f8d221ca09195185c010a9c2e3667c",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.3.0/Simple-Manager-0.3.0.dmg.blockmap",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/875921377"
+   },
+   {
+    "name": "simple-manager-0.3.0.x86_64.rpm",
+    "size": 91653493,
+    "digest": "sha256:f21a029bd87cc1a03de991c565186fa89e9931639f65b76be327b4a2664587c0",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.3.0/simple-manager-0.3.0.x86_64.rpm",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/875921610"
+   },
+   {
+    "name": "simple-manager-sbom.cdx.json",
+    "size": 6827,
+    "digest": "sha256:380e519c6c767d9bcd822e1b76a5b002ba2cb8b3a314739db0dab31184a7ae64",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.3.0/simple-manager-sbom.cdx.json",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/875921854"
+   },
+   {
+    "name": "Simple-Manager-Setup-0.3.0.exe",
+    "size": 238587710,
+    "digest": "sha256:9da8e77d3bd9fd9e632bb5ba0c1604f24ad5ca76b79c96e8cdec153e744a0d93",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.3.0/Simple-Manager-Setup-0.3.0.exe",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/875921401"
+   },
+   {
+    "name": "Simple-Manager-Setup-0.3.0.exe.blockmap",
+    "size": 250373,
+    "digest": "sha256:caa9333ceba3b711d33c9b141b290b47a68ba54e8f85206f76d9aa37f1b2d6c1",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.3.0/Simple-Manager-Setup-0.3.0.exe.blockmap",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/875921486"
+   },
+   {
+    "name": "simple-manager_0.3.0_amd64.deb",
+    "size": 103375420,
+    "digest": "sha256:df222cb69dcd18aead45f5d5ed8194a1cff6fb009c3ea7f929f1fff7e0780df3",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.3.0/simple-manager_0.3.0_amd64.deb",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/875921620"
+   },
+   {
+    "name": "simple-manager_0.3.0_arm64.deb",
+    "size": 97204212,
+    "digest": "sha256:8d54f68a12518eb5de51352b2688306a980fff628e5e0ec501f6cde6d80b5476",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.3.0/simple-manager_0.3.0_arm64.deb",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/875921800"
+   }
+  ]
+ },
+ {
+  "tag_name": "v0.2.0",
+  "draft": false,
+  "prerelease": true,
+  "body": "## 0.2.0 \u2014 2026-12-13 (beta)\n\nThe Linux foundations for changing system settings safely.\n\n- **What the firewall lets in**: Overview \u2192 Protection lists, for each active firewalld zone, the connections and what other computers can reach: services, ports, protocols, source and forwarded ports, and how many custom rules there are. A zone that accepts everything (like *trusted*) shows *Everything*, and",
+  "published_at": "2026-12-13T15:14:49Z",
+  "html_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/tag/v0.2.0",
+  "assets": [
+   {
+    "name": "latest-linux-arm64.yml",
+    "size": 714,
+    "digest": "sha256:75102cc638313cfc7318c87588b0807549847d86d9597394e57cf3b1701f9061",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.2.0/latest-linux-arm64.yml",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/875090679"
+   },
+   {
+    "name": "latest-linux.yml",
+    "size": 702,
+    "digest": "sha256:f38b1d71d74dc5d582f76df881fa8b0f6d2da53a3ca50f566f46264b03225261",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.2.0/latest-linux.yml",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/875090718"
+   },
+   {
+    "name": "latest-mac.yml",
+    "size": 834,
+    "digest": "sha256:b9d646152bd5fc69acfabb72b8d0feffe9b5615807b5907439fbd5299e24adb2",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.2.0/latest-mac.yml",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/875090730"
+   },
+   {
+    "name": "latest.yml",
+    "size": 357,
+    "digest": "sha256:53dc1dae7443359b544a7c80dbf7a5614d25a0831d8b8573e653579c789cf6e0",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.2.0/latest.yml",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/875090761"
+   },
+   {
+    "name": "release-meta.json",
+    "size": 3322,
+    "digest": "sha256:c233d3c8ea43638cb0ed08574ebe14740bc6a2cc2644c48e15e94afc10d7c0ec",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.2.0/release-meta.json",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/875114659"
+   },
+   {
+    "name": "release-meta.json.sig",
+    "size": 89,
+    "digest": "sha256:1207d5ef5696415f900e037ecd0e77472ce834eda6126657cb6acc9f5b80761d",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.2.0/release-meta.json.sig",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/875114661"
+   },
+   {
+    "name": "SHA256SUMS",
+    "size": 2021,
+    "digest": "sha256:b702cd78046fb98cdd8151f92a714e2b1e1ec9976ee182ad655b5a256d40515d",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.2.0/SHA256SUMS",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/875114660"
+   },
+   {
+    "name": "Simple-Manager-0.2.0-arm64-mac.zip",
+    "size": 117292122,
+    "digest": "sha256:75d67ee9fbb29e2a4556faffdfc92c28ab9fc4ab28004aa39b7bd9fd4b262a6b",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.2.0/Simple-Manager-0.2.0-arm64-mac.zip",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/875090220"
+   },
+   {
+    "name": "Simple-Manager-0.2.0-arm64-mac.zip.blockmap",
+    "size": 123698,
+    "digest": "sha256:1eee88a2de834c6561291e0ffbbcbc995f441078d8eebb1963ee73afd63acc8e",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.2.0/Simple-Manager-0.2.0-arm64-mac.zip.blockmap",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/875090228"
+   },
+   {
+    "name": "Simple-Manager-0.2.0-arm64.AppImage",
+    "size": 127938758,
+    "digest": "sha256:54f864efe8ffea4f5983042a8f14fed0bb65cbd79b45f7bcc473566157d1328f",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.2.0/Simple-Manager-0.2.0-arm64.AppImage",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/875090227"
+   },
+   {
+    "name": "Simple-Manager-0.2.0-arm64.dmg",
+    "size": 121194354,
+    "digest": "sha256:80dc734cecb72feb523bee1c359722d68843c139c2f4696a3fa2d3be9a837b31",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.2.0/Simple-Manager-0.2.0-arm64.dmg",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/875090218"
+   },
+   {
+    "name": "Simple-Manager-0.2.0-arm64.dmg.blockmap",
+    "size": 129060,
+    "digest": "sha256:dcfce27bc8f77a0dd77a253ad87407f956e67104d3a3ce632a522ba078e22568",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.2.0/Simple-Manager-0.2.0-arm64.dmg.blockmap",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/875090222"
+   },
+   {
+    "name": "Simple-Manager-0.2.0-mac.zip",
+    "size": 124537908,
+    "digest": "sha256:b24f5de0660f4784d434bcd24f7716fedaa851f5c189ecd8893c8dce219287fc",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.2.0/Simple-Manager-0.2.0-mac.zip",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/875090260"
+   },
+   {
+    "name": "Simple-Manager-0.2.0-mac.zip.blockmap",
+    "size": 131847,
+    "digest": "sha256:549687bfc8ca640817817a138c9e927790846abbecbd3dfc880ac4cb69b6b1f0",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.2.0/Simple-Manager-0.2.0-mac.zip.blockmap",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/875090282"
+   },
+   {
+    "name": "simple-manager-0.2.0.aarch64.rpm",
+    "size": 86443289,
+    "digest": "sha256:4b7e23c2299824b9a7a41aea29a955cdff8865b85986b585fdd5e412b12b2ce0",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.2.0/simple-manager-0.2.0.aarch64.rpm",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/875090771"
+   },
+   {
+    "name": "Simple-Manager-0.2.0.AppImage",
+    "size": 126875883,
+    "digest": "sha256:bf8dac981caebdcbab23993f63466d51b9e0b023c7ed6ba9b41a7b0ae21f39af",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.2.0/Simple-Manager-0.2.0.AppImage",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/875090313"
+   },
+   {
+    "name": "Simple-Manager-0.2.0.dmg",
+    "size": 128479970,
+    "digest": "sha256:4dd119a3e1d1533e5c3630ee495a5bf81c74e14b34cc46f70e0834333e0c8495",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.2.0/Simple-Manager-0.2.0.dmg",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/875090593"
+   },
+   {
+    "name": "Simple-Manager-0.2.0.dmg.blockmap",
+    "size": 135358,
+    "digest": "sha256:f2d5acd4ac37698477c782f301c681784273447816bf3a1d0ed98f130ff60af7",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.2.0/Simple-Manager-0.2.0.dmg.blockmap",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/875090626"
+   },
+   {
+    "name": "simple-manager-0.2.0.x86_64.rpm",
+    "size": 91263033,
+    "digest": "sha256:b40677f4b6799c923047543de7ca965b6a17147444eb9b206e61e1f967f1edcc",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.2.0/simple-manager-0.2.0.x86_64.rpm",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/875090774"
+   },
+   {
+    "name": "simple-manager-sbom.cdx.json",
+    "size": 6827,
+    "digest": "sha256:03ae90ca870f7b99598802cd5536ca95f2b54678ee521954bc55f7874acbc6c6",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.2.0/simple-manager-sbom.cdx.json",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/875091026"
+   },
+   {
+    "name": "Simple-Manager-Setup-0.2.0.exe",
+    "size": 238161715,
+    "digest": "sha256:4464bdc27afa6dfd6b6775d971794ebfc08ce39f76cab71ace6e6fc6165b6f2c",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.2.0/Simple-Manager-Setup-0.2.0.exe",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/875090663"
+   },
+   {
+    "name": "Simple-Manager-Setup-0.2.0.exe.blockmap",
+    "size": 249979,
+    "digest": "sha256:0cbdc86d39c61deba193ae50f917cbf1374dcee4e0814e1ec3d6b85aaf05af56",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.2.0/Simple-Manager-Setup-0.2.0.exe.blockmap",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/875090658"
+   },
+   {
+    "name": "simple-manager_0.2.0_amd64.deb",
+    "size": 102715180,
+    "digest": "sha256:27e4292be5b16c2e2f7ee7342702b2e4ff694f935e6473c98d78184a0fb4efa8",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.2.0/simple-manager_0.2.0_amd64.deb",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/875090798"
+   },
+   {
+    "name": "simple-manager_0.2.0_arm64.deb",
+    "size": 96799732,
+    "digest": "sha256:fc067785acc9e3be6149cfeca7a5a7e7d2f094e5998eaf589cdf22d546f499ea",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.2.0/simple-manager_0.2.0_arm64.deb",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/875091010"
+   }
+  ]
+ },
+ {
+  "tag_name": "v0.1.0",
+  "draft": false,
+  "prerelease": true,
+  "body": "## 0.1.0 \u2014 2026-12-13 (beta)\n\nThe foundation of Simple Manager.\n\n- **Overview**: the operating system and version, desktop and session, processor, storage, memory, battery charge and health, and uptime, read live from the system. Also the firewall (firewalld, UFW, nftables, Windows Defender Firewall, macOS application firewall), SELinux/AppArmor, Secure Boot, the package managers and developer too",
+  "published_at": "2026-12-13T14:47:47Z",
+  "html_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/tag/v0.1.0",
+  "assets": [
+   {
+    "name": "latest-linux-arm64.yml",
+    "size": 714,
+    "digest": "sha256:80783a73122897b0f988f480901f006b472c393f4f59f40d68dbdbb1c37ee993",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.1.0/latest-linux-arm64.yml",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/874988824"
+   },
+   {
+    "name": "latest-linux.yml",
+    "size": 702,
+    "digest": "sha256:91cd28202746f108343b2d0c92418ede3d70f27d540385176babed3b8e4c6334",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.1.0/latest-linux.yml",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/874988826"
+   },
+   {
+    "name": "latest-mac.yml",
+    "size": 834,
+    "digest": "sha256:52b6aa65413ec1b10757bf7f62a85550e027b73841f144ff2d39caf3458bfff9",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.1.0/latest-mac.yml",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/874988868"
+   },
+   {
+    "name": "latest.yml",
+    "size": 357,
+    "digest": "sha256:bc604ade222321930a2a912cf89ad60eece12f2a8a20000b3f182a9598161f18",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.1.0/latest.yml",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/874988866"
+   },
+   {
+    "name": "release-meta.json",
+    "size": 3322,
+    "digest": "sha256:1e09a8e8713361fd09e26a3f8afbace489d1cda80fb8451689e2deedeb3dcf2e",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.1.0/release-meta.json",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/875018222"
+   },
+   {
+    "name": "release-meta.json.sig",
+    "size": 89,
+    "digest": "sha256:3ee7b153445b94846a774fcc785d046f8ba7fcdf1b16fb1b687b56c1f01f5f3a",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.1.0/release-meta.json.sig",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/875018230"
+   },
+   {
+    "name": "SHA256SUMS",
+    "size": 2021,
+    "digest": "sha256:f28e6e74d48e68b8b5be20fdc281fad3a01ec2852696e8818a320133f8b9fa2a",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.1.0/SHA256SUMS",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/875018223"
+   },
+   {
+    "name": "Simple-Manager-0.1.0-arm64-mac.zip",
+    "size": 117289277,
+    "digest": "sha256:d4d10c5844b881f794dcfb1fd15d5300ef46c3249e9855291dd9b03cd27a4be1",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.1.0/Simple-Manager-0.1.0-arm64-mac.zip",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/874988465"
+   },
+   {
+    "name": "Simple-Manager-0.1.0-arm64-mac.zip.blockmap",
+    "size": 123667,
+    "digest": "sha256:72b79407bc7a4a4d07f7705bdb7c60c9e69a979070e10f12282cc6cdb940e320",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.1.0/Simple-Manager-0.1.0-arm64-mac.zip.blockmap",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/874988468"
+   },
+   {
+    "name": "Simple-Manager-0.1.0-arm64.AppImage",
+    "size": 127893704,
+    "digest": "sha256:6905708e85f18049edd742d8300bf494fd2322d05faf8aca9828ed63aacbda50",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.1.0/Simple-Manager-0.1.0-arm64.AppImage",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/874988464"
+   },
+   {
+    "name": "Simple-Manager-0.1.0-arm64.dmg",
+    "size": 121204239,
+    "digest": "sha256:44e9c96b1d8b8caff5437bfde8c9414fb13cfd2e00f8989be087c3dd3f54a957",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.1.0/Simple-Manager-0.1.0-arm64.dmg",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/874988463"
+   },
+   {
+    "name": "Simple-Manager-0.1.0-arm64.dmg.blockmap",
+    "size": 129194,
+    "digest": "sha256:02c6d0084223b9e67a42635f9f6fc4fc31d67e669b2cad28785e4d66a7d882ea",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.1.0/Simple-Manager-0.1.0-arm64.dmg.blockmap",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/874988462"
+   },
+   {
+    "name": "Simple-Manager-0.1.0-mac.zip",
+    "size": 124535055,
+    "digest": "sha256:7ba6eee1ab102ba890941e3a079448fef6eddbef51f8cec8429bd886b285e798",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.1.0/Simple-Manager-0.1.0-mac.zip",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/874988491"
+   },
+   {
+    "name": "Simple-Manager-0.1.0-mac.zip.blockmap",
+    "size": 131778,
+    "digest": "sha256:a36949807867fea7bdaa50e6d97883611aeeaf4dea49747717d4db9c784dbb36",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.1.0/Simple-Manager-0.1.0-mac.zip.blockmap",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/874988492"
+   },
+   {
+    "name": "simple-manager-0.1.0.aarch64.rpm",
+    "size": 86413381,
+    "digest": "sha256:37418255d26817d0c7b11b809a45bf92502705851033098c18565cbcc175836a",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.1.0/simple-manager-0.1.0.aarch64.rpm",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/874988894"
+   },
+   {
+    "name": "Simple-Manager-0.1.0.AppImage",
+    "size": 126826739,
+    "digest": "sha256:71f4b4bfcbba01720fb3c6ae3f5bddd1c4446172fca42403c978af2b1d9e7556",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.1.0/Simple-Manager-0.1.0.AppImage",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/874988524"
+   },
+   {
+    "name": "Simple-Manager-0.1.0.dmg",
+    "size": 128454366,
+    "digest": "sha256:39e2341ce2e0d0be8b3482fdd4fcd0d8bdde85efac97a235fd7c9926bff3e45d",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.1.0/Simple-Manager-0.1.0.dmg",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/874988769"
+   },
+   {
+    "name": "Simple-Manager-0.1.0.dmg.blockmap",
+    "size": 136216,
+    "digest": "sha256:d3e81f3a00cd92c14c584a624536907b7edb45a0b649a795e26ed2fd54dc9854",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.1.0/Simple-Manager-0.1.0.dmg.blockmap",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/874988798"
+   },
+   {
+    "name": "simple-manager-0.1.0.x86_64.rpm",
+    "size": 91221949,
+    "digest": "sha256:d72cea4f5c1ba439ea6703f50d257c0c237787621aa22e95af863bcd9eb3670f",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.1.0/simple-manager-0.1.0.x86_64.rpm",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/874988907"
+   },
+   {
+    "name": "simple-manager-sbom.cdx.json",
+    "size": 6827,
+    "digest": "sha256:e3a13ae324599de85cad36938e0a89126c82d6018fdfc376c6ff02c14c2795c2",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.1.0/simple-manager-sbom.cdx.json",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/874989131"
+   },
+   {
+    "name": "Simple-Manager-Setup-0.1.0.exe",
+    "size": 238154307,
+    "digest": "sha256:a7700e548f6131a069c830bea826304799079a8db7a93b0fc557c16a32de936f",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.1.0/Simple-Manager-Setup-0.1.0.exe",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/874988796"
+   },
+   {
+    "name": "Simple-Manager-Setup-0.1.0.exe.blockmap",
+    "size": 250114,
+    "digest": "sha256:66fde5783fa12b5326f3ddba4a57668ebbdfe1b33ac835e9de1aff96786d3827",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.1.0/Simple-Manager-Setup-0.1.0.exe.blockmap",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/874988795"
+   },
+   {
+    "name": "simple-manager_0.1.0_amd64.deb",
+    "size": 102734828,
+    "digest": "sha256:424eaaa35953ea2c82724870baed0d00f2fb323c2cdc3a1c90ddba4b6d743643",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.1.0/simple-manager_0.1.0_amd64.deb",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/874989020"
+   },
+   {
+    "name": "simple-manager_0.1.0_arm64.deb",
+    "size": 96756908,
+    "digest": "sha256:5250cacfa927d0024d34ff0bb91c65500b84e830cd28d03002b9ff42e01e3c26",
+    "browser_download_url": "https://github.com/fleetwoodjohnr/simple-manager/releases/download/v0.1.0/simple-manager_0.1.0_arm64.deb",
+    "url": "https://api.github.com/repos/fleetwoodjohnr/simple-manager/releases/assets/874989113"
+   }
+  ]
+ }
+]

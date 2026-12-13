@@ -133,6 +133,37 @@ class UpdateTests(unittest.TestCase):
         self.assertEqual(packagekit.apt_source_paths(c), ["/etc/apt/sources.list", "/etc/apt/sources.list.d"])
         self.assertFalse(any(packagekit._on(c.get(k, "")) for k in packagekit.INSECURE_APT))
 
+    def test_package_files(self):
+        a = lambda pkgs, err=None, unv=lambda plan: {}: packagekit.assess_file("sm-gh", pkgs, err, {"sudo"}, set(), unv)["blocked"]
+        self.assertEqual(a([(11, "sm-gh;2-1;noarch;@commandline", "t")]), [])
+        self.assertEqual(a([(11, "sm-gh;2;all;local", "t"), (12, "cowsay;3;all;+auto:debian-stable-main", "c")]), [])
+        # A release holding another package: never, whatever it is.
+        self.assertIn("The file holds sudo, not sm-gh, so it isn't installed.", a([(11, "sudo;99-1;noarch;@commandline", "evil")]))
+        # apt: a file whose package isn't installed is "+manual:local"; a local-folder repository is "local" too.
+        self.assertEqual(a([(12, "sudo;99;all;+manual:local", "evil")], unv=lambda plan: 1 / 0), ["The file holds sudo, not sm-gh, so it isn't installed."])
+        self.assertEqual(a([(11, "sm-gh;3;all;local", "t"), (12, "dep;1;all;local", "d")], unv=lambda plan: {p["id"]: ("file:/r", "off") for p in plan})[-1:],
+                         ["The file holds dep, sm-gh, not sm-gh, so it isn't installed."])
+        self.assertIn("It would downgrade packages.", a([(20, "sm-gh;1-1;noarch;@commandline", "t")]))
+        self.assertIn("It wouldn't update the installed sm-gh.", a([(12, "sm-gh;2-1;x86_64;@commandline", "t")]))
+        self.assertIn("It would remove other packages: other.", a([(11, "sm-gh;2-1;noarch;@commandline", "t"), (15, "other;1;noarch;installed:fedora", "o")]))
+        # Dependencies from repositories are checked like any update; the file itself was checked by its checksum.
+        seen = []
+        b = a([(11, "sm-gh;2;all;local", "t"), (12, "dep;1;all;+auto:x", "d")], unv=lambda plan: seen.extend(p["name"] for p in plan) or {p["id"]: ("x", "off") for p in plan})
+        self.assertEqual(seen, ["dep"])
+        self.assertEqual(b, ["Signature checking is turned off for x, so dep can't be verified."])
+        self.assertEqual(a([], (50, "Local packages cannot be authenticated")), ["The package manager refused: Local packages cannot be authenticated"])
+        for bad in ({"path": "rel/x.rpm", "name": "a"}, {"path": "/x.rpm\n", "name": "a"}, {"path": "/a/../x.rpm", "name": "a"}, {"path": "/x.tar.gz", "name": "a"}, {"path": "/etc/hostname", "name": "a"}):
+            with self.assertRaises(packagekit.Error):
+                packagekit.check_file(bad)
+
+    def test_details_later(self):
+        pkgs = [(2, "a;2;noarch;updates", "a"), (8, "b;2;noarch;updates", "b")]
+        d = ("a;2;noarch;updates", [], [], [], [], ["CVE-2026-1"], 0, "Fixes", "", 0, "2026-12-01", "")
+        a, b = packagekit.describe_updates(pkgs, [d], {}, {"a;2;noarch;updates"})
+        self.assertEqual((a["name"], a["later"], a["security"], a["notes"]), ("a", False, "yes", "Fixes"))
+        self.assertEqual((b["name"], b["later"], b["security"]), ("b", True, "yes"))  # still known from the package's own type
+        self.assertFalse(packagekit.describe_updates(pkgs, [], {})[0]["later"])
+
     def test_unverified_messages(self):
         b = packagekit.assess_update(["x;2;noarch;gone"], [(11, "x;2;noarch;gone", "x")], None, set(), set(), lambda plan: {p["id"]: (p["repo"], "unknown") for p in plan})["blocked"]
         self.assertEqual(b, ["Simple Manager couldn't confirm that gone checks signatures, so x can't be verified."])

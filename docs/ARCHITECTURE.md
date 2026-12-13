@@ -21,7 +21,7 @@
   simple-manager-helper (root, Linux, M2)
 ```
 
-In 0.3.0 `sm-py` has firewalld zones and PackageKit removal plans and removals (`py/packagekit.py`); the helper has `nft-state`; `sm-native inventory` lists installed apps on every system. `sm-native` is run once per scan (it is a command, not a long-running process) from `resources/native/`, built for the app's architecture.
+In 0.3.0 `sm-py` has firewalld zones and PackageKit removal plans and removals (`py/packagekit.py`); the helper has `nft-state`; `sm-native inventory` lists installed apps on every system; `sm-native github` and `sm-native verify` choose a release file and check checksums from release lists the main process fetched (`src/main/github.ts`), never touching the network themselves. `sm-native` is run once per scan (it is a command, not a long-running process) from `resources/native/`, built for the app's architecture.
 
 - **Renderer.** UI only. It cannot read files, run programs or reach the network: every request goes through a typed IPC call. Its CSP has `connect-src 'self'`.
 - **Main process.** Runs as the user, always. Validates every IPC argument again (`store.sanitizeSettings`, explicit format checks). Starts programs only through `exec.ts`: absolute paths from administrator-owned folders, argv arrays, a fixed environment and a timeout.

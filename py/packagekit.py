@@ -23,6 +23,7 @@ import configparser
 import os
 import re
 import subprocess
+import time
 
 from gi.repository import Gio, GLib
 
@@ -44,6 +45,7 @@ RESTART = {2: "app", 3: "session", 4: "system", 5: "session", 6: "system"}
 EXIT_SUCCESS = 1
 ERROR_NOT_AUTHORIZED = 48
 READ_TIMEOUT = 300  # seconds, for resolving and simulating
+DETAIL_BUDGET = 20  # seconds of release notes while listing updates
 MAX_LEVELS = 25  # of packages needing packages needing the selection
 
 # A package name as package managers allow it: no spaces, no ';' (it separates package-id fields), no leading '-'.
@@ -519,8 +521,9 @@ def security_of(info, cves):
     return "unknown" if info == INFO_AVAILABLE else "no"
 
 
-def describe_updates(packages, details, installed):
-    """GetUpdates' packages + GetUpdateDetail's details + installed versions ({(name, arch): version}) → the list."""
+def describe_updates(packages, details, installed, asked=None):
+    """GetUpdates' packages + GetUpdateDetail's details + installed versions ({(name, arch): version}) → the list.
+    `asked`: the ids whose details were asked for (default: all); the others are marked `later`."""
     by_id = {d[0]: d for d in details}
     out = []
     for info, pid, summary in packages:
@@ -528,6 +531,7 @@ def describe_updates(packages, details, installed):
         d = by_id.get(pid)
         cves = list(d[5]) if d else []
         out.append({
+            "later": asked is not None and pid not in asked,
             **p,
             "summary": summary,
             "installed": installed.get((p["name"], p["arch"])),
@@ -554,20 +558,41 @@ def _updates(force):
     if r["error"]:
         raise Error("failed", r["error"][1].strip())
     ids = [pid for _i, pid, _s in r["packages"]]
-    details = []
-    for i in range(0, len(ids), 200):
-        d = yield ("GetUpdateDetail", "(as)", (ids[i:i + 200],), False)
+    # Release notes within a time budget: apt's backend downloads each changelog (about 2 s a package on Ubuntu), so
+    # with many updates the rest are read when the update is opened (packages.update_detail).
+    details, asked, n, start = [], set(), 10, time.monotonic()
+    while len(asked) < len(ids) and time.monotonic() - start < DETAIL_BUDGET:
+        chunk, t = ids[len(asked):len(asked) + n], time.monotonic()
+        d = yield ("GetUpdateDetail", "(as)", (chunk,), False)
         details += d.get("details", [])
+        asked.update(chunk)
+        n = min(n * 4, 200) if time.monotonic() - t < 2 else n
     names = sorted({split_id(pid)["name"] for pid in ids})
     installed = {}
     if names:
         inst = yield ("Resolve", "(tas)", (FILTER_INSTALLED, names), False)
         installed = {(split_id(pid)["name"], split_id(pid)["arch"]): split_id(pid)["version"] for _i, pid, _s in inst["packages"]}
-    return {"updates": describe_updates(r["packages"], details, installed), "refresh_problem": refresh}
+    return {"updates": describe_updates(r["packages"], details, installed, asked), "refresh_problem": refresh}
 
 
 def list_updates(params, done):
     drive(_updates(params.get("force") is True), done)
+
+
+def _update_detail(pid):
+    d = yield ("GetUpdateDetail", "(as)", ([pid],), False)
+    found = [x for x in d.get("details", []) if x[0] == pid]
+    if not found:
+        return None
+    x = found[0]
+    return {"cves": list(x[5]), "bugs": list(x[4]), "restart": RESTART.get(x[6]), "notes": (x[7] or x[8] or "").strip()[:4000], "issued": x[10]}
+
+
+def update_detail(params, done):
+    pid = params.get("id")
+    if not isinstance(pid, str) or not ID_RE.fullmatch(pid):
+        raise Error("bad-request", "not a package-id")
+    drive(_update_detail(pid), done)
 
 
 def assess_update(selected, packages, error, protected, essential, unverified=lambda plan: {}, kernel=None):
@@ -654,6 +679,81 @@ def _update(ids, expect):
         "error": r["error"][1].strip() if r["error"] else None,
         "restart": restart,
     }
+
+
+# Package files (a verified GitHub release download): `InstallFiles` installs whatever package the file names, so
+# a release could hold "sudo 99". Only an update of the very package already installed is allowed.
+FILE_DATA = {"@commandline", "local"}  # dnf5 and apt mark the file's own package with these (apt: "+manual:local" too)
+FILE_RE = re.compile(r"^/[^\0-\x1f\x7f]{1,4000}\.(rpm|deb)$")
+
+
+def _from_file(pid):
+    return (pid.split(";") + ["", "", "", ""])[3].rsplit(":", 1)[-1] in FILE_DATA
+
+
+def assess_file(name, packages, error, protected, essential, unverified=lambda plan: {}, kernel=None):
+    # apt also calls a repository in a local folder "local": only the package named like the installed one is taken to
+    # be the file (checked by its checksum); everything else goes through the repository check.
+    files = [pid for _i, pid, _s in packages if _from_file(pid)]
+    held = sorted({split_id(pid)["name"] for pid in files})
+    check = (lambda plan: unverified([p for p in plan if not (_from_file(p["id"]) and p["name"] == name)])) if held == [name] else (lambda plan: {})
+    result = assess_update(files, packages, error, protected, essential, check, kernel)
+    if error:
+        return result
+    blocked = result["blocked"]
+    if held != [name]:
+        blocked.append(f"The file holds {', '.join(held) or 'no package'}, not {name}, so it isn't installed.")
+    elif not any(p["action"] == "update" and _from_file(p["id"]) for p in result["plan"]):
+        blocked.append(f"It wouldn't update the installed {name}.")
+    gone = sorted({p["name"] for p in result["plan"] if p["action"] == "remove"})
+    if gone:
+        blocked.append(f"It would remove other packages: {', '.join(gone)}.")
+    return result
+
+
+def check_file(params):
+    path, name = params.get("path"), params.get("name")
+    if not isinstance(path, str) or not FILE_RE.fullmatch(path) or ".." in path.split("/") or not os.path.isfile(path):
+        raise Error("bad-request", "not a package file")
+    if not isinstance(name, str) or not NAME_RE.fullmatch(name):
+        raise Error("bad-request", "not a package name")
+    return path, name
+
+
+def _plan_file(path, name):
+    sim = yield ("InstallFiles", "(tas)", (FLAG_SIMULATE, [path]), False)
+    names = {split_id(pid)["name"] for _i, pid, _s in sim["packages"]}
+    return assess_file(name, sim["packages"], sim["error"], dnf_protected(), dpkg_essential(names), unverified_sources)
+
+
+def plan_file(params, done):
+    drive(_plan_file(*check_file(params)), done)
+
+
+def _install_file(path, name, expect):
+    plan = yield from _plan_file(path, name)
+    if plan["blocked"]:
+        raise Error("blocked", " ".join(plan["blocked"]), plan)
+    if sorted(p["id"] for p in plan["plan"]) != sorted(expect):
+        raise Error("changed", "What this update would do has changed since you reviewed it. Review it again.", plan)
+    version = next(p["version"] for p in plan["plan"] if _from_file(p["id"]))
+    # Not only-trusted: a downloaded file has no repository signature (its checksum was verified instead), so
+    # PackageKit asks for an administrator password every time.
+    r = yield ("InstallFiles", "(tas)", (0, [path]), True)
+    if r["error"] and r["error"][0] == ERROR_NOT_AUTHORIZED:
+        raise Error("not-authorized", "Not updated: the administrator password was not given.")
+    after = yield ("Resolve", "(tas)", (FILTER_INSTALLED, [name]), False)
+    now = {split_id(pid)["version"] for _i, pid, _s in after["packages"]}
+    return {"updated": version in now, "version": version, "error": r["error"][1].strip() if r["error"] else None,
+            "restart": sorted({RESTART[t] for t, _pid in r.get("restart", []) if t in RESTART})}
+
+
+def install_file(params, done):
+    path, name = check_file(params)
+    expect = params.get("expect")
+    if not isinstance(expect, list) or not expect or not all(isinstance(x, str) for x in expect):
+        raise Error("bad-request", "expect must list the package-ids of the reviewed plan")
+    drive(_install_file(path, name, expect), done)
 
 
 def update(params, done):
