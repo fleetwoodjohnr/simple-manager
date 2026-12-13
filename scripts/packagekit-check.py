@@ -182,6 +182,16 @@ check("right password: updated and verified", res.get("updated") == [updates[sig
 r = ask("packages.updates")
 check(f"{signed} is no longer offered; {unsigned} still is", signed not in {u["name"] for u in r["result"]["updates"]} and unsigned in {u["name"] for u in r["result"]["updates"]}, r)
 
+# Release notes read on demand (the list skips them after its time budget)
+r = ask("packages.update_detail", id=updates[unsigned]["id"])
+check("release notes for one update can be read on their own", "error" not in r and (r["result"] is None or isinstance(r["result"].get("notes"), str)), r)
+# Who else offers a package: a GitHub release file may replace it only when no repository does
+r = ask("packages.origin", name="sm-gh")
+check("sm-gh, installed from a file, is offered by no repository", r.get("result") == {"offered_by": []}, r)
+r = ask("packages.origin", name=unsigned)
+check(f"{unsigned}, installed from a file, is also offered by a repository", len(r.get("result", {}).get("offered_by", [])) > 0, r)
+print(f"     {unsigned}: {r['result']['offered_by']}")
+
 # Package files: a verified GitHub download, which only updates the package of the same name (/files, made by the
 # container script: sm-gh 1 and 3 around the installed 2, and a file that calls itself sudo 99)
 files = sorted(os.listdir("/files"))

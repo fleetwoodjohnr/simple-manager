@@ -30,7 +30,7 @@ Legend: **✅ Implemented** (tested on that platform) · **🧪 Implemented, CI-
 | Applications: remove Flatpak, cargo, pipx, npm (home) | ✅ cargo (e2e, stand-in tool) · Flatpak, pipx, npm: 🧪 | 🧪 cargo, pipx, npm | 🧪 cargo, pipx, npm |
 | Applications: Flatpak sandbox permissions (your overrides) | ✅ | — | — |
 | Applications: other removals | 🧪 Snap · AppImage to Trash | 🧪 winget | 🧪 Homebrew · app bundles to Trash |
-| Updates: system packages (PackageKit) | ✅ (Fedora/dnf5 and Debian/apt in containers) | — | — |
+| Updates: system packages (PackageKit) | ✅ (Fedora/dnf5 and Debian/apt in containers) · other package managers (RHEL 9 dnf4, zypper, pacman): listed, but every update is blocked because Simple Manager can't confirm their repositories check signatures | — | — |
 | Updates: Flatpak | ✅ user installs (e2e) · system installs 🧪 | — | — |
 | Updates: Homebrew | — | — | 🧪 |
 | Updates: GitHub and Simple Suite apps | ✅ AppImage (e2e) · rpm/deb through PackageKit (containers) | 🧪 listed only | 🧪 listed only |

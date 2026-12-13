@@ -55,10 +55,11 @@ export function target(a: InstalledApp, platform: NodeJS.Platform = process.plat
   if (a.nativeId === 'simple-manager' || a.name === 'Simple Manager') return no('Simple Manager updates itself (Settings → Simple Manager updates).')
   switch (a.source) {
     case 'rpm':
-      if (a.repository && a.repository !== '@commandline') return no(`Its updates come from the ${a.repository} repository.`)
+      // Only a package dnf says came from a file: an unknown origin (dnf busy, rpm-ostree, zypper) is not taken as one.
+      if (a.repository !== '@commandline') return no(a.repository ? `Its updates come from the ${a.repository} repository.` : 'Simple Manager couldn’t tell where it was installed from, so it won’t replace it with a release file.')
       return { format: 'rpm', how: platform === 'linux' ? 'packagekit' : null, refused: null, note: null }
-    case 'dpkg':
-      return { format: 'deb', how: platform === 'linux' ? 'packagekit' : null, refused: null, note: 'If a repository also provides it, the package manager may update it too.' }
+    case 'dpkg': // apt doesn't record where a package came from: repoRefusal asks it which sources offer the package
+      return { format: 'deb', how: platform === 'linux' ? 'packagekit' : null, refused: null, note: null }
     case 'app_image':
       if (!a.path || a.path === process.env.APPIMAGE) return no('Its file could not be found.')
       return { format: 'appimage', how: 'appimage', refused: null, note: null }
@@ -72,6 +73,18 @@ export function target(a: InstalledApp, platform: NodeJS.Platform = process.plat
       return no(`Its updates come from ${a.source === 'flatpak' ? 'Flatpak' : a.source === 'snap' ? 'the Snap Store' : 'Homebrew'}.`)
     default:
       return no('Simple Manager can’t tell how it was installed, so it can’t replace it with a release file.')
+  }
+}
+
+/** Why a package can't take release files: a repository also offers it (its package manager would update it too),
+ * or that couldn't be checked. Null for anything that isn't a system package. */
+export async function repoRefusal(a: InstalledApp, t: Target): Promise<string | null> {
+  if (t.how !== 'packagekit') return null
+  try {
+    const r = await call<{ offered_by: string[] }>('packages.origin', { name: a.nativeId }, 2 * 60_000)
+    return r.offered_by.length ? `A repository also offers it (${r.offered_by.slice(0, 3).join('; ')}), so its package manager keeps it up to date.` : null
+  } catch (e) {
+    return `Simple Manager couldn’t check whether a repository also offers it: ${(e as Error).message}`
   }
 }
 
@@ -215,20 +228,26 @@ const mb = (n: number | null) => (n === null ? null : `${(n / 1e6).toFixed(1)} M
 export async function items(apps: InstalledApp[]): Promise<{ items: UpdateItem[]; problems: string[] }> {
   const wanted: { a: InstalledApp; g: Pick<GithubApp, 'repo' | 'channel' | 'pattern' | 'version'> }[] = []
   const mine = await tracked()
+  const problems: string[] = []
   for (const g of mine) {
     const a = apps.find((x) => x.id === g.appId)
     if (a) wanted.push({ a, g })
+    else problems.push(`${g.name} (github.com/${g.repo}): it isn’t on this computer any more, or was moved. Remove it under GitHub apps and add it again.`)
   }
   for (const a of apps) {
     const repo = a.github ?? ''
     if (SUITE[repo] && (a.source === 'app_image' || a.nativeId === SUITE[repo]) && !wanted.some((w) => w.a.id === a.id)) wanted.push({ a, g: { repo, channel: 'stable', pattern: null, version: null } })
   }
   const out: UpdateItem[] = []
-  const problems: string[] = []
   found.clear()
   for (const { a, g } of wanted) {
     const t = target(a)
     if (t.refused) continue
+    const refusal = await repoRefusal(a, t)
+    if (refusal) {
+      problems.push(`${a.name}: ${refusal}`)
+      continue
+    }
     const installed = g.version ?? (a.version ? upstreamVersion(a.version, a.source) : null)
     if (!installed) {
       problems.push(`${a.name}: its installed version is unknown. Set it under GitHub apps to get updates.`)
@@ -256,7 +275,7 @@ export async function items(apps: InstalledApp[]): Promise<{ items: UpdateItem[]
         issued: c.published_at,
         size: mb(c.asset.size),
         links: c.html_url ? [c.html_url] : [],
-        blocked: t.how ? null : 'Simple Manager can’t install release files on this system yet. Get it from the release page.',
+        blocked: !c.asset.sha256 && !c.asset.sums_url ? `The project publishes no checksum for ${c.asset.name}, so Simple Manager can’t check it.` : t.how ? null : 'Simple Manager can’t install release files on this system yet. Get it from the release page.',
         skipped: false,
         experimental: process.platform !== 'linux'
       })
@@ -300,6 +319,7 @@ export async function plan(chosen: UpdateItem[], group: UpdatePlanGroup): Promis
         await fs.access(path.dirname(old), fs.constants.W_OK).catch(() => {
           throw new Error(`You can’t write to ${path.dirname(old)}.`)
         })
+        if (dest !== old && (await fs.lstat(dest).then(() => true, () => false))) throw new Error(`${dest} already exists; Simple Manager won’t overwrite it.`)
         if (dest !== old) group.notes.push(`${item.name}: ${path.basename(old)} is replaced by ${f.choice.asset.name} and moved to the Trash. Shortcuts that point to the old file need updating.`)
         steps.push({ item, found: f, file, sha256, dest })
       } else group.blocked.push(`${item.name}: ${item.blocked}`)
@@ -310,7 +330,8 @@ export async function plan(chosen: UpdateItem[], group: UpdatePlanGroup): Promis
   return steps
 }
 
-/** Installs each checked file; null when everything ran (checking again decides what was installed). */
+/** Installs each checked file; null only when every one is proven installed (PackageKit's installed version; the
+ * AppImage's checksum in place). */
 export async function install(steps: Step[]): Promise<string | null> {
   const problems: string[] = []
   for (const s of steps) {
@@ -318,21 +339,41 @@ export async function install(steps: Step[]): Promise<string | null> {
       if ((await sha256Of(s.file)) !== s.sha256) throw new Error('The downloaded file changed after it was checked.')
       if (s.expect) {
         const r = await call<{ updated: boolean; error: string | null }>('packages.install_file', { path: s.file, name: s.found.app.nativeId, expect: s.expect }, 4 * 60 * 60_000)
-        if (!r.updated) problems.push(`${s.item.name}: ${r.error ?? 'not installed.'}`)
+        if (!r.updated) throw new Error(r.error ?? 'not installed.')
       } else if (s.dest) {
         const old = s.found.app.path!
         const tmp = path.join(path.dirname(s.dest), `.${path.basename(s.dest)}.sm-new`)
         await fs.copyFile(s.file, tmp)
         await fs.chmod(tmp, 0o755)
         await fs.rename(tmp, s.dest)
+        if ((await sha256Of(s.dest)) !== s.sha256) throw new Error(`${s.dest} isn’t the checked file.`)
+        await follow(s.found.app, s.dest, s.found.choice.tag)
         if (s.dest !== old) await shell.trashItem(old)
       }
+      cache.delete(s.found.repo) // the check that follows reads the releases again
+      await fs.rm(s.file, { force: true })
     } catch (e) {
       const err = e as Error
       problems.push(`${s.item.name}: ${err instanceof SidecarError && err.code === 'not-authorized' ? 'the administrator password was not given.' : err.message}`)
     }
   }
   return problems.length ? problems.join(' ') : null
+}
+
+/** Keeps tracking an AppImage after its update gave it a new file name (its id ends with its path); a version the
+ * user typed becomes the new one. */
+export function movedId(id: string, oldPath: string, newPath: string): string | null {
+  return id.endsWith(oldPath) ? id.slice(0, id.length - oldPath.length) + newPath : null
+}
+
+async function follow(a: InstalledApp, dest: string, tag: string): Promise<void> {
+  const apps = await tracked()
+  const g = apps.find((x) => x.appId === a.id)
+  const id = movedId(a.id, a.path ?? '', dest)
+  if (!g || !id) return
+  g.appId = id
+  if (g.version) g.version = tag
+  await save(apps)
 }
 
 // --- Adding and removing apps (the GitHub apps dialog)
@@ -353,8 +394,10 @@ export async function lookup(input: unknown): Promise<Checked<GithubLookup>> {
     .map((a) => ({ id: a.id, name: a.name, source: a.source, version: a.version, matches: a.github === repo }))
   const chosen = apps.find((a) => a.id === q.appId) ?? apps.find((a) => a.github === repo) ?? null
   const t = chosen ? target(chosen) : null
+  const refusal = chosen && t ? await repoRefusal(chosen, t) : null
   const version = typeof q.version === 'string' && q.version.trim() ? q.version.trim() : chosen?.version ? upstreamVersion(chosen.version, chosen.source) : null
   try {
+    if (refusal) throw new Error(refusal)
     const c = await choose(repo, { channel, pattern, format: t?.format ?? null, installed: version })
     if (t?.format && c.asset.format !== t.format) throw new Error(`${c.asset.name} isn’t ${t.format === 'appimage' ? 'an AppImage' : `a .${t.format} package`}, which is how ${chosen!.name} is installed. Change the file pattern.`)
     const sums = c.asset.sha256 ? 'GitHub’s digest' + (c.asset.sums_url ? ' (and the release’s checksum list, when updating)' : '') : c.asset.sums_url ? 'the release’s checksum list' : null
@@ -370,6 +413,8 @@ export async function add(input: unknown): Promise<Checked<GithubApp[]>> {
   const inv = await inventory()
   const a = inv.ok ? inv.value.apps.find((x) => x.id === q.appId) : undefined
   if (!repo || !a || !eligible(a)) return { ok: false, message: 'Choose a GitHub project and an installed app it updates.' }
+  const refusal = await repoRefusal(a, target(a))
+  if (refusal) return { ok: false, message: `${a.name}: ${refusal}` }
   const g: GithubApp = {
     repo,
     appId: a.id,

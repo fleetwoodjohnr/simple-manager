@@ -164,6 +164,14 @@ class UpdateTests(unittest.TestCase):
         self.assertEqual((b["name"], b["later"], b["security"]), ("b", True, "yes"))  # still known from the package's own type
         self.assertFalse(packagekit.describe_updates(pkgs, [], {})[0]["later"])
 
+    def test_apt_policy(self):
+        policy = lambda *table: "hello:\n  Installed: 0.1\n  Candidate: 2.10-5\n  Version table:\n" + "\n".join(table) + "\n"
+        # Debian 13 container: a deb installed from a file, and one that shadows an archive package
+        self.assertEqual(packagekit.parse_apt_policy(policy(" *** 2 100", "        100 /var/lib/dpkg/status")), [])
+        self.assertEqual(packagekit.parse_apt_policy(policy("     2.10-5 500", "        500 http://deb.debian.org/debian trixie/main amd64 Packages", " *** 0.1 100", "        100 /var/lib/dpkg/status")),
+                         ["http://deb.debian.org/debian trixie/main amd64 Packages"])
+        self.assertEqual(packagekit.parse_apt_policy(policy("     2 500", "        500 file:/unsigned ./ Packages", " *** 1 100", "        100 /var/lib/dpkg/status")), ["file:/unsigned ./ Packages"])
+
     def test_unverified_messages(self):
         b = packagekit.assess_update(["x;2;noarch;gone"], [(11, "x;2;noarch;gone", "x")], None, set(), set(), lambda plan: {p["id"]: (p["repo"], "unknown") for p in plan})["blocked"]
         self.assertEqual(b, ["Simple Manager couldn't confirm that gone checks signatures, so x can't be verified."])

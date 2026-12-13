@@ -20,11 +20,11 @@ Before adding, the dialog shows the latest usable release, the file, why it was 
 
 | Installed as | Update | Asks for a password |
 |---|---|---|
-| RPM installed from a downloaded file (`@commandline`) | PackageKit installs the release's RPM | yes, every time |
-| deb | PackageKit installs the release's deb (if a repository also provides the package, apt may update it too) | yes, every time |
-| AppImage | the new file next to the old one, under the release's file name; the old one to the Trash | no |
+| RPM that dnf says came from a downloaded file (`@commandline`), offered by no repository | PackageKit installs the release's RPM | yes, every time |
+| deb offered by no repository (`apt-cache policy` lists only what is installed) | PackageKit installs the release's deb | yes, every time |
+| AppImage | the new file next to the old one, under the release's file name (never over a different file already there); the old one to the Trash; Simple Manager keeps following it under the new name | no |
 | Windows or macOS app | listed only (experimental): get it from the release page | — |
-| RPM from a repository, Flatpak, Snap, Homebrew | not offered: those update themselves | — |
+| RPM or deb that a repository also offers, an RPM whose origin dnf can't tell, Flatpak, Snap, Homebrew | not offered: its own package manager keeps it up to date (or that can't be confirmed) | — |
 | Simple Manager | not offered: it updates itself with its own signed release information | — |
 
 ## Simple Suite apps
@@ -38,8 +38,12 @@ Checked without adding them, on the stable channel: Simple Cell, Docs, Viz, CAD,
 3. The checksum: GitHub's digest and the release's checksum list (`SHA256SUMS`, `<file>.sha256`, `checksums.txt`) must agree when both exist (`verified_sha`); one of them is required.
 4. The download goes to `downloads/` in Simple Manager's data folder (owner-only), is hashed while it arrives and deleted if it doesn't match, and is hashed again right before installing.
 5. Packages: PackageKit simulates the install first. Refused: a file holding any other package than the installed one, anything that isn't an update of it (including a different architecture), downgrades, removals, and dependencies from repositories without signature checks. The real install runs only if a fresh simulation equals the reviewed one.
-6. Afterwards a fresh app scan decides whether the update is installed.
+6. An update counts as installed only with proof: PackageKit's installed version afterwards, or the AppImage's checksum in its place. The checked download is then deleted, and a fresh check of the release list follows.
 
 ## Not yet
 
-Private repositories (needs a token you give, kept with the system's secret storage), installing on Windows and macOS, update frequency and automatic updates (M4, later parts).
+- Private repositories (needs a token you give, kept with the system's secret storage).
+- Release signatures and trusted signing keys: downloads are trusted on GitHub's digest and the release's checksum list. Simple Suite apps that publish signed release information (Simple Vault's `release-meta.json`) aren't checked against their keys yet.
+- Coordinating with an app's own updater: nothing stops an app from updating itself at the same moment (PackageKit's lock keeps package installs one at a time).
+- Recognizing Simple Suite apps on Windows and macOS (only RPMs, debs and AppImages on Linux), and installing release files there.
+- Update frequency and automatic updates (M4, later parts).

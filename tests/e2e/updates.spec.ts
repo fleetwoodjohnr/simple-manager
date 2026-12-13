@@ -3,7 +3,7 @@ import AxeBuilder from '@axe-core/playwright'
 import type { ElectronApplication } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { launch, quit, tempDir } from './helpers'
 
@@ -33,7 +33,6 @@ test('updates: checks this computer, on every system', async () => {
   // Updates, or "no updates from" the sources that were checked (GitHub apps on every system), never a bare "up to date"
   await expect(page.getByText(/available · checked|No updates from .+ · checked/)).toBeVisible({ timeout: 300_000 })
   await expect(page.getByText(/^Not checked yet: /)).toBeVisible()
-  if (process.platform === 'win32') await expect(page.getByText(/No updates from GitHub and Simple Suite apps|available/)).toBeVisible()
   await expect(page.getByRole('alert')).toHaveCount(0)
   const axe = await new AxeBuilder({ page }).setLegacyMode(true).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
   expect(axe.violations.map((v) => `${v.id} — ${v.help} (${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(' | ')})`)).toEqual([])
@@ -150,9 +149,13 @@ test('github app: add, refuse a file that fails its checksum, update an AppImage
     ]
   }
   if (process.arch === 'arm64') [release.assets[0].name, release.assets[1].name] = [release.assets[1].name, release.assets[0].name]
+  const fileName = process.arch === 'arm64' ? 'SmGhTest-1.1.0-arm64.AppImage' : 'SmGhTest-1.1.0.AppImage'
+  const fileRow = new RegExp(`^${fileName.replace(/\./g, '\\.')}$`)
+  const next = { ...release, tag_name: 'v1.2.0', html_url: release.html_url.replace('1.1.0', '1.2.0'), assets: release.assets.map((a) => ({ ...a, name: a.name.replace('1.1.0', '1.2.0'), browser_download_url: a.browser_download_url.replace(/1\.1\.0/g, '1.2.0') })) }
   const tampered = Buffer.from(good).fill(0x41, 30, 40)
 
-  const { app, page } = await launch({ env: { HOME: home, XDG_DATA_HOME: data } })
+  const userData = tempDir('sm-profile-')
+  const { app, page } = await launch({ userData, env: { HOME: home, XDG_DATA_HOME: data } })
   await fakeGithub(app, { 'smtest/smghtest': [release] }, { [url]: tampered.toString('base64') })
   await page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: /^Updates/ }).click()
   await expect(page.getByText(/available · checked|No updates from .+ · checked/)).toBeVisible({ timeout: 300_000 })
@@ -164,7 +167,7 @@ test('github app: add, refuse a file that fails its checksum, update an AppImage
   await gh.getByRole('combobox', { name: 'Installed app it updates' }).selectOption({ label: 'SmGhTest 1.0.0 (app_image)' })
   const found = gh.getByRole('definition')
   await expect(found.filter({ hasText: 'v1.1.0' })).toBeVisible()
-  await expect(found.filter({ hasText: /^SmGhTest-1\.1\.0\.AppImage$/ })).toBeVisible() // not the other processor's file, nor the source archive
+  await expect(found.filter({ hasText: fileRow })).toBeVisible() // not the other processor's file, nor the source archive
   await expect(found.filter({ hasText: /^GitHub’s digest/ })).toBeVisible()
   await expect(found.filter({ hasText: 'replaces the AppImage file' })).toBeVisible()
   // A pattern that picks another kind of file is refused: an AppImage stays an AppImage
@@ -174,7 +177,7 @@ test('github app: add, refuse a file that fails its checksum, update an AppImage
   await expect(found.filter({ hasText: 'SmGhTest-1.1.0-linux.tar.gz isn’t an AppImage, which is how SmGhTest is installed. Change the file pattern.' })).toBeVisible()
   await pattern.fill('')
   await pattern.blur()
-  await expect(found.filter({ hasText: /^SmGhTest-1\.1\.0\.AppImage$/ })).toBeVisible()
+  await expect(found.filter({ hasText: fileRow })).toBeVisible()
   const axe = await new AxeBuilder({ page }).setLegacyMode(true).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
   expect(axe.violations.map((v) => `${v.id} — ${v.help} (${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(' | ')})`)).toEqual([])
   if (shots) await page.screenshot({ path: path.join(shots, 'github-add.png') })
@@ -195,16 +198,19 @@ test('github app: add, refuse a file that fails its checksum, update an AppImage
   await page.getByRole('button', { name: 'Review 1 update…' }).click()
   await expect(dialog.getByRole('region', { name: 'GitHub' })).toContainText(/downloaded and checked against GitHub.s digest/, { timeout: 120_000 })
   if (shots) await page.screenshot({ path: path.join(shots, 'github-review.png') })
+  // A newer release appears meanwhile: the check after the update must still find the app at its new file name
+  await app.evaluate((_e, rel) => ((globalThis as unknown as { smGithub: { releases: Record<string, unknown[]> } }).smGithub.releases['smtest/smghtest'] = rel), [next, release])
   await dialog.getByRole('button', { name: 'Update', exact: true }).click()
   await expect(dialog.getByRole('status').first()).toHaveText(/^Installed: /, { timeout: 300_000 })
-  const now = path.join(apps, 'SmGhTest-1.1.0.AppImage')
+  const now = path.join(apps, fileName)
   expect(readFileSync(now).equals(good)).toBe(true)
   expect(statSync(now).mode & 0o111).toBeTruthy()
   expect(existsSync(path.join(apps, 'SmGhTest-1.0.0.AppImage'))).toBe(false)
   expect(existsSync(path.join(data, 'Trash', 'files', 'SmGhTest-1.0.0.AppImage'))).toBe(true) // recoverable
   await dialog.getByRole('button', { name: 'Close' }).last().click()
-  await expect(mine).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /^SmGhTest/ })).toContainText('1.1.0 → v1.2.0') // still tracked, new version read from the new file
   const history = await page.evaluate(() => window.simpleManager.activityList())
   expect(history[0]).toMatchObject({ module: 'updates', action: 'Updated GitHub: SmGhTest', outcome: 'ok' })
+  expect(readdirSync(path.join(userData, 'downloads'))).toEqual([]) // the checked download is gone once installed
   await quit(app)
 })

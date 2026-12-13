@@ -56,6 +56,7 @@ DNF5_CONF_DIRS = ["/usr/share/dnf5/libdnf.conf.d", "/etc/dnf/libdnf.conf.d"]
 DNF_CONF_FILES = ["/etc/dnf/dnf.conf"]
 APT_GET = "/usr/bin/apt-get"
 APT_CONFIG = "/usr/bin/apt-config"
+APT_CACHE = "/usr/bin/apt-cache"
 DNF5 = "/usr/bin/dnf5"
 # A package-id PackageKit gave us: name;version;arch;data
 ID_RE = re.compile(r"^[A-Za-z0-9_+.@:][A-Za-z0-9_+.@:~-]{0,255};[A-Za-z0-9_.+:~^-]{1,128};[A-Za-z0-9_]{0,32};[A-Za-z0-9_.:@+-]{0,256}$")
@@ -709,6 +710,46 @@ def assess_file(name, packages, error, protected, essential, unverified=lambda p
     if gone:
         blocked.append(f"It would remove other packages: {', '.join(gone)}.")
     return result
+
+
+def parse_apt_policy(text):
+    """`apt-cache policy <name>` → the sources offering it besides dpkg's status file (what is installed)."""
+    out, table = set(), False
+    for line in text.splitlines():
+        if line.strip() == "Version table:":
+            table = True
+            continue
+        m = re.match(r"^\s{6,}\d+ (.+)$", line) if table else None  # source lines are indented deeper than versions
+        if m and m.group(1).strip() != "/var/lib/dpkg/status":
+            out.add(m.group(1).strip())
+    return sorted(out)
+
+
+def _origin(name):
+    # Who else offers this package: a release file may replace it only when no repository does (else the package
+    # manager would update it too, and the two would fight). apt: its own policy; dnf: PackageKit's Resolve.
+    if os.path.exists(APT_CACHE):
+        try:
+            r = subprocess.run([APT_CACHE, "policy", "--", name], capture_output=True, text=True, timeout=60, env={"PATH": "/usr/bin:/bin", "LC_ALL": "C.UTF-8"})
+        except (OSError, subprocess.SubprocessError) as e:
+            raise Error("failed", f"Couldn't ask apt where {name} comes from: {e}")
+        if r.returncode != 0 or "Installed:" not in r.stdout:
+            raise Error("failed", f"Couldn't ask apt where {name} comes from.")
+        return {"offered_by": parse_apt_policy(r.stdout)}
+    r = yield ("Resolve", "(tas)", (0, [name]), False)
+    if r["error"]:
+        raise Error("failed", r["error"][1].strip())
+    ids = [pid for _i, pid, _s in r["packages"]]
+    if not any(pid.split(";")[3].startswith("installed") for pid in ids):
+        raise Error("failed", f"{name} isn't installed.")
+    return {"offered_by": sorted({split_id(pid)["repo"] or pid.split(";")[3] for pid in ids if not pid.split(";")[3].startswith("installed")})}
+
+
+def origin(params, done):
+    name = params.get("name")
+    if not isinstance(name, str) or not NAME_RE.fullmatch(name):
+        raise Error("bad-request", "not a package name")
+    drive(_origin(name), done)  # a generator either way: apt's answer returns without a PackageKit transaction
 
 
 def check_file(params):

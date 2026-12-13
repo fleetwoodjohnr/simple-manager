@@ -369,9 +369,11 @@ export async function apply(token: unknown): Promise<UpdateResult> {
     const f = failed.get(r)
     let o: UpdateOutcome
     if (!after.ok) o = f ?? { source: r.group.source, title: r.group.title, outcome: 'failed', message: `It finished, but Simple Manager could not check the result: ${after.message}` }
+    // A failure the run reported stands: an update missing from the new list isn't proof it was installed
+    else if (f) o = left.length > 0 && left.length < r.items.length ? { ...f, outcome: 'partly', message: `Still offered: ${left.map((i) => i.name).join(', ')}. ${f.message}` } : f
     else if (left.length === 0) o = { source: r.group.source, title: r.group.title, outcome: 'updated', message: `${r.items.length === 1 ? r.items[0].name : `${r.items.length} updates`}: installed.` }
-    else if (left.length < r.items.length) o = { source: r.group.source, title: r.group.title, outcome: 'partly', message: `Still offered: ${left.map((i) => i.name).join(', ')}.${f ? ` ${f.message}` : ''}` }
-    else o = f ?? { source: r.group.source, title: r.group.title, outcome: 'failed', message: 'It finished, but these updates are still offered.' }
+    else if (left.length < r.items.length) o = { source: r.group.source, title: r.group.title, outcome: 'partly', message: `Still offered: ${left.map((i) => i.name).join(', ')}.` }
+    else o = { source: r.group.source, title: r.group.title, outcome: 'failed', message: 'It finished, but these updates are still offered.' }
     activity.record('updates', o.outcome === 'updated' ? `Updated ${r.group.title}: ${r.items.map((i) => i.name).join(', ')}` : `Update ${r.group.title}`, o.outcome === 'updated' ? 'ok' : o.outcome === 'cancelled' ? 'cancelled' : 'failed', o.message)
     return o
   })

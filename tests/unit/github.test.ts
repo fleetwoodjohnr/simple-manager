@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { InstalledApp } from '../../src/shared/ipc-types'
-import { parseRepo, target, upstreamVersion } from '../../src/main/github'
+import { movedId, parseRepo, target, upstreamVersion } from '../../src/main/github'
 
 const app = (o: Partial<InstalledApp>): InstalledApp => ({ id: 'x', name: 'X', version: '1.0', source: 'rpm', nativeId: 'x', kind: 'desktop', system: false, repository: null, size: null, path: null, publisher: null, category: null, github: null, confidence: 'probable', evidence: [], dataFolders: [], removal: { how: 'none', reason: '' }, ...o })
 
@@ -19,9 +19,15 @@ describe('GitHub apps', () => {
     expect(upstreamVersion('1.0.0-beta.1', 'app_image')).toBe('1.0.0-beta.1')
   })
 
+  it('follows an AppImage to its new file name', () => {
+    expect(movedId('appimage:/home/u/Applications/X-1.0.AppImage', '/home/u/Applications/X-1.0.AppImage', '/home/u/Applications/X-1.1.AppImage')).toBe('appimage:/home/u/Applications/X-1.1.AppImage')
+    expect(movedId('rpm:x', '/usr/bin/x', '/tmp/y')).toBeNull()
+  })
+
   it('updates only what a release file can replace', () => {
     expect(target(app({ repository: '@commandline' }), 'linux')).toMatchObject({ format: 'rpm', how: 'packagekit', refused: null })
     expect(target(app({ repository: 'updates' }), 'linux').refused).toMatch(/updates repository/)
+    expect(target(app({ repository: null }), 'linux').refused).toMatch(/couldn’t tell where it was installed from/) // fails closed
     expect(target(app({ source: 'dpkg' }), 'linux')).toMatchObject({ format: 'deb', how: 'packagekit' })
     expect(target(app({ source: 'app_image', path: '/home/u/Applications/X-1.0.AppImage' }), 'linux')).toMatchObject({ format: 'appimage', how: 'appimage' })
     expect(target(app({ source: 'flatpak' }), 'linux').refused).toMatch(/Flatpak/)

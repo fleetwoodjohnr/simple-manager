@@ -183,6 +183,14 @@ def packages_update_detail(params, done):
     packagekit.update_detail(params, done)
 
 
+@method("packages.origin")
+def packages_origin(params, done):
+    """Repositories that also offer an installed package (a release file may replace it only when none does)."""
+    import packagekit
+
+    packagekit.origin(params, done)
+
+
 @method("packages.plan_file")
 def packages_plan_file(params, done):
     """What installing a downloaded package file would do; it must update the installed package of that name."""
