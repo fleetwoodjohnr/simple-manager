@@ -36,7 +36,7 @@ async function serveRelease(meta: 'missing' | 'untrusted-key') {
   const server = createServer((req, res) => {
     const name = (req.url ?? '').split('?')[0].slice(1)
     requests.push(name)
-    if (/^latest(-linux|-mac)?\.yml$/.test(name)) return void res.end(feed)
+    if (/^latest(-linux(-arm64)?|-mac)?\.yml$/.test(name)) return void res.end(feed)
     if (meta === 'untrusted-key' && name === 'release-meta.json') return void res.end(metaJson)
     if (meta === 'untrusted-key' && name === 'release-meta.json.sig') return void res.end(sig)
     if (names.includes(name)) return void res.end(payload)
@@ -94,7 +94,7 @@ test(`a signed update is downloaded, verified and offered for restart (${variant
   const sig = sign(null, Buffer.from(metaJson), createPrivateKey(key)).toString('base64')
   const server = createServer((req, res) => {
     const name = (req.url ?? '').split('?')[0].slice(1)
-    if (/^latest(-linux|-mac)?\.yml$/.test(name)) return void res.end(feed)
+    if (/^latest(-linux(-arm64)?|-mac)?\.yml$/.test(name)) return void res.end(feed)
     if (name === 'release-meta.json') return void res.end(metaJson)
     if (name === 'release-meta.json.sig') return void res.end(sig)
     if (names.includes(name)) return void res.end(payload)
