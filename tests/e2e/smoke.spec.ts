@@ -12,7 +12,9 @@ test('overview shows detected facts and every section is listed', async () => {
   const { app, page } = await launch()
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Overview')
   await expect(page.getByRole('navigation', { name: 'Sections' }).getByRole('button')).toHaveCount(17)
-  await expect(page.getByRole('region', { name: 'This computer' })).toContainText(process.platform === 'linux' ? 'Linux' : process.platform === 'win32' ? 'Windows' : 'macOS')
+  // The system's own name for itself (Ubuntu's doesn't contain "Linux").
+  const osName = process.platform === 'linux' ? /^PRETTY_NAME="?([^"\n]+)/m.exec(readFileSync('/etc/os-release', 'utf8'))![1] : process.platform === 'win32' ? 'Windows' : 'macOS'
+  await expect(page.getByRole('region', { name: 'This computer' })).toContainText(osName)
   await expect(page.getByRole('region', { name: 'Protection' }).getByText('Firewall', { exact: true })).toBeVisible()
   await expect(page.getByRole('meter').first()).toBeVisible()
   if (shots) await page.screenshot({ path: path.join(shots, 'overview-light.png') })
