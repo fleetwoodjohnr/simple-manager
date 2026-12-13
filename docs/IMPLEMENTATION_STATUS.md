@@ -34,7 +34,15 @@ Last updated: 2026-12-13, version 0.2.0.
 - 🟡 Overview → *Check with administrator rights* (nftables-only systems, installed package): pkexec → helper → finding. *On* needs IPv4 and IPv6 both dropped by default (an `ip`-only table is *IPv4 only*); loaded legacy iptables tables make it *Unable to verify*, never *Off*. The parts are tested separately (helper in a container, output parsing and findings in unit tests); the password prompt itself has not been run end to end (the development machine uses firewalld, and helper tests never run on the host).
 - ✅ Original Python tests of the reused modules: 29 of firewall-gui's tests run against the copied code (`npm run test:py`). Its local-names test exercises the original helper's DNS verbs and moves here in M5 with those verbs. pkgcenter's backends are copied in M3, when Applications uses them.
 
-## M3 — Applications ⬜
+## M3 — Applications ⬜ (design decided 2026-12-13)
+
+- **Inventory, every OS**: `sm-native`, a small Rust CLI (`native/`) over `simple-setup-core`'s `discovery::scan`, as a git dependency pinned to a commit of the public `fleetwoodjohnr/simple-setup`. It already deduplicates sources and records evidence and confidence. Prints JSON; spawned like `sm-py`. CI builds it per target: Linux x64 and ARM64 natively; Windows x64 + `aarch64-pc-windows-msvc`; macOS arm64 + `x86_64-apple-darwin`. Each goes in `native/dist/${arch}/`, picked up by `extraResources` with electron-builder's `${arch}`.
+- **Linux system packages through PackageKit, not our helper**: the sidecar calls PackageKit's D-Bus API. `RemovePackages` with the *simulate* flag gives the real transaction plan without privileges; the real removal is authorized by PackageKit's own polkit action. No new root code. Where PackageKit is missing (minimal Arch, servers), removal is unavailable and says so.
+- **Safety before any removal**: pkgcenter's dependency graph and criticality, plus `/etc/dnf/protected.d` and the distribution's essential packages. The simulated plan is shown in full; anything protected or essential in it blocks the removal.
+- **User-level sources** (Flatpak, pipx, pip `--user`, npm global, cargo): pkgcenter's backends in the sidecar, run as the user. System Flatpaks prompt through Flatpak's own polkit actions.
+- **Windows**: `winget uninstall` (it elevates itself), or the app's registered uninstaller on request. **macOS**: `brew uninstall`; app bundles go to the Trash. Both 🧪 CI-only.
+- **Flatpak permissions**: pkgcenter's `permissions/` override parser and diff, writing user overrides only.
+- **Tests**: transaction plans and removals only in Fedora/Debian containers with their own system bus and packagekitd, never on the host. Check inside the container which calls work unprivileged before building the flow.
 ## M4 — Universal updates ⬜
 ## M5 — Security Center, Firewall, DNS, Encryption, Privacy ⬜
 ## M6 — Storage, Performance, Hardware, Startup ⬜
