@@ -62,7 +62,19 @@ def nft_state():
         ruleset = json.loads(out.stdout or "{}")
     except ValueError:
         return {"installed": True, "error": "nft printed something that is not JSON"}
-    return {"installed": True, **summarize_ruleset(ruleset)}
+    return {"installed": True, **summarize_ruleset(ruleset), "legacy_iptables": legacy_iptables_loaded()}
+
+
+def legacy_iptables_loaded():
+    """Legacy (non-nft) iptables tables are invisible to nft; their names are listed here (root-only files)."""
+    for name in ("/proc/net/ip_tables_names", "/proc/net/ip6_tables_names"):
+        try:
+            with open(name) as f:
+                if f.read().strip():
+                    return True
+        except OSError:
+            pass
+    return False
 
 
 def main(argv):

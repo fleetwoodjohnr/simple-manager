@@ -12,7 +12,17 @@ export function toFirewallDetails(raw: unknown): FirewallDetails {
   const r = (raw ?? {}) as Record<string, unknown>
   const zones: Record<string, FirewallZone> = {}
   for (const [name, z] of Object.entries((r.zones ?? {}) as Record<string, Record<string, unknown>>)) {
-    zones[name] = { interfaces: strs(z?.interfaces), sources: strs(z?.sources), target: typeof z?.target === 'string' ? z.target : null, services: strs(z?.services), ports: strs(z?.ports) }
+    zones[name] = {
+      interfaces: strs(z?.interfaces),
+      sources: strs(z?.sources),
+      target: typeof z?.target === 'string' ? z.target : null,
+      services: strs(z?.services),
+      ports: strs(z?.ports),
+      protocols: strs(z?.protocols),
+      sourcePorts: strs(z?.source_ports),
+      forwardPorts: strs(z?.forward_ports),
+      richRules: typeof z?.rich_rules === 'number' ? z.rich_rules : 0
+    }
   }
   return { defaultZone: typeof r.default_zone === 'string' ? r.default_zone : '', panicMode: r.panic_mode === true, zones }
 }
@@ -33,6 +43,7 @@ export function toNftState(o: Record<string, unknown>): NftState {
     installed: o.installed === true,
     ...(typeof o.error === 'string' ? { error: o.error } : {}),
     ...(typeof o.tables === 'number' ? { tables: o.tables } : {}),
+    legacyIptables: o.legacy_iptables === true,
     inputChains: chains.map((c) => ({ family: String(c?.family ?? ''), table: String(c?.table ?? ''), name: String(c?.name ?? ''), policy: String(c?.policy ?? '') }))
   }
 }

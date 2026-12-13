@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { redact } from '../../src/shared/redact'
 import { csvCell, toCsv } from '../../src/shared/csv'
-import { firewallFinding, macFinding, secureBootFinding, nftFinding } from '../../src/shared/status'
+import { firewallFinding, firewalldFinding, macFinding, secureBootFinding, nftFinding, zoneOpenings } from '../../src/shared/status'
 import { isSafeExternalUrl } from '../../src/shared/urls'
 import { rank, score } from '../../src/renderer/app/search'
 import type { SystemInfo } from '../../src/shared/ipc-types'
@@ -88,5 +88,39 @@ describe('nftables finding', () => {
     expect(nftFinding({ installed: true, tables: 1, inputChains: [chain('accept')] })).toMatchObject({ status: 'unknown' })
     expect(nftFinding({ installed: true, error: 'Operation not permitted' })).toMatchObject({ status: 'unknown', detail: expect.stringContaining('Operation not permitted') })
     expect(nftFinding({ installed: false })).toMatchObject({ status: 'unknown' })
+  })
+  it('needs both IPv4 and IPv6 dropped to call it protected', () => {
+    const c = (family: string, policy: string) => ({ family, table: 't', name: 'input', policy })
+    expect(nftFinding({ installed: true, inputChains: [c('ip', 'drop'), c('ip6', 'accept')] })).toMatchObject({ status: 'attention', label: 'IPv4 only' })
+    expect(nftFinding({ installed: true, inputChains: [c('ip6', 'drop')] })).toMatchObject({ status: 'attention', label: 'IPv6 only' })
+    expect(nftFinding({ installed: true, inputChains: [c('ip', 'drop'), c('ip6', 'drop')] })).toMatchObject({ status: 'protected' })
+    // arp and bridge input hooks are not host IP traffic
+    expect(nftFinding({ installed: true, inputChains: [c('arp', 'drop')] })).toMatchObject({ status: 'at-risk' })
+    expect(nftFinding({ installed: true, inputChains: [], legacyIptables: true })).toMatchObject({ status: 'unknown', detail: expect.stringContaining('Legacy iptables') })
+  })
+})
+
+describe('firewalld zones', () => {
+  const zone = (over: Partial<Parameters<typeof zoneOpenings>[0]> = {}) => ({ interfaces: ['eth0'], sources: [], target: 'default', services: [], ports: [], protocols: [], sourcePorts: [], forwardPorts: [], richRules: 0, ...over })
+  it('lists every kind of opening, and never says nothing when the zone accepts everything', () => {
+    expect(zoneOpenings(zone())).toEqual({ everything: false, items: [] })
+    expect(zoneOpenings(zone({ target: 'ACCEPT' }))).toEqual({ everything: true, items: [] })
+    expect(zoneOpenings(zone({ services: ['ssh'], ports: ['8080/tcp'], protocols: ['gre'], sourcePorts: ['53/udp'], forwardPorts: ['80/tcp'], richRules: 2 })).items).toEqual([
+      'ssh',
+      '8080/tcp',
+      'protocol gre',
+      'from port 53/udp',
+      'forwarded 80/tcp',
+      '2 custom rules Simple Manager can’t describe yet'
+    ])
+  })
+  it('a running firewall with a trusted (ACCEPT) zone is only partly a protection', () => {
+    const info = { firewall: { backend: 'firewalld', running: true } } as Parameters<typeof firewalldFinding>[0]
+    expect(firewalldFinding(info, null)).toMatchObject({ status: 'protected' })
+    expect(firewalldFinding(info, { defaultZone: 'public', panicMode: false, zones: { public: zone() } })).toMatchObject({ status: 'protected' })
+    expect(firewalldFinding(info, { defaultZone: 'public', panicMode: false, zones: { trusted: zone({ target: 'ACCEPT', interfaces: ['wlan0'] }) } })).toMatchObject({
+      status: 'attention',
+      detail: expect.stringContaining('“trusted” lets every incoming connection in (on wlan0)')
+    })
   })
 })

@@ -31,3 +31,5 @@ Anything that changes the firewall, DNS, packages, encryption, boot settings or 
 | 2026-12-13 | `scripts/update-rehearsal.sh` (refusals, good + install on quit, tampered) | pass |
 | 2026-12-13 | Sidecar against this machine's firewalld: zone FedoraWorkstation, services and ports match `firewall-cmd --list-all` | match |
 | 2026-12-13 | `scripts/test-helper-container.sh` | pass |
+| 2026-12-13 | v0.1.0 release: `sign-release.sh` provenance check | 21/21 files verified |
+| 2026-12-13 | v0.1.0 published `release-meta.json` against the built-in key; AppImage against `SHA256SUMS` | valid; OK |

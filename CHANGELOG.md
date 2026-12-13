@@ -4,8 +4,8 @@
 
 The Linux foundations for changing system settings safely.
 
-- **What the firewall lets in**: Overview → Protection lists, for each active firewalld zone, the connections and the services and ports other computers can reach. It is read through a new background helper that reuses Fedora Firewall GUI's firewalld code.
-- **nftables-only systems** (Debian, Arch and others without firewalld or UFW): *Check with administrator rights* reads the ruleset with your password and reports whether incoming connections are dropped by default.
+- **What the firewall lets in**: Overview → Protection lists, for each active firewalld zone, the connections and what other computers can reach: services, ports, protocols, source and forwarded ports, and how many custom rules there are. A zone that accepts everything (like *trusted*) shows *Everything*, and the firewall shows *Partly open*. It is read through a new background helper that reuses Fedora Firewall GUI's firewalld code.
+- **nftables-only systems** (Debian, Arch and others without firewalld or UFW): *Check with administrator rights* reads the ruleset with your password and reports whether incoming IPv4 and IPv6 connections are dropped by default.
 - **Administrator helper**: the rpm and deb now install `simple-manager-helper`, root-owned, with a polkit action that only the person at the computer can authorize. It accepts two fixed verbs and nothing else. AppImage and development copies never use it.
 - The packages now depend on `python3`, Python's GObject bindings and polkit.
 

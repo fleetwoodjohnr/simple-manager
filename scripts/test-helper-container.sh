@@ -8,7 +8,7 @@ podman run --rm --cap-add NET_ADMIN --network private -v "$PWD/packaging/helper:
   dnf install -y -q nftables python3 > /dev/null
   h=/helper/simple-manager-helper
   check() { out=$($h nft-state); echo "$1: $out"; echo "$out" | python3 -c "import json,sys; d=json.load(sys.stdin); assert $2, d"; }
-  check "empty ruleset" "d[\"tables\"] == 0 and d[\"input_chains\"] == []"
+  check "empty ruleset" "d[\"tables\"] == 0 and d[\"input_chains\"] == [] and d[\"legacy_iptables\"] is False"
   nft add table inet filter
   nft "add chain inet filter input { type filter hook input priority 0; policy drop; }"
   check "input policy drop" "d[\"input_chains\"] == [{\"family\": \"inet\", \"table\": \"filter\", \"name\": \"input\", \"policy\": \"drop\"}]"

@@ -17,18 +17,24 @@ describe('administrator helper output', () => {
     expect(toNftState({ protocol: 1, installed: true, tables: 1, input_chains: [{ family: 'inet', table: 'filter', name: 'input', policy: 'drop' }] })).toEqual({
       installed: true,
       tables: 1,
-      inputChains: [{ family: 'inet', table: 'filter', name: 'input', policy: 'drop' }]
+      inputChains: [{ family: 'inet', table: 'filter', name: 'input', policy: 'drop' }],
+      legacyIptables: false
     })
   })
 })
 
 describe('firewalld details from the sidecar', () => {
   it('keeps only well-typed fields', () => {
-    const d = toFirewallDetails({ default_zone: 'public', panic_mode: false, zones: { public: { interfaces: ['eth0', 3], sources: [], target: 'default', services: ['ssh'], ports: ['8080/tcp'] }, odd: null } })
+    const d = toFirewallDetails({
+      default_zone: 'public',
+      panic_mode: false,
+      zones: { public: { interfaces: ['eth0', 3], sources: [], target: 'default', services: ['ssh'], ports: ['8080/tcp'], protocols: ['gre'], source_ports: [], forward_ports: ['80/tcp'], rich_rules: 1 }, odd: null }
+    })
+    const empty = { interfaces: [], sources: [], target: null, services: [], ports: [], protocols: [], sourcePorts: [], forwardPorts: [], richRules: 0 }
     expect(d).toEqual({
       defaultZone: 'public',
       panicMode: false,
-      zones: { public: { interfaces: ['eth0'], sources: [], target: 'default', services: ['ssh'], ports: ['8080/tcp'] }, odd: { interfaces: [], sources: [], target: null, services: [], ports: [] } }
+      zones: { public: { ...empty, interfaces: ['eth0'], target: 'default', services: ['ssh'], ports: ['8080/tcp'], protocols: ['gre'], forwardPorts: ['80/tcp'], richRules: 1 }, odd: empty }
     })
   })
 })

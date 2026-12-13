@@ -87,6 +87,10 @@ def firewall_summary(_params, done):
                     target=value.get("target"),
                     services=sorted(value.get("services", [])),
                     ports=sorted(f"{p}/{proto}" for p, proto in value.get("ports", [])),
+                    protocols=sorted(value.get("protocols", [])),
+                    source_ports=sorted(f"{p}/{proto}" for p, proto in value.get("source_ports", [])),
+                    forward_ports=sorted(f"{fp[0]}/{fp[1]}" for fp in value.get("forward_ports", [])),
+                    rich_rules=len(value.get("rich_rules", [])),
                 )
             elif key == "active":
                 for name, members in value.items():

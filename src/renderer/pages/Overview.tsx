@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { RefreshCw } from 'lucide-react'
 import type { Checked, FirewallDetails, LiveStats, NftState, SystemInfo } from '../../shared/ipc-types'
-import { firewallFinding, macFinding, nftFinding, secureBootFinding, type Finding } from '../../shared/status'
+import { firewalldFinding, macFinding, nftFinding, secureBootFinding, zoneOpenings, type Finding } from '../../shared/status'
 import { Btn, Card, PageHeader, StatusChip } from '../ui'
 import { useApp, updateSettings } from '../app/store'
 import { bytes, duration } from './format'
@@ -99,11 +99,11 @@ function OpenToNetwork({ fw }: { fw: Checked<FirewallDetails> }) {
     <>
       {fw.value.panicMode && <Row name="Emergency block" detail="firewalld’s panic mode is on: all network traffic is blocked.">On</Row>}
       {zones.map(([name, z]) => {
-        const open = [...z.services, ...z.ports]
+        const { everything, items } = zoneOpenings(z)
         const on = [...z.interfaces, ...z.sources]
         return (
-          <Row key={name} name={zones.length > 1 ? `Open to the network (${name})` : 'Open to the network'} detail={`firewalld zone “${name}”${on.length ? `, used by ${on.join(', ')}` : ''}. Other computers on these networks can reach these services.`}>
-            <span className="inline-block max-w-64 break-words">{open.length ? open.join(', ') : 'Nothing'}</span>
+          <Row key={name} name={zones.length > 1 ? `Open to the network (${name})` : 'Open to the network'} detail={`firewalld zone “${name}”${on.length ? `, used by ${on.join(', ')}` : ''}. ${everything ? 'This zone lets every incoming connection in.' : 'Other computers on these networks can reach these services.'}`}>
+            <span className="inline-block max-w-64 break-words">{everything ? 'Everything' : items.length ? items.join(', ') : 'Nothing'}</span>
           </Row>
         )
       })}
@@ -204,7 +204,7 @@ export function Overview() {
           </Card>
 
           <Card title="Protection">
-            <FindingRow name="Firewall" f={nft?.ok ? nftFinding(nft.value) : firewallFinding(info)}>
+            <FindingRow name="Firewall" f={nft?.ok ? nftFinding(nft.value) : firewalldFinding(info, fw?.ok ? fw.value : null)}>
               {info.firewall.backend === 'nftables' && info.firewall.running === null && info.install.privileged && !nft?.ok && (
                 <div className="mt-2">
                   <Btn

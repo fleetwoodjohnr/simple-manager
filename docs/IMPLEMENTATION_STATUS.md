@@ -23,15 +23,15 @@ Last updated: 2026-12-13, version 0.2.0.
 - ✅ Release channels: every copy takes betas before 1.0; Stable/Beta setting after.
 - ✅ `scripts/release.ts` artifact validation, `scripts/release-meta.ts` (keygen/build/sign), `scripts/sign-release.sh` (provenance check, sign, publish).
 - ✅ Release key generated offline (`~/.config/simple-manager-release`), excluded from every repository.
-- 🟡 CI: Linux x64/ARM64, Windows, macOS builds; packaged e2e; clean installs on Ubuntu 22.04/24.04, Debian 13, Fedora 44/45; runtime `npm audit` gate; SBOM; provenance attestations; draft release. First run happens with the 0.1.0 tag.
+- ✅ CI: Linux x64/ARM64, Windows, macOS builds; packaged e2e (including update refusal on all four); clean installs on Ubuntu 22.04/24.04, Debian 13, Fedora 44/45; runtime `npm audit` gate; SBOM; provenance attestations; draft release. v0.1.0 (run 49122110488): all 21 expected files, provenance verified for 21/21 before signing, published signature checked independently against the built-in key.
 
 ## M2 — Linux sidecar and privileged helper ✅
 
 - ✅ `sm-py` sidecar (`py/sm_py.py`): GLib loop, JSON lines over stdio, protocol handshake; runs as the user with a clean environment, closes inherited descriptors and ends with the app. Hosts Fedora Firewall GUI's backend and data modules, copied unchanged at `5307b4d` (`py/vendor`) (Python: `tests/test_sm_py.py`; e2e on Fedora 45).
-- ✅ First use: Overview → Protection shows what each active firewalld zone lets in, read through the sidecar (e2e against this machine's firewalld, read-only).
+- ✅ First use: Overview → Protection shows what each active firewalld zone lets in: services, ports, protocols, source and forward ports, a count of rich rules, and *Everything* for zones whose target accepts all (the firewall finding then becomes *Partly open*). Read through the sidecar (unit tests with a trusted-zone fixture; e2e against this machine's firewalld, read-only).
 - ✅ `simple-manager-helper` (`packaging/helper`), adapted from `firewall-gui-helper`: verbs `version` and `nft-state`; polkit action `app.simplemanager.helper` (active session only, `auth_admin_keep`). Installed root-owned by the rpm and deb to `/usr/libexec/simple-manager/` (CI checks owner, mode and answer after a clean install).
 - ✅ `nft-state` against real nftables rulesets, as root in a throwaway container (`scripts/test-helper-container.sh`, local and CI).
-- 🟡 Overview → *Check with administrator rights* (nftables-only systems, installed package): pkexec → helper → finding. The parts are tested separately (helper in a container, output parsing and findings in unit tests); the password prompt itself has not been run end to end (the development machine uses firewalld, and helper tests never run on the host).
+- 🟡 Overview → *Check with administrator rights* (nftables-only systems, installed package): pkexec → helper → finding. *On* needs IPv4 and IPv6 both dropped by default (an `ip`-only table is *IPv4 only*); loaded legacy iptables tables make it *Unable to verify*, never *Off*. The parts are tested separately (helper in a container, output parsing and findings in unit tests); the password prompt itself has not been run end to end (the development machine uses firewalld, and helper tests never run on the host).
 - ✅ Original Python tests of the reused modules: 29 of firewall-gui's tests run against the copied code (`npm run test:py`). Its local-names test exercises the original helper's DNS verbs and moves here in M5 with those verbs. pkgcenter's backends are copied in M3, when Applications uses them.
 
 ## M3 — Applications ⬜

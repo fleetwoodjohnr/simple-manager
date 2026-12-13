@@ -94,9 +94,15 @@ export type Checked<T> = { ok: true; value: T } | { ok: false; message: string }
 export interface FirewallZone {
   interfaces: string[]
   sources: string[]
+  /** 'ACCEPT' lets everything in; 'default', 'REJECT', '%%REJECT%%' and 'DROP' only what is listed. */
   target: string | null
   services: string[]
   ports: string[]
+  protocols: string[]
+  sourcePorts: string[]
+  forwardPorts: string[]
+  /** Rich rules are counted, not described (yet). */
+  richRules: number
 }
 
 /** firewalld, read through the sidecar (Linux). */
@@ -112,6 +118,8 @@ export interface NftState {
   error?: string
   tables?: number
   inputChains?: { family: string; table: string; name: string; policy: string }[]
+  /** Legacy iptables tables are loaded: rules nft can't see. */
+  legacyIptables?: boolean
 }
 
 export interface ActivityEntry {
