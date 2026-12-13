@@ -117,7 +117,8 @@ export async function chooseFile(win: BrowserWindow | null): Promise<Checked<Ins
   const ext = path.extname(name).toLowerCase()
   const how: How | null = ext === '.rpm' || ext === '.deb' ? 'packagekit' : ext === '.appimage' ? 'appimage' : null
   if (!how) return { ok: false, message: `${name} isn’t an RPM or deb package or an AppImage.` }
-  const copy = path.join(github.downloads(), `${randomUUID().slice(0, 8)}-${name.replace(/[^A-Za-z0-9._+-]/g, '_').replace(/^\.+/, '_')}`)
+  // The extension in lower case: the sidecar takes only .rpm and .deb
+  const copy = path.join(github.downloads(), `${randomUUID().slice(0, 8)}-${name.slice(0, -ext.length).replace(/[^A-Za-z0-9._+-]/g, '_')}${ext}`)
   try {
     if (!(await fs.stat(src)).isFile()) return { ok: false, message: `${name} isn’t a file.` }
     await fs.mkdir(github.downloads(), { recursive: true, mode: 0o700 })
@@ -136,6 +137,8 @@ export async function chooseFile(win: BrowserWindow | null): Promise<Checked<Ins
 async function prepare(file: string, name: string, sha256: string, by: string, how: How, origin: Origin, first: string): Promise<InstallPlan> {
   const p: InstallPlan = { token: randomUUID(), repo: origin?.repo ?? null, file: name, by, how, packages: [], blocked: [], notes: [first], needsPassword: false }
   const entry: Pending = { plan: p, path: file, sha256, channel: origin?.channel ?? 'stable', pattern: origin?.pattern ?? null, expires: Date.now() + 15 * 60_000 }
+  // Reviewing the same download again (Back, then Review) retires the earlier plan, whose timer would delete the file
+  for (const [k, v] of pending) if (v.path === file) pending.delete(k)
   pending.set(p.token, entry)
   setTimeout(() => drop(p.token), 15 * 60_000).unref()
   try {
@@ -154,7 +157,7 @@ async function prepare(file: string, name: string, sha256: string, by: string, h
       p.notes.push(`Saved as ${dest}, and made executable.`)
       entry.dest = dest
     }
-    p.notes.push(origin ? 'Afterwards its updates are checked under Updates.' : 'Its updates aren’t checked: Simple Manager doesn’t know where it comes from. If it comes from a GitHub project, add it under Updates → GitHub apps.')
+    p.notes.push(origin ? `Afterwards its updates are checked under Updates${how === 'packagekit' ? ', if it installs an app or a command (Simple Manager doesn’t list libraries)' : ''}.` : 'Its updates aren’t checked: Simple Manager doesn’t know where it comes from. If it comes from a GitHub project, add it under Updates → GitHub apps.')
     if (p.blocked.length) drop(p.token)
     return p
   } catch (e) {
@@ -197,7 +200,8 @@ export async function run(token: unknown): Promise<Checked<{ name: string; messa
     const tracked = !!(repo && appId)
     if (repo && appId) await github.track({ repo, appId, name, channel: p.channel, pattern: p.pattern, version: null })
     activity.record('applications', `Installed ${name}`, 'ok', repo ? `${file} from github.com/${repo}, checked against ${p.plan.by}` : `${file}, a file you chose (SHA-256 ${p.sha256})`)
-    return { ok: true, value: { name, message: `${name} is installed${tracked ? ', and its updates are checked under Updates' : ''}.` } }
+    const why = repo && !tracked ? ' Its updates aren’t checked: it installs no app or command that Simple Manager lists.' : ''
+    return { ok: true, value: { name, message: `${name} is installed${tracked ? ', and its updates are checked under Updates' : ''}.${why}` } }
   } catch (e) {
     activity.record('applications', `Install ${file}`, 'failed', (e as Error).message)
     return { ok: false, message: (e as Error).message }
