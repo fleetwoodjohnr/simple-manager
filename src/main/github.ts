@@ -257,6 +257,7 @@ export interface Choice {
   body: string | null
   asset: { name: string; url: string; size: number | null; sha256: string; sums_url: string | null; detail: string; format: string }
   order: 'newer' | 'same' | 'older' | null
+  alike: string[]
 }
 
 async function native<T>(cmd: 'github' | 'verify', input: unknown): Promise<T> {
@@ -555,9 +556,9 @@ export async function lookup(input: unknown): Promise<Checked<GithubLookup>> {
     if (t?.format && c.asset.format !== t.format) throw new Error(`${c.asset.name} isn’t ${t.format === 'appimage' ? 'an AppImage' : `a .${t.format} package`}, which is how ${chosen!.name} is installed. Change the file pattern.`)
     const signer = signerOf(repo)
     const sums = signer ? `${signer.name}’s signed checksum list, when updating` : c.asset.sha256 ? 'GitHub’s digest' + (c.asset.sums_url ? ' (and the release’s checksum list, when updating)' : '') : c.asset.sums_url ? 'the release’s checksum list' : null
-    return { ok: true, value: { repo, appId: chosen?.id ?? null, candidates, release: c.tag, prerelease: c.prerelease, file: c.asset.name, detail: c.asset.detail, checksum: sums, installed: version, order: c.order, how: t?.how ?? null } }
+    return { ok: true, value: { repo, appId: chosen?.id ?? null, candidates, release: c.tag, prerelease: c.prerelease, file: c.asset.name, detail: c.asset.detail, alike: c.alike ?? [], checksum: sums, installed: version, order: c.order, how: t?.how ?? null } }
   } catch (e) {
-    return { ok: true, value: { repo, appId: chosen?.id ?? null, candidates, release: null, prerelease: false, file: null, detail: (e as Error).message, checksum: null, installed: version, order: null, how: t?.how ?? null } }
+    return { ok: true, value: { repo, appId: chosen?.id ?? null, candidates, release: null, prerelease: false, file: null, detail: (e as Error).message, alike: [], checksum: null, installed: version, order: null, how: t?.how ?? null } }
   }
 }
 

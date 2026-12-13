@@ -154,6 +154,8 @@ export interface GithubLookup {
   file: string | null
   /** Why that file was chosen, or why none could be. */
   detail: string
+  /** Other files that fit just as well (the choice came down to the shortest name): confirm, or set a pattern. */
+  alike: string[]
   /** Where its checksum comes from; null: none is published, so it can't be installed. */
   checksum: string | null
   installed: string | null

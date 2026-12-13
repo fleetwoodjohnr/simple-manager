@@ -33,6 +33,7 @@ Checked without adding them, on the stable channel: Simple Cell, Docs, Viz, CAD,
 
 ## Checks
 
+1. When another file in the release fits just as well (two apps in one release, say), the dialog names it. Adding the app then needs a file pattern, or your confirmation that the chosen file is right.
 1. Release lists are read from `api.github.com` without cookies or a token (60 requests an hour; answers kept 10 minutes, and *Check again* asks again). For a project GitHub reports as not found, your token is used if you saved one (see Private projects).
 2. The file: Simple Setup's `pick_asset` for this operating system, processor and format; source archives, checksum lists, signatures, update metadata and blockmaps are never chosen. Links must be on `github.com`.
 3. The checksum: GitHub's digest and the release's checksum list (`SHA256SUMS`, `<file>.sha256`, `checksums.txt`) must agree when both exist (`verified_sha`); one of them is required.

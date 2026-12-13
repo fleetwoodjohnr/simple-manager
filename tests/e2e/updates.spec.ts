@@ -146,7 +146,8 @@ test('github app: add, refuse a file that fails its checksum, update an AppImage
       { name: 'SmGhTest-1.1.0.AppImage', size: good.length, digest: `sha256:${sha}`, browser_download_url: url },
       { name: 'SmGhTest-1.1.0-arm64.AppImage', size: 10, digest: `sha256:${'0'.repeat(64)}`, browser_download_url: url + '-arm64' },
       { name: 'smghtest-1.1.0.tar.gz', size: 10, browser_download_url: 'https://github.com/smtest/smghtest/archive/refs/tags/v1.1.0.tar.gz' },
-      { name: 'SmGhTest-1.1.0-linux.tar.gz', size: 10, digest: `sha256:${'1'.repeat(64)}`, browser_download_url: url + '.tar.gz' }
+      { name: 'SmGhTest-1.1.0-linux.tar.gz', size: 10, digest: `sha256:${'1'.repeat(64)}`, browser_download_url: url + '.tar.gz' },
+      { name: 'SmGhTest-Lite-1.1.0.AppImage', size: 10, digest: `sha256:${'2'.repeat(64)}`, browser_download_url: url + '-lite' } // as good a fit on x86_64
     ]
   }
   if (process.arch === 'arm64') [release.assets[0].name, release.assets[1].name] = [release.assets[1].name, release.assets[0].name]
@@ -169,6 +170,13 @@ test('github app: add, refuse a file that fails its checksum, update an AppImage
   const found = gh.getByRole('definition')
   await expect(found.filter({ hasText: 'v1.1.0' })).toBeVisible()
   await expect(found.filter({ hasText: fileRow })).toBeVisible() // not the other processor's file, nor the source archive
+  // Two files fit just as well (x86_64: neither names a processor): adding needs a pattern or your word
+  const sure = gh.getByRole('checkbox', { name: `${fileName} is the right file` })
+  if (process.arch === 'arm64') await expect(sure).toHaveCount(0)
+  else {
+    await expect(found.filter({ hasText: `SmGhTest-Lite-1.1.0.AppImage fits just as well: Simple Manager chose ${fileName} by its shorter name.` })).toBeVisible()
+    await expect(gh.getByRole('button', { name: 'Add' })).toBeDisabled()
+  }
   await expect(found.filter({ hasText: /^GitHub’s digest/ })).toBeVisible()
   await expect(found.filter({ hasText: 'replaces the AppImage file' })).toBeVisible()
   // A pattern that picks another kind of file is refused: an AppImage stays an AppImage
@@ -182,6 +190,7 @@ test('github app: add, refuse a file that fails its checksum, update an AppImage
   const axe = await new AxeBuilder({ page }).setLegacyMode(true).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
   expect(axe.violations.map((v) => `${v.id} — ${v.help} (${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(' | ')})`)).toEqual([])
   if (shots) await page.screenshot({ path: path.join(shots, 'github-add.png') })
+  if (process.arch !== 'arm64') await sure.check()
   await gh.getByRole('button', { name: 'Add' }).click()
   await expect(gh.getByRole('region', { name: 'Your GitHub apps' })).toContainText('github.com/smtest/smghtest')
   await gh.getByRole('button', { name: 'Close' }).last().click()

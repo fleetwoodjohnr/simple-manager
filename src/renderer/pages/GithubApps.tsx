@@ -14,6 +14,7 @@ export function GithubAppsDialog({ open, onOpenChange, onChanged }: { open: bool
   const [pattern, setPattern] = useState('')
   const [version, setVersion] = useState('')
   const [found, setFound] = useState<GithubLookup | null>(null)
+  const [sure, setSure] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -28,6 +29,7 @@ export function GithubAppsDialog({ open, onOpenChange, onChanged }: { open: bool
     setBusy(false)
     if (!r.ok) return setError(r.message)
     setFound(r.value)
+    setSure(false)
     setAppId(r.value.appId ?? '')
   }
   const add = async () => {
@@ -145,13 +147,27 @@ export function GithubAppsDialog({ open, onOpenChange, onChanged }: { open: bool
                     <dd className={cx(!found.checksum && 'text-[var(--st-bad)]')}>{found.checksum ?? 'Nothing: the project publishes no checksum, so Simple Manager won’t install it.'}</dd>
                   </>
                 )}
+                {found.alike.length > 0 && (
+                  <>
+                    <dt className="text-text-2">Also fits</dt>
+                    <dd className="space-y-1.5">
+                      <span className="block text-[var(--st-warn)]">
+                        {found.alike.join(', ')} fit{found.alike.length === 1 ? 's' : ''} just as well: Simple Manager chose {found.file} by its shorter name. If that isn’t the app you have, set a file pattern above.
+                      </span>
+                      <label className="flex items-center gap-2">
+                        <input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} />
+                        {found.file} is the right file
+                      </label>
+                    </dd>
+                  </>
+                )}
                 <dt className="text-text-2">Installed</dt>
                 <dd>{found.installed ?? 'Unknown'}</dd>
                 <dt className="text-text-2">Updating</dt>
                 <dd>{!chosen ? 'Choose the installed app.' : found.how ? `Simple Manager ${HOW[found.how]}.` : 'Simple Manager tells you about new releases; you install them yourself.'}</dd>
               </dl>
               <div className="flex justify-end">
-                <Btn variant="primary" onClick={() => void add()} disabled={!appId || busy || (!chosen?.version && !version)}>
+                <Btn variant="primary" onClick={() => void add()} disabled={!appId || busy || (!chosen?.version && !version) || (found.alike.length > 0 && !sure)}>
                   Add
                 </Btn>
               </div>

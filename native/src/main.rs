@@ -56,6 +56,29 @@ fn stdin() -> Result<Value, String> {
 /// newest release (drafts never; prereleases only when `prerelease`) with a file this system
 /// installs. `format` (the way the app is installed now, e.g. `appimage`) or the user's `rules`
 /// (file-name patterns) narrow the choice. `installed` is compared by version order.
+/// Other files the picker would take just as well: the choice between them came down to the shortest name (Simple Vault
+/// and Simple Vault Reader in one release). Up to three, by picking again without the ones found.
+fn alike(release: &Value, want: &Want, chosen: &str) -> Vec<String> {
+    let info = catalog::classify(chosen);
+    let mut rel = release.clone();
+    let mut skip = vec![chosen.to_string()];
+    let mut out = Vec::new();
+    while out.len() < 3 {
+        if let Some(assets) = rel["assets"].as_array_mut() {
+            assets.retain(|a| a["name"].as_str().is_none_or(|n| !skip.iter().any(|s| s == n)));
+        }
+        let Ok(r) = serde_json::from_value::<Release>(rel.clone()) else { break };
+        match catalog::pick_asset(&r, want) {
+            Ok(p) if catalog::classify(&p.name) == info => {
+                out.push(p.name.clone());
+                skip.push(p.name);
+            }
+            _ => break,
+        }
+    }
+    out
+}
+
 fn github(input: &Value, mut want: Want) -> Result<Value, String> {
     let releases: Vec<Release> = serde_json::from_value(input["releases"].clone())
         .map_err(|e| format!("bad releases: {e}"))?;
@@ -73,10 +96,11 @@ fn github(input: &Value, mut want: Want) -> Result<Value, String> {
         want.rpm |= input["format"] == "rpm";
     }
     let mut tried = Vec::new();
-    for rel in releases.iter().filter(|r| !r.draft && (prerelease || !r.prerelease)) {
+    for (index, rel) in releases.iter().enumerate().filter(|(_, r)| !r.draft && (prerelease || !r.prerelease)) {
         match catalog::pick_asset(rel, &want) {
             Ok(pick) => {
                 let info = catalog::classify(&pick.name);
+                let alike = alike(&input["releases"][index], &want, &pick.name);
                 let size = rel.assets.iter().find(|a| a.name == pick.name).map(|a| a.size);
                 let installed = input["installed"].as_str();
                 return Ok(json!({
@@ -94,6 +118,7 @@ fn github(input: &Value, mut want: Want) -> Result<Value, String> {
                         "detail": pick.detail,
                         "format": format!("{:?}", info.format).to_ascii_lowercase(),
                     },
+                    "alike": alike,
                     "order": installed.map(|v| match catalog::version_cmp(&rel.tag_name, v) {
                         Ordering::Greater => "newer",
                         Ordering::Equal => "same",
@@ -154,6 +179,16 @@ mod tests {
     const RG: &str = include_str!("../tests/fixtures/ripgrep-releases.json");
 
     #[test]
+    fn several_apps_in_one_release() {
+        // Simple Vault 1.4.0 ships Simple Vault and Simple Vault Reader: the shorter name wins, and the other is named
+        let asset = |n: &str| json!({ "name": n, "size": 1, "digest": format!("sha256:{}", "a".repeat(64)), "browser_download_url": format!("https://github.com/o/r/releases/download/v1.4.0/{n}") });
+        let rel = json!({ "tag_name": "v1.4.0", "assets": [asset("Simple-Vault-Reader_1.4.0_linux-x86_64.AppImage"), asset("Simple-Vault_1.4.0_linux-x86_64.AppImage"), asset("Simple-Vault_1.4.0_linux-aarch64.AppImage")] });
+        let r = github(&json!({ "releases": [rel], "format": "appimage" }), want(OsFamily::Linux, Arch::X86_64, false)).unwrap();
+        assert_eq!(r["asset"]["name"], "Simple-Vault_1.4.0_linux-x86_64.AppImage");
+        assert_eq!(r["alike"], json!(["Simple-Vault-Reader_1.4.0_linux-x86_64.AppImage"]));
+    }
+
+    #[test]
     fn simple_manager_releases() {
         // Every release is a prerelease: the stable channel offers nothing, and says why.
         let e = github(&input(SM, json!({})), want(OsFamily::Linux, Arch::X86_64, true)).unwrap_err();
@@ -166,6 +201,7 @@ mod tests {
         assert_eq!(r["asset"]["format"], "rpm");
         assert_eq!(r["asset"]["sha256"].as_str().unwrap().len(), 64);
         assert!(r["asset"]["sums_url"].as_str().unwrap().ends_with("/SHA256SUMS"));
+        assert_eq!(r["alike"], json!([])); // one Simple Manager per format and processor
         assert_eq!(r["order"], "newer");
         // Installed as an AppImage: stays an AppImage, for this processor.
         let mut ai = beta.clone();
