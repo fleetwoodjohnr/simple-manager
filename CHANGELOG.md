@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 — 2026-12-14 (beta)
+
+Security: the Security Center with fixes you review and can undo, the firewall, DNS, encryption and privacy, antivirus status, and taking over Fedora Firewall GUI's settings.
 
 - **Security Center** (read-only): what was checked on this computer and what it found, each finding with why it matters, what to do, what that affects, and where the recommendation comes from. Ignore and Show again. Firewall findings use Fedora Firewall GUI's rules; also SELinux or AppArmor, Secure Boot, disk encryption, screen lock (GNOME), the system crypto policy and automatic system updates. Overview links to it.
 - **Security Center: Fix Now and Restore.** Close ports 1025–65535 or remove Samba client from a firewall zone (Fedora Firewall GUI's fixes) and log refused connections, from the rpm or deb; GNOME's blank delay and screen lock from any copy. Each fix is reviewed first and listed for Restore; closing 1025–65535 reverts by itself after a minute unless you keep it.

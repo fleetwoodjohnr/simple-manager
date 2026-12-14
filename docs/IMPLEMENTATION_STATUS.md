@@ -2,7 +2,7 @@
 
 The persistent checklist for the milestones in the plan. ✅ = built and verified by the tests named; 🟡 = built, not verified on that platform; ⬜ = not built yet. Nothing is ticked without a test or a recorded manual check.
 
-Last updated: 2026-12-13, version 0.4.0.
+Last updated: 2026-12-14, version 0.5.0.
 
 ## M0 — Foundation ✅
 
@@ -84,7 +84,10 @@ Part 2, GitHub and Simple Suite apps:
 - ✅ Automatic app updates (§10), opt-in in Settings: do nothing, tell me (a desktop notification), or install verified ones. Installed by themselves, at most: Flatpaks installed just for you that ask for no new access, and release files whose publisher signs them (signed Simple Suite apps, signed manifests), in the same major version and needing no password. Everything else waits, with its reason in the update's details; each app can be kept for yourself. Conditions: also on battery (off by default), only on unmetered networks (NetworkManager; waits when it can't tell), only while idle, a maintenance window. Runs every six hours while Simple Manager is open; nothing is ever closed; one install run at a time (yours or automatic). Every run is in Activity & History. Tested: unit (rules, conditions, windows across midnight); e2e (a signed AppImage installed by itself; a new major version, an unsigned one, this computer's system Flatpaks and packages left waiting).
 - ⬜ Not in automatic updates yet: runs while Simple Manager is closed (M8 timers), download-only, automatic security updates of system packages (left to the system's own tools, e.g. dnf-automatic), system-wide Flatpaks.
 - ⬜ Not yet: scoop and choco updates (Windows).
-## M5 — Security Center, Firewall, DNS, Encryption, Privacy 🟡
+## M5 — Security Center, Firewall, DNS, Encryption, Privacy ✅ (0.5.0)
+
+Moved to later: changing UFW and nftables rules; the Windows Defender Firewall and macOS application firewall beyond on or off; DNS leak checks and VPN diagnostics; BitLocker and FileVault status; antivirus scans and quarantine.
+
 
 - ✅ **Security Center** (spec §13). Every finding carries what §13 asks a finding to explain: what was detected, severity, why it matters, consequences, the recommendation, its benefit, compatibility and performance impact, administrator and restart needs, reversibility, the recommendation's source and how it was checked. *Ignore* and *Show again* are kept in settings. What was checked and what wasn't are both listed, so no findings never reads as secure.
   - Firewall: Fedora Firewall GUI's `evaluate()` (open zones, ports 1025–65535, high- and medium-risk services, Samba client, SSH reachable with or without a key, a loose default zone, logging off), run unchanged in the sidecar over firewalld, NetworkManager and systemd. What couldn't be read is reported, since findings depending on it would be missing.
