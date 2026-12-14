@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.6.0 — 2026-12-14 (beta)
+
+Your computer: storage and cleanup, performance, hardware, and what starts with it.
+
+- **Storage & Cleanup**:
+  - Each drive's free space, and how it changed over the last month.
+  - Scan your home folder to see what uses the space: a map of folders you can open, space by type, the largest files, and virtual machines, containers, Flatpak apps, development tools and games with where they are. The scan only reads. It doesn't follow links or enter other drives, and it counts a file with several names once.
+  - Cleanup suggestions, each with what it is, why, what it costs and how to get it back:
+    - Simple Manager's own leftover downloads;
+    - caches their programs make again (thumbnails, shader caches, pip/npm/Yarn/Cargo/Go, browser caches when the browser is closed, project build output);
+    - for your review, installers and anything untouched for 90 days in Downloads.
+  - Nothing is chosen for you. What you choose is checked again and moved to the Trash, never deleted, and every cleanup is listed. Emptying the Trash is separate and asks first.
+  - Duplicate files (Linux): identical copies in your own folders. You choose which copy goes, and both are compared byte for byte first.
+  - How this stays safe: docs/CLEANUP_SAFETY.md.
+- **Performance**:
+  - Processor, memory (and memory pressure), drives, network, graphics and battery, live, with graphs of the last 1, 5 or 15 minutes.
+  - Processes with what each is, where it came from and its connections. End your own (a request to close) or lower their priority, after a review; Simple Manager and the session's own parts are protected.
+  - Power profiles: Power saver, Balanced, Performance, as the system offers them.
+  - *Worth looking at*: memory pressure, low space, repeated crashes, throttling, a busy program, each with its evidence.
+- **Hardware** (read-only, no password): drive health from the system's SMART data, with a verdict and its reasons (NVMe wear, spare blocks, errors, temperature; SATA failure prediction and bad sectors). Also TRIM, battery health and cycles, temperatures, processor and virtualization, memory, graphics, firmware and boot mode, TPM, displays, network, USB, sound and Bluetooth. No serial numbers are read.
+- **Startup & Services**: what starts when you sign in and when the computer starts, what each is for, and whether turning it off makes sense. Turn off a login app or one of your own services after a review, and restore it from *Changes made here*. The desktop's own parts are kept on; system services and anything unknown are review-only. Also the scheduled tasks (timers) and the last start-up time.
+
 ## 0.5.0 — 2026-12-14 (beta)
 
 Security: the Security Center with fixes you review and can undo, the firewall, DNS, encryption and privacy, antivirus status, and taking over Fedora Firewall GUI's settings.
