@@ -7,6 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { Checked, FlatpakPermissions, InstalledApp, Inventory, PlanPackage, RemovalHow, RemovalPlan, RemovalResult, RemovalSupport } from '../shared/ipc-types'
 import * as activity from './activity'
+import * as appimage from './appimage'
 import { anyTool, run } from './exec'
 import { call, SidecarError } from './sidecar'
 
@@ -102,6 +103,7 @@ export function toInventory(raw: unknown, platform: NodeJS.Platform = process.pl
 
 let current: Inventory | null = null
 let scanning: Promise<Checked<Inventory>> | null = null
+let rescan: Promise<Checked<Inventory>> | null = null
 
 async function scan(): Promise<Checked<Inventory>> {
   // The scan waits up to 90 s for a package manager that is busy (dnf during automatic updates)
@@ -115,10 +117,25 @@ async function scan(): Promise<Checked<Inventory>> {
   }
 }
 
+/** Open an AppImage Simple Manager lists, give it an app menu entry, or show it in its folder: by id, never by path. */
+export async function appImage(id: unknown, what: unknown): Promise<Checked<string>> {
+  const inv = await inventory()
+  if (!inv.ok) return inv
+  const a = inv.value.apps.find((x) => x.id === id && x.source === 'app_image' && x.path)
+  if (!a?.path) return { ok: false, message: 'That AppImage isn’t among your apps any more.' }
+  if (what === 'open') return appimage.open(a.path, a.name)
+  if (what === 'menu') return appimage.addToMenu(a.path, a.name)
+  if (what === 'show') return (shell.showItemInFolder(a.path), { ok: true, value: '' })
+  return { ok: false, message: 'Unknown action.' }
+}
+
 export function inventory(refresh = false): Promise<Checked<Inventory>> {
   if (current && !refresh) return Promise.resolve({ ok: true, value: current })
-  scanning ??= scan().finally(() => (scanning = null))
-  return scanning
+  if (!scanning) return (scanning = scan().finally(() => (scanning = null)))
+  if (!refresh) return scanning
+  // A scan already running may have started before the change the caller needs to see (a removal, an install):
+  // one more scan after it, shared by everyone who asks meanwhile
+  return (rescan ??= scanning.then(() => ((rescan = null), inventory(true))))
 }
 
 // ---- removal ----
@@ -262,6 +279,7 @@ async function execute(p: Pending): Promise<RemovalResult | null> {
   if (plan.how === 'trash') {
     try {
       await shell.trashItem(a.path!)
+      await appimage.moved(a.path!, null)
       return null
     } catch (e) {
       return { outcome: 'failed', message: `Could not move it to the Trash: ${(e as Error).message}` }

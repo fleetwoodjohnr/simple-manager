@@ -141,6 +141,10 @@ test('github app: add, refuse a file that fails its checksum, update an AppImage
   const apps = path.join(home, 'Applications')
   mkdirSync(apps, { recursive: true })
   writeFileSync(path.join(apps, 'SmGhTest-1.0.0.AppImage'), '#!/bin/sh\necho 1.0.0\n', { mode: 0o755 })
+  // An app menu entry Simple Manager made for it earlier: it must follow the file to its new name
+  const entryFor = (f: string) => path.join(data, 'applications', `simple-manager-${createHash('sha256').update(f).digest('hex').slice(0, 12)}.desktop`)
+  mkdirSync(path.join(data, 'applications'), { recursive: true })
+  writeFileSync(entryFor(path.join(apps, 'SmGhTest-1.0.0.AppImage')), `[Desktop Entry]\nType=Application\nName=SmGhTest\nExec="${path.join(apps, 'SmGhTest-1.0.0.AppImage')}" %U\n`)
   const good = Buffer.from('#!/bin/sh\necho 1.1.0\n' + 'x'.repeat(4096))
   const sha = createHash('sha256').update(good).digest('hex')
   const url = 'https://github.com/smtest/smghtest/releases/download/v1.1.0/SmGhTest-1.1.0.AppImage'
@@ -221,6 +225,8 @@ test('github app: add, refuse a file that fails its checksum, update an AppImage
   expect(statSync(now).mode & 0o111).toBeTruthy()
   expect(existsSync(path.join(apps, 'SmGhTest-1.0.0.AppImage'))).toBe(false)
   expect(existsSync(path.join(data, 'Trash', 'files', 'SmGhTest-1.0.0.AppImage'))).toBe(true) // recoverable
+  expect(existsSync(entryFor(path.join(apps, 'SmGhTest-1.0.0.AppImage')))).toBe(false)
+  expect(readFileSync(entryFor(now), 'utf8')).toBe(`[Desktop Entry]\nType=Application\nName=SmGhTest\nExec="${now}" %U\n`)
   await dialog.getByRole('button', { name: 'Close' }).last().click()
   await expect(page.getByRole('button', { name: /^SmGhTest/ })).toContainText('1.1.0 → v1.2.0') // still tracked, new version read from the new file
   const history = await page.evaluate(() => window.simpleManager.activityList())
@@ -532,12 +538,13 @@ test('install wizard: an AppImage from a GitHub project, checked, reviewed, then
 
 test('install wizard: a dropped AppImage, and one from a download address (https only, also after redirects)', async () => {
   test.skip(process.platform !== 'linux', 'AppImages are Linux-only')
-  test.setTimeout(300_000)
+  test.setTimeout(600_000)
   const home = tempDir('sm-home-')
   const userData = tempDir('sm-profile-')
   const src = path.join(home, 'Downloads', 'Dropped-2.0.AppImage')
   mkdirSync(path.dirname(src), { recursive: true })
-  writeFileSync(src, '#!/bin/sh\necho dropped\n')
+  const dropped = '#!/bin/sh\nenv > "$HOME/opened-env.tmp" && mv "$HOME/opened-env.tmp" "$HOME/opened-env"\n'
+  writeFileSync(src, dropped)
   const fetched = Buffer.from('#!/bin/sh\necho fetched\n')
   const sha = createHash('sha256').update(fetched).digest('hex')
   const { app, page } = await launch({ userData, env: { HOME: home, XDG_DATA_HOME: path.join(home, '.local', 'share') } })
@@ -560,7 +567,29 @@ test('install wizard: a dropped AppImage, and one from a download address (https
   await expect(review).toContainText(`You chose ${src}.`)
   await review.getByRole('button', { name: 'Install' }).click()
   await expect(dialog.getByRole('status')).toHaveText(/is installed\.$/, { timeout: 120_000 })
-  expect(readFileSync(path.join(home, 'Applications', 'Dropped-2.0.AppImage'), 'utf8')).toBe('#!/bin/sh\necho dropped\n')
+  const installed = path.join(home, 'Applications', 'Dropped-2.0.AppImage')
+  expect(readFileSync(installed, 'utf8')).toBe(dropped)
+  // Then: an app menu entry of its own, opening it (without Simple Manager's own surroundings), its folder
+  const after = dialog.getByRole('group', { name: 'Now that it is installed' })
+  await after.getByRole('button', { name: 'Add to the app menu' }).click()
+  await expect(dialog.getByRole('status')).toHaveText(/ is in your app menu\.$/)
+  const menu = path.join(home, '.local', 'share', 'applications')
+  const entry = path.join(menu, `simple-manager-${createHash('sha256').update(installed).digest('hex').slice(0, 12)}.desktop`)
+  expect(readdirSync(menu)).toEqual([path.basename(entry)])
+  expect(readFileSync(entry, 'utf8')).toContain(`\nExec="${installed}" %U\n`)
+  await after.getByRole('button', { name: 'Open' }).click()
+  await expect(dialog.getByRole('status')).toHaveText(/ is starting\.$/)
+  await expect.poll(() => existsSync(path.join(home, 'opened-env')), { timeout: 30_000 }).toBe(true)
+  const env = readFileSync(path.join(home, 'opened-env'), 'utf8')
+  expect(env).toContain(`HOME=${home}\n`)
+  expect(env).not.toMatch(/^(SIMPLE_MANAGER_USER_DATA|SM_UPDATE_URL|ELECTRON_\w*|APPIMAGE)=/m)
+  await app.evaluate(({ shell }) => {
+    const g = globalThis as unknown as { smShown: string[] }
+    g.smShown = []
+    shell.showItemInFolder = (p: string) => void g.smShown.push(p)
+  })
+  await after.getByRole('button', { name: 'Show in folder' }).click()
+  await expect.poll(() => app.evaluate(() => (globalThis as unknown as { smShown: string[] }).smShown)).toEqual([installed])
   // A download address: http, and an https address that redirects to http, are refused before anything is kept
   await dialog.getByRole('radio', { name: 'A file' }).click()
   const address = dialog.getByRole('textbox', { name: 'Or its download address' })
@@ -583,6 +612,15 @@ test('install wizard: a dropped AppImage, and one from a download address (https
   const history = await page.evaluate(() => window.simpleManager.activityList())
   expect(history[0].detail).toBe(`Fetched App-3.0.AppImage, downloaded from https://dl.example.org/apps/Fetched%20App-3.0.AppImage (SHA-256 ${sha})`)
   expect(history[1].detail).toContain(`a file you chose (${src})`)
+  // Removed (to the Trash): its menu entry goes too
+  await dialog.getByRole('button', { name: 'Close' }).last().click()
+  await page.getByRole('button', { name: /^Dropped/ }).click({ timeout: 120_000 })
+  await page.getByRole('button', { name: 'Remove…' }).click()
+  const remove = page.getByRole('dialog', { name: /^Remove / })
+  await remove.getByRole('button', { name: 'Remove', exact: true }).click()
+  await expect(remove.getByRole('status')).toHaveText(/ was removed\.$/, { timeout: 180_000 }) // it scans everything again to be sure
+  expect(existsSync(installed)).toBe(false)
+  expect(existsSync(entry)).toBe(false)
   await app.close()
 })
 

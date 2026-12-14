@@ -160,6 +160,7 @@ function registerIpc() {
   handle('install:run', (_e, t: unknown) => install.run(t))
   handle('install:choose-file', (e) => install.chooseFile(BrowserWindow.fromWebContents(e.sender)))
   handle('install:drop-file', (_e, p: unknown) => install.dropFile(p))
+  handle('apps:appimage', (_e, id: unknown, what: unknown) => apps.appImage(id, what))
   handle('install:from-url', (_e, u: unknown) => install.fromUrl(u))
   handle('github:set-token', (_e, t: unknown) => github.setToken(t))
   handle('activity:list', () => activity.list())

@@ -44,6 +44,8 @@ export function ApplicationsPage() {
   const [query, setQuery] = useState('')
   const [show, setShow] = useState<Show>('apps')
   const [selected, setSelected] = useState<string | null>(null)
+  // Kept here, not in the app's details: a list refresh that drops the app mustn't close this dialog mid-removal
+  const [removal, setRemoval] = useState<RemovalPlan | null>(null)
 
   const load = async (refresh: boolean) => {
     setBusy(true)
@@ -85,6 +87,7 @@ export function ApplicationsPage() {
         }
       />
       <InstallDialog open={installing} onOpenChange={setInstalling} onInstalled={() => void load(true)} />
+      {removal && <RemovalDialog plan={removal} onClose={() => setRemoval(null)} onRemoved={() => void load(false)} onReplan={setRemoval} />}
       {error && (
         <p role="alert" className="mb-3 rounded-lg border border-border bg-panel p-3 text-[13px] text-[var(--st-bad)]">
           {error}
@@ -144,7 +147,7 @@ export function ApplicationsPage() {
               ))}
             </ul>
             <div className="lg:sticky lg:top-0 lg:self-start">
-              {current ? <AppDetails app={current} advanced={advanced} onRemoved={() => void load(false)} /> : <Card><p className="text-[13px] text-text-3">Choose an app to see where it came from and what removing it would do.</p></Card>}
+              {current ? <AppDetails app={current} advanced={advanced} onReview={setRemoval} /> : <Card><p className="text-[13px] text-text-3">Choose an app to see where it came from and what removing it would do.</p></Card>}
             </div>
           </div>
         </>
@@ -162,22 +165,18 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
   )
 }
 
-function AppDetails({ app: a, advanced, onRemoved }: { app: InstalledApp; advanced: boolean; onRemoved: () => void }) {
-  const [plan, setPlan] = useState<RemovalPlan | null>(null)
+function AppDetails({ app: a, advanced, onReview }: { app: InstalledApp; advanced: boolean; onReview: (p: RemovalPlan) => void }) {
   const [planError, setPlanError] = useState<string | null>(null)
   const [checking, setChecking] = useState(false)
 
-  useEffect(() => {
-    setPlan(null)
-    setPlanError(null)
-  }, [a.id])
+  useEffect(() => setPlanError(null), [a.id])
 
   const review = async () => {
     setChecking(true)
     setPlanError(null)
     const r = await window.simpleManager.appsPlanRemoval(a.id)
     setChecking(false)
-    if (r.ok) setPlan(r.value)
+    if (r.ok) onReview(r.value)
     else setPlanError(r.message)
   }
 
@@ -236,7 +235,6 @@ function AppDetails({ app: a, advanced, onRemoved }: { app: InstalledApp; advanc
           </p>
         )}
       </div>
-      {plan && <RemovalDialog plan={plan} onClose={() => setPlan(null)} onRemoved={onRemoved} onReplan={setPlan} />}
     </Card>
   )
 }

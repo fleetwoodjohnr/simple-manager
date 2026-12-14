@@ -11,6 +11,7 @@ import { createReadStream, promises as fs } from 'node:fs'
 import path from 'node:path'
 import type { Checked, GithubApp, GithubLookup, GithubTokenStatus, InstalledApp, UpdateItem, UpdatePlanGroup, UpdatePlanPackage } from '../shared/ipc-types'
 import * as activity from './activity'
+import * as appimage from './appimage'
 import { inventory, nativePath } from './apps'
 import { run } from './exec'
 import { call, SidecarError } from './sidecar'
@@ -536,6 +537,7 @@ export async function install(steps: Step[]): Promise<string | null> {
         if ((await sha256Of(s.dest)) !== s.sha256) throw new Error(`${s.dest} isn’t the checked file.`)
         await (s.found.custom?.follow ?? follow)(s.found.app, s.dest, s.found.choice.tag)
         if (s.dest !== old) await shell.trashItem(old)
+        await appimage.moved(old, s.dest)
       }
       cache.delete(s.found.repo) // the check that follows reads the releases again
       await fs.rm(s.file, { force: true })

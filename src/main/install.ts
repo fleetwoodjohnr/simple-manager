@@ -209,7 +209,7 @@ async function prepare(file: string, name: string, sha256: string, by: string, h
   }
 }
 
-export async function run(token: unknown): Promise<Checked<{ name: string; message: string }>> {
+export async function run(token: unknown): Promise<Checked<{ name: string; message: string; appImage: string | null }>> {
   const p = typeof token === 'string' ? pending.get(token) : undefined
   if (!p) return { ok: false, message: 'Review it again: that plan has expired.' }
   pending.delete(p.plan.token)
@@ -219,6 +219,7 @@ export async function run(token: unknown): Promise<Checked<{ name: string; messa
     if (p.plan.blocked.length) return { ok: false, message: p.plan.blocked.join(' ') }
     if ((await github.sha256Of(p.path)) !== p.sha256) throw new Error('The downloaded file changed after it was checked.')
     let appId: string | null = null
+    let appImage: string | null = null // its id, for opening it and an app menu entry
     let name = file
     if (p.expect) {
       const r = await call<{ updated: boolean; name: string; error: string | null }>('packages.install_file', { path: p.path, new: true, expect: p.expect }, 4 * 60 * 60_000)
@@ -239,12 +240,13 @@ export async function run(token: unknown): Promise<Checked<{ name: string; messa
       const a = inv.ok ? inv.value.apps.find((x) => x.path === p.dest) : undefined
       name = a?.name ?? file
       appId = a?.id ?? `appimage:${p.dest}`
+      appImage = a?.source === 'app_image' ? a.id : null
     }
     const tracked = !!(repo && appId)
     if (repo && appId) await github.track({ repo, appId, name, channel: p.channel, pattern: p.pattern, version: null })
     activity.record('applications', `Installed ${name}`, 'ok', repo ? `${file} from github.com/${repo}, checked against ${p.plan.by}` : `${file}, ${p.plan.by} (SHA-256 ${p.sha256})`)
     const why = repo && !tracked ? ' Its updates aren’t checked: it installs no app or command that Simple Manager lists.' : ''
-    return { ok: true, value: { name, message: `${name} is installed${tracked ? ', and its updates are checked under Updates' : ''}.${why}` } }
+    return { ok: true, value: { name, appImage, message: `${name} is installed${tracked ? ', and its updates are checked under Updates' : ''}.${why}` } }
   } catch (e) {
     activity.record('applications', `Install ${file}`, 'failed', (e as Error).message)
     return { ok: false, message: (e as Error).message }

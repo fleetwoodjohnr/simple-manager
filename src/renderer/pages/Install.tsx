@@ -17,7 +17,8 @@ export function InstallDialog({ open, onOpenChange, onInstalled }: { open: boole
   const [sure, setSure] = useState(false)
   const [plan, setPlan] = useState<InstallPlan | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
-  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
+  // appImage: the AppImage just installed, offered to open, add to the menu, or show (cleared with the message)
+  const [message, setMessage] = useState<{ ok: boolean; text: string; appImage?: string | null } | null>(null)
 
   useEffect(() => {
     if (!open) return
@@ -53,12 +54,16 @@ export function InstallDialog({ open, onOpenChange, onInstalled }: { open: boole
   }
   const chooseFile = () => fromFile('Reading the file…', () => window.simpleManager.installChooseFile())
   const download = () => url.trim() && !busy && void fromFile('Downloading…', () => window.simpleManager.installFromUrl(url))
+  const after = async (id: string, what: 'open' | 'menu' | 'show') => {
+    const r = await window.simpleManager.appImage(id, what)
+    if (!r.ok || r.value) setMessage({ ok: r.ok, text: r.ok ? r.value : r.message, appImage: id })
+  }
   const go = async () => {
     setBusy('Installing…')
     const res = await window.simpleManager.installRun(plan!.token)
     setBusy(null)
     setPlan(null)
-    setMessage(res.ok ? { ok: true, text: res.value.message } : { ok: false, text: res.message })
+    setMessage(res.ok ? { ok: true, text: res.value.message, appImage: res.value.appImage } : { ok: false, text: res.message })
     if (res.ok) {
       onInstalled()
       void window.simpleManager.installCatalog().then((r) => setSuite(r.ok ? r.value : r.message))
@@ -222,6 +227,15 @@ export function InstallDialog({ open, onOpenChange, onInstalled }: { open: boole
         <p role="status" className={cx(message && !message.ok && 'text-[var(--st-bad)]')}>
           {busy ?? message?.text}
         </p>
+        {message?.appImage && !busy && (
+          <div role="group" aria-label="Now that it is installed" className="flex flex-wrap gap-2">
+            {(['open', 'menu', 'show'] as const).map((what) => (
+              <Btn key={what} onClick={() => void after(message.appImage!, what)}>
+                {{ open: 'Open', menu: 'Add to the app menu', show: 'Show in folder' }[what]}
+              </Btn>
+            ))}
+          </div>
+        )}
       </div>
     </Modal>
   )

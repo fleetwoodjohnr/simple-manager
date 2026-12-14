@@ -31,6 +31,7 @@ const api: SimpleManagerApi = {
   installLookup: (q: unknown) => ipcRenderer.invoke('install:lookup', q),
   installPlan: (q: unknown) => ipcRenderer.invoke('install:plan', q),
   installRun: (token: unknown) => ipcRenderer.invoke('install:run', token),
+  appImage: (id: string, what: string) => ipcRenderer.invoke('apps:appimage', id, what),
   installChooseFile: () => ipcRenderer.invoke('install:choose-file'),
   // Pages can't see a dropped file's path; only this file is read, and main copies it before reading it
   installDropFile: (file: File) => ipcRenderer.invoke('install:drop-file', webUtils.getPathForFile(file)),

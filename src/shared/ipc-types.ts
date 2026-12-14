@@ -453,7 +453,10 @@ export interface SimpleManagerApi {
   installDropFile(file: File): Promise<Checked<InstallPlan>>
   /** An https address of an RPM, deb or AppImage */
   installFromUrl(url: string): Promise<Checked<InstallPlan>>
-  installRun(token: string): Promise<Checked<{ name: string; message: string }>>
+  /** appImage: the installed AppImage's id, for appImage() */
+  installRun(token: string): Promise<Checked<{ name: string; message: string; appImage: string | null }>>
+  /** For an AppImage Simple Manager lists */
+  appImage(id: string, what: 'open' | 'menu' | 'show'): Promise<Checked<string>>
   /** Keeps a token for private projects (null removes it); write-only: it is never sent back. */
   githubSetToken(token: string | null): Promise<Checked<GithubTokenStatus>>
   activityList(): Promise<ActivityEntry[]>
