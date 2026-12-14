@@ -24,7 +24,9 @@ function notify(win: () => BrowserWindow | null, title: string, body: string): v
   })
   n.show()
 }
-const names = (xs: string[]) => (xs.length > 3 ? `${xs.slice(0, 3).join(', ')} and ${xs.length - 3} more` : xs.join(', '))
+const names = (xs: string[], n = 3) => (xs.length > n ? `${xs.slice(0, n).join(', ')} and ${xs.length - n} more` : xs.join(', '))
+// Apps first: what people care about, and what history names first when many system packages also wait
+const ORDER = ['custom', 'github', 'flatpak', 'tools', 'brew', 'packagekit']
 
 export async function runOnce(win: () => BrowserWindow | null): Promise<void> {
   const s = await getSettings()
@@ -32,30 +34,32 @@ export async function runOnce(win: () => BrowserWindow | null): Promise<void> {
   await setSettings({ lastAutoRun: Date.now() })
   const l = await updates.list(true, false)
   if (!l.ok) return activity.record('updates', 'Automatic updates', 'failed', `Couldn’t check: ${l.message}`)
-  const offered = l.value.items.filter((i) => !i.skipped)
+  const offered = l.value.items.filter((i) => !i.skipped).sort((a, b) => ORDER.indexOf(a.source) - ORDER.indexOf(b.source))
   const installed: string[] = []
-  const waiting: string[] = []
+  const waiting = new Map<string, string[]>() // reason → names
+  const wait = (name: string, why: string) => waiting.set(why.replace(/\.$/, ''), [...(waiting.get(why.replace(/\.$/, '')) ?? []), name])
   if (s.autoUpdates === 'install' && offered.length) {
     const notNow = notNowBecause(s, new Date(), { battery: powerMonitor.isOnBatteryPower(), idle: powerMonitor.getSystemIdleTime(), metered: await metered() })
     for (const i of offered) {
       const why = waitsBecause(i, s.autoExcept) ?? (notNow && `Not now: ${notNow}.`)
       if (why) {
-        waiting.push(`${i.name} (${why.replace(/\.$/, '')})`)
+        wait(i.name, why)
         continue
       }
       // Planned like any update; new access, a password, or anything blocked leaves it for you
       const p = await updates.plan([i.id])
       const g = p.ok ? p.value.groups[0] : null
       if (!p.ok || !g || g.blocked.length || g.access.length || g.needsPassword) {
-        waiting.push(`${i.name} (${!p.ok ? p.message : g?.access.length ? 'it asks for new access' : g?.needsPassword ? 'it needs your password' : (g?.blocked.join(' ') ?? '')})`)
+        wait(i.name, !p.ok ? p.message : g?.access.length ? 'It asks for new access' : g?.needsPassword ? 'It needs your password' : (g?.blocked.join(' ') ?? ''))
         continue
       }
       const r = await updates.apply(p.value.token)
       if (r.outcomes.length && r.outcomes.every((o) => o.outcome === 'updated')) installed.push(i.name)
-      else waiting.push(`${i.name} (${r.outcomes.map((o) => o.message).join(' ') || (r.list.ok ? 'not installed' : r.list.message)})`)
+      else wait(i.name, `Not installed: ${r.outcomes.map((o) => o.message).join(' ') || (r.list.ok ? 'it is still offered' : r.list.message)}`)
     }
     if (notNow && !installed.length) await setSettings({ lastAutoRun: Date.now() - EVERY + 30 * 60_000 }) // try again in half an hour
-    activity.record('updates', 'Automatic updates', 'ok', [installed.length ? `Installed: ${installed.join(', ')}.` : 'Nothing installed.', waiting.length ? `Waiting for you: ${waiting.join('; ')}.` : ''].join(' ').trim())
+    const why = [...waiting].map(([reason, who]) => `${reason}: ${names(who, 8)}.`)
+    activity.record('updates', 'Automatic updates', 'ok', [installed.length ? `Installed: ${installed.join(', ')}.` : 'Nothing installed.', why.length ? `Waiting for you. ${why.join(' ')}` : ''].join(' ').trim())
   }
   const fresh = offered.filter((i) => !installed.includes(i.name) && !told.has(i.id))
   fresh.forEach((i) => told.add(i.id))
