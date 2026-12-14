@@ -1,5 +1,5 @@
 import { _electron as electron, type ElectronApplication, type Page } from '@playwright/test'
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdtempSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
@@ -9,7 +9,33 @@ export interface Launched {
   userData: string
 }
 
-export const tempDir = (prefix = 'sm-e2e-') => mkdtempSync(path.join(tmpdir(), prefix))
+const made: string[] = []
+/** A throwaway folder, deleted when this test worker exits (/tmp is a size-limited tmpfs here, with a quota per user). */
+export const tempDir = (prefix = 'sm-e2e-') => {
+  const d = mkdtempSync(path.join(tmpdir(), prefix))
+  made.push(d)
+  return d
+}
+function writable(d: string): void {
+  // Flatpak's and ostree's files are read-only, and so are some of their folders
+  for (const e of readdirSync(d, { withFileTypes: true })) {
+    if (!e.isDirectory() || e.isSymbolicLink()) continue
+    const p = path.join(d, e.name)
+    chmodSync(p, 0o700)
+    writable(p)
+  }
+}
+process.on('exit', () => {
+  for (const d of made) {
+    try {
+      chmodSync(d, 0o700)
+      writable(d)
+      rmSync(d, { recursive: true, force: true })
+    } catch {
+      // left for the system's own /tmp cleanup
+    }
+  }
+})
 
 const cspViolations = new WeakMap<ElectronApplication, string[]>()
 const errors = new WeakMap<ElectronApplication, string[]>()

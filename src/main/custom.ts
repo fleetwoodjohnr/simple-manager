@@ -12,6 +12,7 @@ import { load } from 'js-yaml'
 import { randomUUID } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
+import { Readable } from 'node:stream'
 import type { Checked, CustomSource, InstalledApp, UpdateItem } from '../shared/ipc-types'
 import { inventory } from './apps'
 import * as github from './github'
@@ -57,11 +58,29 @@ export async function sources(): Promise<CustomSource[]> {
 }
 const store = (s: CustomSource[]) => atomicWrite(FILE(), JSON.stringify(s, null, 2))
 
-/** Reads at most `limit` bytes over https, with no cookies and no token; refuses a redirect away from https. */
+/** GET over https only, with no cookies and no token. Each redirect is checked before it is followed: net.fetch's
+ * Response keeps the first address as its url, and it refuses manual redirects outright. */
+function get(url: string): Promise<Response> {
+  if (!https(url)) return Promise.reject(new Error(`${url} isn’t an https address.`))
+  return new Promise((resolve, reject) => {
+    const req = net.request({ url, redirect: 'manual', credentials: 'omit', cache: 'no-store' })
+    req.setHeader('User-Agent', 'Simple-Manager')
+    let hops = 0
+    req.on('redirect', (_status, _method, to) => {
+      if (https(to) && ++hops <= 5) return req.followRedirect()
+      req.abort()
+      reject(new Error(https(to) ? `${url} redirected too many times.` : `${url} sent Simple Manager away from https.`))
+    })
+    // Electron's IncomingMessage is a Node stream: as a web stream it keeps backpressure for large files
+    req.on('response', (res) => resolve(new Response(Readable.toWeb(res as unknown as Readable) as ReadableStream<Uint8Array>, { status: res.statusCode })))
+    req.on('error', reject)
+    req.end()
+  })
+}
+
+/** Reads at most `limit` bytes. */
 async function fetchBytes(url: string, limit: number): Promise<Buffer> {
-  if (!https(url)) throw new Error(`${url} isn’t an https address.`)
-  const r = await net.fetch(url, { headers: { 'User-Agent': 'Simple-Manager' }, credentials: 'omit', cache: 'no-store', redirect: 'follow' })
-  if (!https(r.url || url)) throw new Error(`${url} sent Simple Manager away from https.`)
+  const r = await get(url)
   if (!r.ok || !r.body) throw new Error(`${new URL(url).host} answered ${r.status} for ${url}.`)
   const parts: Buffer[] = []
   let n = 0
@@ -131,9 +150,8 @@ const by = (s: CustomSource) => (s.kind === 'signed' ? 'the manifest signed by t
 async function fetchFile(f: Feed['files'][number]): Promise<{ file: string; sha256: string }> {
   const dir = github.downloads()
   const part = path.join(dir, `${randomUUID().slice(0, 8)}-${f.name}.part`)
-  const r = await net.fetch(f.url, { headers: { 'User-Agent': 'Simple-Manager' }, credentials: 'omit', cache: 'no-store', redirect: 'follow' })
-  if (!https(r.url || f.url)) throw new Error(`${f.url} sent Simple Manager away from https.`)
-  const got = await github.saveDownload(r, f.name, f.size, part)
+  // No size in a signed manifest: no bigger than any download Simple Manager takes
+  const got = await github.saveDownload(await get(f.url), f.name, f.size ?? 4 * 1024 ** 3, part)
   if ((f.sha512 && got.sha512 !== f.sha512) || (f.sha256 && got.sha256 !== f.sha256) || (!f.sha512 && !f.sha256)) {
     await fs.rm(part, { force: true })
     throw new Error(`${f.name} doesn’t match its published checksum, so it was deleted and not used.`)

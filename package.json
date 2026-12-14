@@ -51,6 +51,7 @@
     "zustand": "^5.0.16"
   },
   "dependencies": {
-    "electron-updater": "6.8.10"
+    "electron-updater": "6.8.10",
+    "js-yaml": "4.3.3"
   }
 }

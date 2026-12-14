@@ -10,18 +10,22 @@ import { launch, quit, tempDir } from './helpers'
 const shots = process.env.SM_SHOTS
 
 /** Answers the app's own requests to GitHub from inside its main process: `releases` per repository (any other: none),
- * and file bytes (base64) per download address. Nothing reaches the network; the app's code is unchanged. */
+ * and file bytes (base64) per download address, or `redirect:<address>`. http is answered too, so nothing reaches the
+ * network; the app's code is unchanged. */
 async function fakeGithub(app: ElectronApplication, releases: Record<string, unknown[]>, files: Record<string, string> = {}) {
   await app.evaluate(({ protocol }, d) => {
     const g = globalThis as unknown as { smGithub: typeof d }
     g.smGithub = d
-    protocol.handle('https', (req) => {
+    const answer = (req: Request) => {
       const u = new URL(req.url)
       const m = /^\/repos\/([^/]+\/[^/]+)\/releases$/.exec(u.pathname)
       if (u.hostname === 'api.github.com' && m) return new Response(JSON.stringify(g.smGithub.releases[m[1]] ?? []), { headers: { 'content-type': 'application/json' } })
       const file = g.smGithub.files[req.url]
+      if (file?.startsWith('redirect:')) return new Response(null, { status: 302, headers: { Location: file.slice('redirect:'.length) } })
       return file === undefined ? new Response('not in this test', { status: 404 }) : new Response(Buffer.from(file, 'base64'))
-    })
+    }
+    protocol.handle('https', answer)
+    protocol.handle('http', answer)
   }, { releases, files })
 }
 
@@ -591,7 +595,7 @@ test('other sources: a page to check by hand, a signed manifest, and an electron
   const raw = (k: KeyObject) => k.export({ format: 'der', type: 'spki' }).subarray(-32).toString('base64')
   const manifestUrl = 'https://example.org/smfeed/manifest.json'
   const manifest = Buffer.from(JSON.stringify({ version: '0.9.0', files: [{ url: fileUrl.replace('1.1.0', '0.9.0'), sha256: '0'.repeat(64) }] }))
-  const files = { [feedUrl]: Buffer.from(yml).toString('base64'), [fileUrl]: Buffer.from(good).fill(0x41, 25, 30).toString('base64'), [manifestUrl]: manifest.toString('base64'), [`${manifestUrl}.sig`]: sign(null, manifest, signer.privateKey).toString('base64') }
+  const files = { 'https://dl.example.org/smfeed/moved.yml': 'redirect:http://dl.example.org/smfeed/latest-linux.yml', 'https://dl.example.org/smfeed/latest': `redirect:${feedUrl}`, 'http://dl.example.org/smfeed/latest-linux.yml': Buffer.from(yml).toString('base64'), [feedUrl]: Buffer.from(yml).toString('base64'), [fileUrl]: Buffer.from(good).fill(0x41, 25, 30).toString('base64'), [manifestUrl]: manifest.toString('base64'), [`${manifestUrl}.sig`]: sign(null, manifest, signer.privateKey).toString('base64') }
 
   const userData = tempDir('sm-profile-')
   const { app, page } = await launch({ userData, env: { HOME: home, XDG_DATA_HOME: data } })
@@ -632,9 +636,14 @@ test('other sources: a page to check by hand, a signed manifest, and an electron
   await expect(d.getByRole('definition').filter({ hasText: /^Version 0\.9\.0 is older than yours, so it isn’t offered\.$/ })).toBeVisible({ timeout: 60_000 })
   await expect(d.getByRole('definition').filter({ hasText: /^the manifest signed by the key you entered$/ })).toBeVisible()
 
-  // The feed: newer, checked against its SHA-512
+  // A feed that redirects to http: refused, though what it sends would be fine
   await d.getByRole('radio', { name: 'Update feed (latest-linux.yml)' }).click()
-  await d.getByRole('textbox', { name: 'Feed address' }).fill(feedUrl)
+  await d.getByRole('textbox', { name: 'Feed address' }).fill('https://dl.example.org/smfeed/moved.yml')
+  await d.getByRole('button', { name: 'Look up' }).click()
+  await expect(d.getByRole('status')).toHaveText('https://dl.example.org/smfeed/moved.yml sent Simple Manager away from https.', { timeout: 60_000 })
+
+  // The feed (through an https redirect, which is fine): newer, checked against its SHA-512
+  await d.getByRole('textbox', { name: 'Feed address' }).fill('https://dl.example.org/smfeed/latest')
   await d.getByRole('button', { name: 'Look up' }).click()
   await expect(d.getByRole('definition').filter({ hasText: /^Version 1\.1\.0 is newer than yours\.$/ })).toBeVisible({ timeout: 60_000 })
   await expect(d.getByRole('definition').filter({ hasText: 'the update feed’s SHA-512 checksum, from dl.example.org (as trustworthy as that server)' })).toBeVisible()
@@ -699,12 +708,13 @@ test('automatic updates: a signed AppImage update installs by itself; a new majo
   writeFileSync(path.join(userData, 'custom-sources.json'), JSON.stringify(sources))
   const { app, page } = await launch({ userData, env: { HOME: home, XDG_DATA_HOME: path.join(home, '.local', 'share'), SM_AUTO_DELAY_MS: '2000' } })
   await fakeGithub(app, {}, files)
-  // Turned on only now, so the runner (checking every 6 s here) never reaches the network before the stand-in is ready
+  // Conditions first (CI has no NetworkManager to say the network is unmetered), then the mode, turned on only now so
+  // the runner (checking every 6 s here) neither reaches the network before the stand-in nor sees half the settings
+  await page.evaluate(() => window.simpleManager.settingsSet({ autoOnBattery: true, autoUnmetered: false }))
   await page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: /^Settings/ }).click()
   await page.getByRole('radio', { name: 'Install verified ones' }).click()
-  await page.getByRole('switch', { name: 'Install automatic updates on battery' }).click()
-  await page.getByRole('switch', { name: 'Install automatic updates only on unmetered networks' }).click()
-  await expect.poll(async () => (await page.evaluate(() => window.simpleManager.settingsGet())).autoUnmetered).toBe(false)
+  await expect(page.getByRole('switch', { name: 'Install automatic updates on battery' })).toBeChecked()
+  await expect(page.getByRole('switch', { name: 'Install automatic updates only on unmetered networks' })).not.toBeChecked()
   const axe = await new AxeBuilder({ page }).setLegacyMode(true).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
   expect(axe.violations.map((v) => `${v.id} — ${v.help} (${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(' | ')})`)).toEqual([])
   if (shots) await page.getByText('Only between').scrollIntoViewIfNeeded().then(() => page.screenshot({ path: path.join(shots, 'auto-updates.png') }))

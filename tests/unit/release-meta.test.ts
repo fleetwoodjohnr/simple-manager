@@ -1,13 +1,17 @@
-import { describe, expect, it } from 'vitest'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { afterAll, describe, expect, it } from 'vitest'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { buildMeta, channelFor, newKeyPair, signBytes } from '../../scripts/release-meta'
 import { checkDownload, checkOffer, compareVersions, sha256, verifyReleaseMeta } from '../../src/main/release-meta'
 import { RELEASE_KEYS } from '../../src/main/update-keys'
 
+const dirs: string[] = []
+afterAll(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })))
+
 async function signedRelease(tag: string, key = newKeyPair()) {
   const dir = mkdtempSync(path.join(tmpdir(), 'sm-meta-'))
+  dirs.push(dir)
   writeFileSync(path.join(dir, 'Simple-Manager-1.2.0.AppImage'), 'appimage bytes')
   writeFileSync(path.join(dir, 'simple-manager-1.2.0.x86_64.rpm'), 'rpm bytes')
   const { meta, sums } = await buildMeta(dir, tag, new Date('2026-12-13T00:00:00Z'))
