@@ -54,3 +54,6 @@ Anything that changes the firewall, DNS, packages, encryption, boot settings or 
 | 2026-12-13 | PackageKit read a package file from a `config_home_t` folder in a simulation on this machine (SELinux enforcing; nothing installed; folder removed) | works |
 | 2026-12-13 | PackageKit update details in Ubuntu 24.04: about 2 s a package (apt downloads each changelog); the sidecar's list with the 20 s budget: 8 updates in 18 s | budget kept |
 | 2026-12-13 | GitHub apps screenshots (adding, review) read back | correct |
+| 2026-12-13 | v0.4.0 release: update rehearsal, then `sign-release.sh` provenance check | rehearsal 4/4 (one earlier run hung in Playwright's worker teardown after all four passed; not seen in four more runs); 21/21 files verified; published |
+| 2026-12-13 | Real update: published 0.3.0 AppImage (checked against its `SHA256SUMS`) → 0.4.0 from GitHub | pass; installed file matches 0.4.0's `SHA256SUMS` |
+| 2026-12-13 | Packaged 0.4.0, throwaway profile: Install dialog and Other update sources opened, screenshots read back | both work, no page errors; the Simple Suite list stayed blank for about 5 s while apps were scanned, and a failed list would have looked empty: fixed after 0.4.0 |

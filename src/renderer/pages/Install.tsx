@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react'
 import type { InstallCatalogEntry, InstallLookup, InstallPlan } from '../../shared/ipc-types'
 import { Btn, Field, Modal, Segmented, cx, inputCls } from '../ui'
+import { Loader2 } from 'lucide-react'
 
 const HOW = { packagekit: 'Installed by your system’s package manager, which asks for your administrator password.', appimage: 'Saved as an AppImage in your Applications folder.' }
 
 /** Installs a Simple Suite app or a GitHub project's release, checked like an update, reviewed first (spec §11). */
 export function InstallDialog({ open, onOpenChange, onInstalled }: { open: boolean; onOpenChange: (o: boolean) => void; onInstalled: () => void }) {
   const [from, setFrom] = useState<'suite' | 'github' | 'file'>('suite')
-  const [suite, setSuite] = useState<InstallCatalogEntry[] | null>(null)
+  const [suite, setSuite] = useState<InstallCatalogEntry[] | string | null>(null) // string: why it couldn't be read
   const [repo, setRepo] = useState('')
   const [pattern, setPattern] = useState('')
   const [found, setFound] = useState<InstallLookup | null>(null)
@@ -20,7 +21,7 @@ export function InstallDialog({ open, onOpenChange, onInstalled }: { open: boole
     if (!open) return
     setPlan(null)
     setMessage(null)
-    void window.simpleManager.installCatalog().then((r) => setSuite(r.ok ? r.value : []))
+    void window.simpleManager.installCatalog().then((r) => setSuite(r.ok ? r.value : r.message))
   }, [open])
 
   const look = async (r = repo) => {
@@ -56,7 +57,7 @@ export function InstallDialog({ open, onOpenChange, onInstalled }: { open: boole
     setMessage(res.ok ? { ok: true, text: res.value.message } : { ok: false, text: res.message })
     if (res.ok) {
       onInstalled()
-      void window.simpleManager.installCatalog().then((r) => setSuite(r.ok ? r.value : []))
+      void window.simpleManager.installCatalog().then((r) => setSuite(r.ok ? r.value : r.message))
     }
   }
 
@@ -111,9 +112,17 @@ export function InstallDialog({ open, onOpenChange, onInstalled }: { open: boole
                   Choose a file…
                 </Btn>
               </section>
+            ) : from === 'suite' && suite === null ? (
+              <p role="status" className="flex items-center gap-2 text-text-2">
+                <Loader2 className="size-4 animate-spin" /> Looking for installed apps… this takes a few seconds.
+              </p>
+            ) : from === 'suite' && typeof suite === 'string' ? (
+              <p role="alert" className="text-[var(--st-bad)]">
+                Couldn’t list Simple Suite apps: {suite}
+              </p>
             ) : from === 'suite' ? (
               <ul aria-label="Simple Suite apps" className="divide-y divide-border rounded-lg border border-border">
-                {(suite ?? []).map((s) => (
+                {(suite as InstallCatalogEntry[]).map((s) => (
                   <li key={s.repo} className="flex items-center justify-between gap-3 px-3 py-2">
                     <span>
                       <span className="font-medium">{s.name}</span>

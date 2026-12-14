@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Install**: the Simple Suite list says it is looking for installed apps while it does (about 5 s), and says why if it can't be listed, instead of staying blank.
+
 ## 0.4.0 — 2026-12-13 (beta)
 
 Updates: every app's updates in one place, installing apps, and automatic updates for verified ones.
