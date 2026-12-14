@@ -210,6 +210,102 @@ def firewall_summary(_params, done):
     client.connect_async(connected)
 
 
+RESOLVED_DROPINS = "/etc/systemd/resolved.conf.d"
+FIREWALL_GUI_STATE = "/etc/firewall-gui/hardening.json"
+
+
+def _address(family, raw):
+    """resolved's (family, bytes) as text; None for anything that isn't an IPv4 or IPv6 address."""
+    import socket
+
+    try:
+        return socket.inet_ntop(family, bytes(raw)) if family in (socket.AF_INET, socket.AF_INET6) else None
+    except (ValueError, OSError):
+        return None
+
+
+@method("dns.status")
+def dns_status(_params, done):
+    """Which DNS servers this computer uses and how, read without a password: systemd-resolved's settings, globally and
+    for each network interface (its D-Bus properties; resolved isn't started to read them, and is null when it isn't
+    running), each active NetworkManager connection's own DNS settings, the drop-in files that set resolved's options,
+    and Fedora Firewall GUI's DNS level where it set one (its state file is world-readable)."""
+    import socket
+
+    from gi.repository import Gio
+    from firewall_gui.backend.networkmanager import NetworkManagerClient
+
+    out = {"resolved": None, "connections": None, "dropins": [], "firewall_gui": None}
+    try:
+        out["dropins"] = sorted(f for f in os.listdir(RESOLVED_DROPINS) if f.endswith(".conf"))[:20]
+    except OSError:
+        pass
+    try:
+        with open(FIREWALL_GUI_STATE, encoding="utf-8") as f:
+            dns = json.load(f).get("dns", {})
+        level = dns.get("level")
+        out["firewall_gui"] = {"level": level if level in ("off", "basic", "balanced", "strict") else None, "local_names": dns.get("local_names") is True}
+    except (OSError, ValueError, AttributeError):
+        pass
+
+    bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+
+    def get(path, iface, method="GetAll", args=None, reply="(a{sv})"):
+        try:
+            r = bus.call_sync("org.freedesktop.resolve1", path, iface if method != "GetAll" else "org.freedesktop.DBus.Properties", method,
+                              args if args is not None else GLib.Variant("(s)", (iface,)), GLib.VariantType(reply), Gio.DBusCallFlags.NO_AUTO_START, 5000, None)
+            return r.unpack()[0]
+        except GLib.Error:
+            return None
+
+    m = get("/org/freedesktop/resolve1", "org.freedesktop.resolve1.Manager")
+    if m is not None:
+        def servers(entries, link=False):
+            # Manager: (ifindex, family, address); a link's own: (family, address). Only the global ones (ifindex 0).
+            return [a for a in (_address(e[0], e[1]) if link else (_address(e[1], e[2]) if e[0] == 0 else None) for e in entries or []) if a]
+
+        def current(v, link=False):
+            return (_address(v[0], v[1]) if link else _address(v[1], v[2])) if v and len(v) >= 2 else None
+
+        def common(p):
+            return {"dot": str(p.get("DNSOverTLS", "")), "dnssec": str(p.get("DNSSEC", "")), "dnssec_supported": p.get("DNSSECSupported") is True,
+                    "llmnr": str(p.get("LLMNR", "")), "mdns": str(p.get("MulticastDNS", ""))}
+
+        links = []
+        for index, name in socket.if_nameindex():
+            path = get("/org/freedesktop/resolve1", "org.freedesktop.resolve1.Manager", "GetLink", GLib.Variant("(i)", (index,)), "(o)")
+            p = get(path, "org.freedesktop.resolve1.Link") if path and name != "lo" else None
+            if p is None:
+                continue
+            link = {"name": name[:32], "servers": servers(p.get("DNS"), True), "current": current(p.get("CurrentDNSServer"), True),
+                    "domains": [str(d[0])[:253] for d in p.get("Domains") or []][:20], "default_route": p.get("DefaultRoute") is True, **common(p)}
+            if link["servers"] or link["domains"]:
+                links.append(link)
+        out["resolved"] = {"mode": str(m.get("ResolvConfMode", "")), "servers": servers(m.get("DNS")), "fallback": servers(m.get("FallbackDNS")),
+                           "current": current(m.get("CurrentDNSServer")), "links": links, **common(m)}
+
+    def dns_of(conns, error):
+        conns = [c for c in conns or [] if c.get("device") and c.get("type") != "loopback"]
+        if error or not conns:
+            out["connections"] = None if error else []
+            return done(out)
+        out["connections"], left = [], {"n": len(conns)}
+
+        def one(c, d, e):
+            out["connections"].append({"name": c["name"], "device": c["device"], "type": c["type"], **({} if e or d is None else {
+                "ipv4": [x for x in d["ipv4"].split(",") if x][:8], "ipv6": [x for x in d["ipv6"].split(",") if x][:8],
+                "ignore_auto": d["ignore_auto"], "dot": {"-1": "", "0": "no", "1": "opportunistic", "2": "yes"}.get(d["dns_over_tls"], "")})})
+            left["n"] -= 1
+            if not left["n"]:
+                out["connections"].sort(key=lambda x: x["name"])
+                done(out)
+        for c in conns:
+            nm.get_connection_dns(c["uuid"], lambda d, e, c=c: one(c, d, e))
+
+    nm = NetworkManagerClient()
+    nm.get_active_connections(dns_of)
+
+
 @method("firewall.services")
 def firewall_services(_params, done):
     """Every service firewalld defines (its info action: never a prompt), with Fedora Firewall GUI's label where it has one."""

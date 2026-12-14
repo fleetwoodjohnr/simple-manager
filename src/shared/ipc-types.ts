@@ -190,6 +190,39 @@ export interface ZoneChange {
   port?: string
 }
 
+/** systemd-resolved's options, as it reports them: "" when a link doesn't set its own. */
+export interface DnsSettings {
+  /** DNS over TLS: yes, opportunistic, no. */
+  dot: string
+  /** yes, allow-downgrade, no. */
+  dnssec: string
+  /** Whether the servers in use answer DNSSEC. */
+  dnssecSupported: boolean
+  llmnr: string
+  mdns: string
+}
+
+export interface DnsLink extends DnsSettings {
+  name: string
+  servers: string[]
+  /** The server resolved asks now. */
+  current: string | null
+  domains: string[]
+  /** Whether names outside this link's domains are looked up here. */
+  defaultRoute: boolean
+}
+
+export interface DnsStatus {
+  /** null: systemd-resolved isn't running. mode: how /etc/resolv.conf uses it (stub, uplink, static, foreign, missing). */
+  resolved: (DnsSettings & { mode: string; servers: string[]; fallback: string[]; current: string | null; links: DnsLink[] }) | null
+  /** Each active NetworkManager connection's own DNS settings (none when they couldn't be read); null without NetworkManager. */
+  connections: { name: string; device: string; type: string; ipv4?: string[]; ipv6?: string[]; ignoreAuto?: boolean; dot?: string }[] | null
+  /** Files in /etc/systemd/resolved.conf.d. */
+  dropins: string[]
+  /** Fedora Firewall GUI's DNS level, where it set one. */
+  firewallGui: { level: string | null; localNames: boolean } | null
+}
+
 /** A network (a NetworkManager connection) put in a firewalld zone; "" for the default zone. */
 export interface NetworkZone {
   uuid: string
@@ -568,6 +601,7 @@ export interface SimpleManagerApi {
   firewallChange(change: ZoneChange): Promise<SecurityOutcome>
   firewallPanic(on: boolean): Promise<SecurityOutcome>
   firewallNetworkZone(change: NetworkZone): Promise<SecurityOutcome>
+  dnsStatus(): Promise<Checked<DnsStatus>>
   /** Asks for the administrator password, then reads the nftables ruleset (installed rpm/deb only). */
   firewallCheckNft(): Promise<Checked<NftState>>
   /** The Security Center's checks: read-only, a few seconds. */

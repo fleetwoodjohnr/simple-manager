@@ -67,6 +67,25 @@ test('firewall: what each zone lets in and which programs other computers can re
   await quit(app)
 })
 
+test('network: DNS as systemd-resolved and NetworkManager report it, read-only, on every system', async () => {
+  const { app, page } = await launch()
+  await nav(page, 'Network & Internet').click()
+  const dns = page.getByRole('region', { name: 'DNS' })
+  await expect(dns).toBeVisible({ timeout: 30_000 })
+  const data = await page.evaluate(() => window.simpleManager.dnsStatus())
+  const seen = JSON.stringify(data).replace(/\d+\.\d+\.\d+\.\d+/g, 'v4')
+  if (data.ok && data.value.resolved) {
+    for (const l of data.value.resolved.links) await expect(page.getByRole('region', { name: `On ${l.name}` }), seen).toBeVisible()
+    await expect(dns).toContainText('systemd-resolved')
+  } else if (data.ok) await expect(dns).toContainText('systemd-resolved isn’t running')
+  else await expect(dns).toContainText(data.message)
+  if (process.platform !== 'linux') expect(data, seen).toMatchObject({ ok: false })
+  // reading changes nothing: no controls besides Check again
+  await expect(page.locator('main').getByRole('button')).toHaveText(['Check again'])
+  if (shots) await page.screenshot({ path: path.join(shots, 'network-dns.png') })
+  await quit(app)
+})
+
 test('sections that are not built say so and have no controls', async () => {
   const { app, page } = await launch()
   await page.getByRole('button', { name: /Storage & Cleanup/ }).click()
@@ -387,7 +406,7 @@ test('advanced mode shows raw evidence; settings changes are recorded and export
 for (const theme of ['light', 'dark'] as const) {
   test(`no accessibility violations (${theme})`, async () => {
     const { app, page } = await launch({ settings: { theme } })
-    for (const name of ['Overview', 'Applications', 'Security Center', 'Settings', 'Activity & History', 'Firewall']) {
+    for (const name of ['Overview', 'Applications', 'Security Center', 'Settings', 'Activity & History', 'Firewall', 'Network & Internet']) {
       await nav(page, name).click()
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(name)
       if (name === 'Overview') await expect(page.getByRole('meter').first()).toBeVisible()
@@ -396,6 +415,7 @@ for (const theme of ['light', 'dark'] as const) {
         for (const more of await page.getByText('Learn more').all()) await more.click()
       }
       if (name === 'Applications') await page.getByRole('list', { name: 'Installed apps' }).getByRole('button').first().click({ timeout: 120_000 })
+      if (name === 'Network & Internet') await expect(page.getByRole('region', { name: 'DNS' })).toBeVisible({ timeout: 30_000 })
       if (name === 'Firewall') {
         await expect(page.getByRole('region', { name: 'Programs waiting for connections' })).toBeVisible({ timeout: 60_000 })
         for (const more of await page.locator('main details > summary').all()) await more.click()

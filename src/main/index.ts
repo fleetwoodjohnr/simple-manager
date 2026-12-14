@@ -9,6 +9,7 @@ import { detect } from './platform/detect'
 import { liveStats } from './platform/stats'
 import { checkForUpdates, installIfRequested, scheduleUpdateCheck } from './updater'
 import * as changes from './changes'
+import * as dns from './dns'
 import * as firewall from './firewall'
 import * as security from './security'
 import * as apps from './apps'
@@ -141,6 +142,7 @@ function registerIpc() {
   handle('firewall:change', (_e, c: unknown) => firewall.change(c))
   handle('firewall:panic', (_e, on: unknown) => firewall.panic(on))
   handle('firewall:networkZone', (_e, c: unknown) => firewall.networkZone(c))
+  handle('dns:status', () => dns.status())
   handle('security:report', () => security.report())
   handle('security:fix', (_e, key: unknown) => (typeof key === 'string' ? security.fix(key) : { ok: false as const, cancelled: false, message: 'No finding given.' }))
   handle('changes:keep', (_e, id: unknown) => (typeof id === 'string' ? changes.keep(id) : undefined))

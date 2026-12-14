@@ -314,7 +314,7 @@ export function FirewallPage() {
           )}
           <Card title="Not here yet" className="mb-3">
             <p className="text-[12.5px] leading-relaxed text-text-2">
-              Choosing a zone for each network; zones that aren’t in use; rich rules, IP restrictions and outbound rules; temporary rules; rule import and export; UFW, nftables, Windows and macOS firewalls.
+              Zones that aren’t in use; rich rules, IP restrictions and outbound rules; temporary rules; rule import and export; UFW, nftables, Windows and macOS firewalls.
             </p>
           </Card>
         </>
