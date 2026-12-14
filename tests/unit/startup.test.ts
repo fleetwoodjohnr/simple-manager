@@ -85,7 +85,8 @@ describe('parsing', () => {
   })
 })
 
-describe('status and changes', () => {
+// Login apps and services are read on Linux only (XDG paths, systemctl)
+describe.runIf(process.platform === 'linux')('status and changes', () => {
   it('judges each item', async () => {
     const s = await startup.status()
     const by = Object.fromEntries(s.loginApps.map((a) => [a.id, a]))
