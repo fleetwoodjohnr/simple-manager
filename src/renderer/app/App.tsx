@@ -11,6 +11,7 @@ import { UpdatesPage } from '../pages/Updates'
 import { SecurityPage } from '../pages/Security'
 import { FirewallPage } from '../pages/Firewall'
 import { NetworkPage } from '../pages/Network'
+import { HardwarePage } from '../pages/Hardware'
 import { PrivacyPage } from '../pages/Privacy'
 import { SettingsPage } from '../pages/Settings'
 import { NotAvailable } from '../pages/NotAvailable'
@@ -109,6 +110,7 @@ function Page({ id }: { id: string }) {
   if (id === 'firewall') return <FirewallPage />
   if (id === 'network') return <NetworkPage />
   if (id === 'privacy') return <PrivacyPage />
+  if (id === 'hardware') return <HardwarePage />
   if (id === 'activity') return <ActivityPage />
   if (id === 'settings') return <SettingsPage />
   return <Overview />

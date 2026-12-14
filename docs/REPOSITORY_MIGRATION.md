@@ -85,5 +85,6 @@ Status: ✅ done · ⬜ planned (milestone).
 | Command palette, Simple/Advanced modes, high contrast | ✅ |
 | Activity history with redaction and export | ✅ |
 | Universal update engine, GitHub/custom providers, install wizard | ⬜ M4 |
+| Hardware and drive health | ✅ M6 |
 | Cleanup engine, storage analysis, performance monitor | ⬜ M6 |
 | Recommendation engine, checkup, troubleshooting, automation | ⬜ M8 |

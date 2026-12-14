@@ -108,7 +108,88 @@ export interface LiveStats {
   cpu: { model: string; cores: number; load: number[] | null }
   memory: { total: number; available: number }
   disks: { mount: string; total: number; free: number }[]
-  battery: { percent: number; status: string; healthPercent: number | null } | null
+  battery: Battery | null
+}
+
+/** A laptop battery, from the kernel's power_supply files. Energies in Wh (null when the driver gives charge and no design
+ * voltage), rate in W; null wherever the driver doesn't say. */
+export interface Battery {
+  percent: number
+  status: string
+  healthPercent: number | null
+  maker: string | null
+  model: string | null
+  technology: string | null
+  cycles: number | null
+  nowWh: number | null
+  fullWh: number | null
+  designWh: number | null
+  rateW: number | null
+  /** Hours until empty (discharging) or full (charging), from the rate now. */
+  hoursLeft: number | null
+  /** The driver's charge limit (charge_control_end_threshold), read only. null: the driver offers none. */
+  chargeLimit: { start: number | null; end: number } | null
+}
+
+export type HealthLevel = 'ok' | 'warn' | 'bad' | 'unknown'
+
+export interface DriveInfo {
+  device: string
+  model: string
+  vendor: string
+  size: number
+  kind: 'nvme' | 'ata' | null
+  /** -1 unknown, 0 solid state, otherwise spinning at this many rpm. */
+  rotation: number
+  removable: boolean
+  bus: string
+  /** udisks2's SMART data as it last read it; null when the drive reports none. */
+  smart: {
+    updated: number
+    temperatureC: number | null
+    powerOnHours: number
+    selftest: string
+    /** NVMe */
+    percentUsed?: number
+    spare?: number
+    spareThreshold?: number
+    mediaErrors?: number
+    unsafeShutdowns?: number
+    errorLogEntries?: number
+    bytesWritten?: number
+    warningC?: number | null
+    criticalC?: number | null
+    criticalWarnings?: string[]
+    /** ATA */
+    failing?: boolean
+    badSectors?: number
+    attributesFailing?: number
+    attributesFailedBefore?: number
+  } | null
+  health: { level: HealthLevel; notes: string[] }
+  /** null: couldn't tell. scheduled: fstrim.timer is on; discard: a filesystem on it is mounted with discard. */
+  trim: { supported: boolean | null; scheduled: boolean | null; discard: boolean }
+  filesystems: { mount: string; total: number; free: number }[]
+}
+
+export interface HardwareStatus {
+  /** Why most of the page is empty on this system, or null. */
+  unavailable: string | null
+  system: { vendor: string | null; product: string | null; version: string | null; chassis: string | null; board: string | null; bios: string | null; biosDate: string | null; firmware: 'UEFI' | 'BIOS' | null; secureBoot: boolean | 'unsupported' | null } | null
+  cpu: { model: string; logical: number; physical: number | null; maxMHz: number | null; virtualization: string | null; kvm: boolean | null }
+  memory: { total: number; swap: number | null }
+  gpus: { name: string; driver: string | null; vram: number | null }[]
+  drives: DriveInfo[] | null
+  drivesError: string | null
+  battery: Battery | null
+  sensors: { chip: string; label: string; celsius: number; high: number | null; critical: number | null }[]
+  displays: { connector: string; name: string | null; mode: string | null }[]
+  network: { name: string; kind: 'wired' | 'wireless'; driver: string | null; state: string; speedMbps: number | null }[]
+  usb: string[]
+  bluetooth: number
+  audio: string[]
+  tpm: { present: boolean; version: string | null } | null
+  notChecked: string[]
 }
 
 export type Outcome = 'ok' | 'failed' | 'cancelled' | 'info'
@@ -702,6 +783,8 @@ export interface SimpleManagerApi {
   hardeningSet(change: HardeningChange): Promise<SecurityOutcome>
   hardeningAdopt(): Promise<SecurityOutcome>
   privacyStatus(): Promise<PrivacyStatus>
+  /** Hardware details and drive and battery health: read-only, no password. */
+  hardwareStatus(): Promise<HardwareStatus>
   privacySet(change: { name: PrivacyName; on: boolean }): Promise<SecurityOutcome>
   /** Asks for the administrator password, then reads the nftables ruleset (installed rpm/deb only). */
   firewallCheckNft(): Promise<Checked<NftState>>

@@ -45,7 +45,7 @@ Legend: **✅ Implemented** (tested on that platform) · **🧪 Implemented, CI-
 | Updates: winget, automatic | ⬜ M4 | ⬜ M4 | ⬜ M4 |
 | Storage & Cleanup | ⬜ M6 | ⬜ M6 | ⬜ M6 |
 | Performance | ⬜ M6 | ⬜ M6 | ⬜ M6 |
-| Hardware | ⬜ M6 | ⬜ M6 | ⬜ M6 |
+| Hardware | ✅ 👁 drive health (udisks2's SMART data, NVMe and SATA, no password), TRIM, battery health, charge rate and time left, temperatures, processor, memory, graphics, firmware, TPM, virtualization, displays, network adapters, USB, sound, Bluetooth | 🧪 processor and memory only | 🧪 processor and memory only |
 | Startup & Services | ⬜ M6 | ⬜ M6 | ⬜ M6 |
 | Desktop & Customization | ⬜ M7 (GNOME first) | ⬜ M7 | ⬜ M7 |
 | Backup & Recovery | ⬜ M8 | ⬜ M8 | ⬜ M8 |

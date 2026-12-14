@@ -180,6 +180,39 @@ test('privacy: read-only on every system, each switch as GNOME has it', async ()
   await quit(app)
 })
 
+test('hardware: read-only on every system; each drive udisks2 reports has a health verdict in words', async () => {
+  const { app, page } = await launch()
+  await nav(page, 'Hardware').click()
+  const computer = page.getByRole('region', { name: 'This computer' })
+  await expect(computer).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  const h = await page.evaluate(() => window.simpleManager.hardwareStatus())
+  const seen = JSON.stringify({ ...h, usb: h.usb.length, system: !!h.system })
+  await expect(computer).toContainText(h.cpu.model)
+  await expect(page.locator('main').getByRole('button')).toHaveText(['Check again']) // nothing here changes anything
+  if (process.platform !== 'linux') expect(h.unavailable, seen).not.toBeNull()
+  else {
+    expect(h.system?.firmware, seen).toMatch(/UEFI|BIOS/)
+    const drives = page.getByRole('region', { name: 'Drives' })
+    if (h.drives === null) await expect(drives, seen).toContainText('couldn’t be read')
+    else
+      for (const d of h.drives) {
+        expect(d.health.notes.length, seen).toBeGreaterThan(0)
+        if (d.smart) expect(d.health.level, seen).not.toBe('unknown')
+      }
+    if (h.drives?.length) await expect(drives.getByRole('listitem').filter({ has: page.locator('[data-status]') })).toHaveCount(h.drives.length)
+    if (h.battery) await expect(page.getByRole('region', { name: 'Battery' })).toContainText(`${h.battery.percent}%`)
+  }
+  const axe = await new AxeBuilder({ page }).setLegacyMode(true).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
+  expect(axe.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([])
+  if (shots) {
+    await page.screenshot({ path: path.join(shots, 'hardware.png') })
+    await page.locator('main').evaluate((m) => m.scrollTo(0, m.scrollHeight))
+    await page.screenshot({ path: path.join(shots, 'hardware-end.png') })
+  }
+  await quit(app)
+})
+
 test('privacy: a switch turned off after review, then restored', async () => {
   test.skip(!process.env.SM_PRIVATE_DESKTOP, 'changes GNOME settings: scripts/test-desktop-settings.sh runs it on a private session bus with a throwaway home')
   const gs = (...a: string[]) => execFileSync('gsettings', a, { encoding: 'utf8' }).trim()

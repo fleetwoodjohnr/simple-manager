@@ -1007,6 +1007,59 @@ def security_undo(params, done):
     _firewall_change(params, done, undo=True)
 
 
+def drive_health(drive, nvme, ata, attrs):
+    """One udisks2 drive as main reads it. Temperatures are in kelvin (udisks's unit); 0 means not reported."""
+    out = {"model": str(drive.get("Model", ""))[:120], "vendor": str(drive.get("Vendor", ""))[:60], "revision": str(drive.get("Revision", ""))[:40],
+           "size": int(drive.get("Size", 0)), "rotation": int(drive.get("RotationRate", -1)), "removable": bool(drive.get("Removable")),
+           "bus": str(drive.get("ConnectionBus", ""))[:20], "optical": bool(drive.get("Optical")), "kind": "nvme" if nvme is not None else "ata" if ata is not None else None, "smart": None}
+    if nvme is not None and int(nvme.get("SmartUpdated", 0)):
+        a = attrs or {}
+        out["smart"] = {"updated": int(nvme["SmartUpdated"]), "temperature_k": int(nvme.get("SmartTemperature", 0)), "power_on_hours": int(nvme.get("SmartPowerOnHours", 0)),
+                        "critical_warnings": [str(w)[:40] for w in nvme.get("SmartCriticalWarning") or []][:10], "selftest": str(nvme.get("SmartSelftestStatus", ""))[:40],
+                        **{k: int(a[k]) for k in ("percent_used", "avail_spare", "spare_thresh", "media_errors", "unsafe_shutdowns", "num_err_log_entries", "total_data_written", "wctemp", "cctemp") if k in a}}
+    elif ata is not None and ata.get("SmartSupported") and ata.get("SmartEnabled") and int(ata.get("SmartUpdated", 0)):
+        out["smart"] = {"updated": int(ata["SmartUpdated"]), "temperature_k": round(float(ata.get("SmartTemperature", 0))), "power_on_hours": int(ata.get("SmartPowerOnSeconds", 0)) // 3600,
+                        "failing": bool(ata.get("SmartFailing")), "bad_sectors": int(ata.get("SmartNumBadSectors", 0)), "attributes_failing": int(ata.get("SmartNumAttributesFailing", 0)),
+                        "attributes_failed_before": int(ata.get("SmartNumAttributesFailedInThePast", 0)), "selftest": str(ata.get("SmartSelftestStatus", ""))[:40]}
+    return out
+
+
+@method("hardware.drives")
+def hardware_drives(_params, done):
+    """Each drive udisks2 knows, with the health data it already keeps. Read without a password: SmartUpdate and
+    self-tests ask for one and are never called. udisks's object paths carry serial numbers, so they aren't returned;
+    each drive is named by its device (/dev/nvme0n1) instead."""
+    from gi.repository import Gio
+
+    bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+
+    def call(path, iface, name, args, reply):
+        return bus.call_sync("org.freedesktop.UDisks2", path, iface, name, args, GLib.VariantType(reply), Gio.DBusCallFlags.NONE, 10000, None).unpack()[0]
+
+    try:
+        objects = call("/org/freedesktop/UDisks2", "org.freedesktop.DBus.ObjectManager", "GetManagedObjects", None, "(a{oa{sa{sv}}})")
+    except GLib.Error as e:
+        return done({"drives": None, "error": e.message[:200]})
+    devices = {}
+    for ifaces in objects.values():
+        b = ifaces.get("org.freedesktop.UDisks2.Block")
+        if b and "org.freedesktop.UDisks2.Partition" not in ifaces and b.get("Drive", "/") != "/":
+            devices.setdefault(b["Drive"], bytes(b.get("PreferredDevice") or b.get("Device") or []).rstrip(b"\0").decode("utf-8", "replace"))
+    drives = []
+    for path, ifaces in sorted(objects.items()):
+        drive = ifaces.get("org.freedesktop.UDisks2.Drive")
+        if drive is None:
+            continue
+        nvme, ata, attrs = ifaces.get("org.freedesktop.UDisks2.NVMe.Controller"), ifaces.get("org.freedesktop.UDisks2.Drive.Ata"), None
+        if nvme is not None:
+            try:
+                attrs = call(path, "org.freedesktop.UDisks2.NVMe.Controller", "SmartGetAttributes", GLib.Variant("(a{sv})", ({},)), "(a{sv})")
+            except GLib.Error:
+                pass
+        drives.append({"device": devices.get(path, "")[:64], **drive_health(drive, nvme, ata, attrs)})
+    done({"drives": drives, "error": None})
+
+
 def dispatch(line):
     try:
         req = json.loads(line)

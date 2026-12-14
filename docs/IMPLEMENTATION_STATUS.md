@@ -2,7 +2,7 @@
 
 The persistent checklist for the milestones in the plan. ✅ = built and verified by the tests named; 🟡 = built, not verified on that platform; ⬜ = not built yet. Nothing is ticked without a test or a recorded manual check.
 
-Last updated: 2026-12-14, version 0.5.0.
+Last updated: 2026-12-14, version 0.5.0 (M6 in progress).
 
 ## M0 — Foundation ✅
 
@@ -133,7 +133,12 @@ Moved to later: changing UFW and nftables rules; the Windows Defender Firewall a
   - **Taking over Fedora Firewall GUI's settings**: while its files are in `/etc`, the levels are shown read-only with *Take them over…*. The helper keeps the same settings under Simple Manager's names and removes that app's files only if they are exactly what it wrote; nothing changes in effect.
   - Tests: Fedora Firewall GUI's own helper sets balanced DNS, local names and the balanced policy in a Fedora container with systemd-resolved, NetworkManager and sshd; after the take-over resolved's D-Bus settings, `sshd -T`, the crypto policy and NetworkManager's settings are the same, its files are gone, and Simple Manager's levels work (strict DNS in effect, local names off, *Off* restores DEFAULT, strict without an SSH key keeps passwords on, eight level changes in a row keep resolved running). An edited file is refused with nothing changed; a failing `sshd -t` puts everything back (`scripts/test-hardening-container.sh`, local and CI). Helper verbs on a temporary `/etc` (Python), main's refusals, verbs, undo and timer (`tests/unit/hardening.test.ts`), the review and take-over in the UI with stand-in handlers (e2e).
 - ⬜ Not yet: the firewall services Fedora Firewall GUI's encryption levels also closed (they stay as firewalld has them; change them on the Firewall page), trusting a network for `.local` names from Simple Manager, custom DNS servers. Also encryption beyond status (key slots, TPM enrolment, recovery keys; BitLocker and FileVault), privacy beyond GNOME's switches (browsers, online accounts, per-app permission changes), and vulnerability data beyond waiting updates (OSV would need the software list sent out: only as an opt-in later).
-## M6 — Storage, Performance, Hardware, Startup ⬜
+## M6 — Storage, Performance, Hardware, Startup (in progress)
+
+- ✅ **Hardware** (spec §22, Linux, read-only, no password). Drive health from udisks2's SMART data (`hardware.drives` in the sidecar): NVMe life used, spare blocks against the maker's threshold, data errors, critical warnings, temperature against the maker's limits, data written, unsafe power-offs; SATA failure prediction, bad sectors, health values past their limits now or before, the last self-test. One verdict per drive (healthy, needs attention, failing, not reported) with the reasons in words. udisks2 keeps this for every user, so the plan's `smartctl` helper verb isn't needed: nothing new runs as root and it works in the AppImage too. Refreshing the data or starting a self-test asks udisks2 for a password, so neither is done; the data's age is shown. TRIM support (lsblk) and whether anything uses it (fstrim.timer, discard mounts), and the space on each drive's filesystems. Battery: health against its design capacity, charge cycles, charge or discharge rate, time left, the driver's charge limit (read only; none on this laptop). Temperatures (hwmon), processor (cores, threads, top speed, AMD-V/VT-x and whether KVM can use it), memory and swap, graphics (lspci, VRAM), firmware and boot mode, TPM, displays (their EDID name), network adapters, USB devices, sound, Bluetooth. udisks2's object paths and the kernel's serial files carry serial numbers: none are read or returned.
+  - Tests: the verdicts and units (kelvin, raw hours) from udisks2-shaped data, battery maths for charge- and energy-reporting drivers, cpuinfo, EDID names, lsblk's tree (`tests/unit/hardware.test.ts`); the sidecar's drive record without serials (Python); the page against this laptop's real drives and on every CI system, axe (e2e).
+  - Windows and macOS: processor and memory from the system's own figures; the rest is listed as not read there yet.
+  - Not yet: memory module details (need administrator rights), per-app battery use (no unprivileged source), drive self-tests and memory, audio, Bluetooth and display tests (Troubleshooting, M8), setting a charge limit.
 ## M7 — Desktop & CLIVE ⬜
 ## M8 — Intelligence, Checkup, Troubleshooting, Recovery, Automation ⬜
 ## M9 — v1.0 hardening ⬜

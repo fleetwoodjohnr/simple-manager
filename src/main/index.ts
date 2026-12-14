@@ -11,6 +11,7 @@ import { checkForUpdates, installIfRequested, scheduleUpdateCheck } from './upda
 import * as changes from './changes'
 import * as dns from './dns'
 import * as privacy from './privacy'
+import * as hardware from './hardware'
 import * as kev from './kev'
 import * as hardening from './hardening'
 import * as firewall from './firewall'
@@ -153,6 +154,7 @@ function registerIpc() {
   handle('hardening:adopt', () => hardening.adopt())
   handle('privacy:status', () => privacy.status())
   handle('privacy:set', (_e, c: unknown) => privacy.set(c))
+  handle('hardware:status', () => hardware.status())
   handle('security:report', () => security.report())
   handle('security:fix', (_e, key: unknown) => (typeof key === 'string' ? security.fix(key) : { ok: false as const, cancelled: false, message: 'No finding given.' }))
   handle('changes:keep', (_e, id: unknown) => (typeof id === 'string' ? changes.keep(id) : undefined))

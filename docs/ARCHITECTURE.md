@@ -38,6 +38,7 @@ In 0.3.0 `sm-py` has firewalld zones and PackageKit removal plans and removals (
 | `src/main/{updater,release-meta,update-keys}.ts` | Self-update and its verification |
 | `src/main/{store,activity}.ts` | Settings and history in the user data folder |
 | `src/main/{sidecar,helper,firewall}.ts` | sm-py client, pkexec helper runner, firewall reads |
+| `src/main/hardware.ts` | Hardware and drive and battery health (M6). Drive health comes from udisks2 through the sidecar, not from a `smartctl` helper verb as first planned: udisks2 already gives every user its SMART data, so nothing extra runs as root |
 | `py/sm_py.py`, `py/vendor/` | The Linux sidecar and the reused Python backends |
 | `packaging/` | The administrator helper and its polkit policy |
 | `src/shared/` | Typed IPC contract, statuses and findings, redaction, CSV, URL checks |

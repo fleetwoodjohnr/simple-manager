@@ -256,6 +256,29 @@ class SecurityFirewallTests(unittest.TestCase):
         self.assertIn("security.firewall", hello["result"]["methods"])
 
 
+class HardwareTests(unittest.TestCase):
+    def test_drive_health_keeps_what_main_needs_and_no_serial(self):
+        import sm_py
+
+        drive = {"Model": "Example SSD", "Vendor": "", "Revision": "1.0", "Size": 500107862016, "RotationRate": 0, "Removable": False,
+                 "ConnectionBus": "", "Optical": False, "Serial": "SECRET123", "WWN": "eui.0123", "Id": "Example-SSD-SECRET123"}
+        nvme = {"SmartUpdated": 1797266015, "SmartTemperature": 301, "SmartPowerOnHours": 2075, "SmartCriticalWarning": ["spare"], "SmartSelftestStatus": ""}
+        attrs = {"percent_used": 1, "avail_spare": 100, "spare_thresh": 10, "media_errors": 0, "wctemp": 356, "temp_sensors": [0, 0]}
+        out = sm_py.drive_health(drive, nvme, None, attrs)
+        self.assertNotIn("SECRET123", repr(out))
+        self.assertEqual(out["kind"], "nvme")
+        self.assertEqual(out["smart"]["critical_warnings"], ["spare"])
+        self.assertEqual((out["smart"]["temperature_k"], out["smart"]["percent_used"], out["smart"]["wctemp"]), (301, 1, 356))
+        self.assertNotIn("temp_sensors", out["smart"])
+        ata = {"SmartSupported": True, "SmartEnabled": True, "SmartUpdated": 1797266015, "SmartTemperature": 306.15, "SmartPowerOnSeconds": 8568000,
+               "SmartFailing": False, "SmartNumBadSectors": 2, "SmartNumAttributesFailing": 0, "SmartNumAttributesFailedInThePast": 0, "SmartSelftestStatus": "success"}
+        a = sm_py.drive_health(drive, None, ata, None)["smart"]
+        self.assertEqual((a["power_on_hours"], a["temperature_k"], a["bad_sectors"]), (2380, 306, 2))
+        # SMART turned off, or never read: no data rather than zeros.
+        self.assertIsNone(sm_py.drive_health(drive, None, {**ata, "SmartEnabled": False}, None)["smart"])
+        self.assertIsNone(sm_py.drive_health(drive, {**nvme, "SmartUpdated": 0}, None, attrs)["smart"])
+
+
 class NetworkDnsTests(unittest.TestCase):
     def test_a_failure_after_saving_still_returns_what_it_was(self):
         """Applying to the interface fails after the save: the answer says so and carries the old settings, so main

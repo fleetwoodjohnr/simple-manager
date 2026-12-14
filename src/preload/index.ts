@@ -20,6 +20,7 @@ const api: SimpleManagerApi = {
   hardeningAdopt: () => ipcRenderer.invoke('hardening:adopt'),
   privacyStatus: () => ipcRenderer.invoke('privacy:status'),
   privacySet: (change: { name: PrivacyName; on: boolean }) => ipcRenderer.invoke('privacy:set', change),
+  hardwareStatus: () => ipcRenderer.invoke('hardware:status'),
   securityReport: () => ipcRenderer.invoke('security:report'),
   securityFix: (key: string) => ipcRenderer.invoke('security:fix', key),
   keepChange: (id: string) => ipcRenderer.invoke('changes:keep', id),
