@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { AlertTriangle, Lightbulb, Loader2, RefreshCw, ShieldAlert } from 'lucide-react'
 import type { SecurityChange, SecurityFinding, SecurityOutcome, SecurityReport, Severity } from '../../shared/ipc-types'
 import { Btn, Card, Modal, PageHeader, cx } from '../ui'
-import { updateSettings, useApp } from '../app/store'
+import { go, updateSettings, useApp } from '../app/store'
 
 // In words and an icon, never colour alone. A suggestion is a finding too: not the “unable to verify” status.
 const SEVERITY: Record<Severity, [string, string, typeof ShieldAlert]> = { critical: ['Critical', 'var(--st-bad)', ShieldAlert], serious: ['High', 'var(--st-bad)', ShieldAlert], warning: ['Medium', 'var(--st-warn)', AlertTriangle], low: ['Suggestion', 'var(--text-2)', Lightbulb] }
@@ -19,6 +19,8 @@ const FIELDS: [Exclude<keyof SecurityFinding, 'fix'>, string][] = [
   ['source', 'Recommendation source'],
   ['verified', 'How it was checked']
 ]
+// Findings from firewalld's zones and settings: the Firewall page shows what they're about
+const FROM_ZONES = new Set(['open-zone', 'wide-open', 'samba-client', 'high-risk', 'medium-risk', 'sshd-reachable', 'loose-default-zone', 'logging-off'])
 const Items = ({ label, items }: { label: string; items: string[] }) => (
   <ul aria-label={label} className="mt-1 list-disc pl-5 text-[12.5px] leading-relaxed text-text-2">
     {items.map((i) => (
@@ -238,6 +240,11 @@ function FindingItem({ f, action }: { f: SecurityFinding; action: React.ReactNod
           <p className="text-[13px] font-semibold">{f.title}</p>
           <p className="mt-0.5 text-[12.5px] leading-relaxed text-text-2">{f.detail}</p>
           {f.fix?.unavailable && <p className="mt-1 text-[12px] leading-relaxed text-text-3">Simple Manager can’t fix this from here. {f.fix.unavailable}</p>}
+          {FROM_ZONES.has(f.key.split(':')[0]) && (
+            <button type="button" className="mt-1 text-[12px] text-accent-ink underline" onClick={() => go('firewall')}>
+              Review the firewall’s settings
+            </button>
+          )}
         </div>
         {action}
       </div>

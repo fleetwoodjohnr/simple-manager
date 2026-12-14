@@ -9,6 +9,7 @@ import { ActivityPage } from '../pages/Activity'
 import { ApplicationsPage } from '../pages/Applications'
 import { UpdatesPage } from '../pages/Updates'
 import { SecurityPage } from '../pages/Security'
+import { FirewallPage } from '../pages/Firewall'
 import { SettingsPage } from '../pages/Settings'
 import { NotAvailable } from '../pages/NotAvailable'
 
@@ -103,6 +104,7 @@ function Page({ id }: { id: string }) {
   if (id === 'applications') return <ApplicationsPage />
   if (id === 'updates') return <UpdatesPage />
   if (id === 'security') return <SecurityPage />
+  if (id === 'firewall') return <FirewallPage />
   if (id === 'activity') return <ActivityPage />
   if (id === 'settings') return <SettingsPage />
   return <Overview />

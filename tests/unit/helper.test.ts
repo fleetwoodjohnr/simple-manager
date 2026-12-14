@@ -30,11 +30,14 @@ describe('firewalld details from the sidecar', () => {
       panic_mode: false,
       zones: { public: { interfaces: ['eth0', 3], sources: [], target: 'default', services: ['ssh'], ports: ['8080/tcp'], protocols: ['gre'], source_ports: [], forward_ports: ['80/tcp'], rich_rules: 1 }, odd: null }
     })
-    const empty = { interfaces: [], sources: [], target: null, services: [], ports: [], protocols: [], sourcePorts: [], forwardPorts: [], richRules: 0 }
+    const empty = { interfaces: [], sources: [], target: null, services: [], ports: [], protocols: [], sourcePorts: [], forwardPorts: [], richRules: 0, description: '', trust: '' }
     expect(d).toEqual({
       defaultZone: 'public',
       panicMode: false,
-      zones: { public: { ...empty, interfaces: ['eth0'], target: 'default', services: ['ssh'], ports: ['8080/tcp'], protocols: ['gre'], forwardPorts: ['80/tcp'], richRules: 1 }, odd: empty }
+      zones: { public: { ...empty, interfaces: ['eth0'], target: 'default', services: ['ssh'], ports: ['8080/tcp'], protocols: ['gre'], forwardPorts: ['80/tcp'], richRules: 1 }, odd: empty },
+      logDenied: null,
+      services: {},
+      connections: null
     })
   })
 })

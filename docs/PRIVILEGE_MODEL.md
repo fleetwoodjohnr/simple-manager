@@ -17,7 +17,8 @@
 
 | Operation | Runs as | How |
 |---|---|---|
-| firewalld zones | user | sidecar → firewalld D-Bus (read methods only) |
+| firewalld zones | user | sidecar → firewalld D-Bus (read methods only; zone and service settings only where polkit allows them without a prompt) |
+| Firewall page | user | sidecar → firewalld and NetworkManager (`nmcli`) reads, `journalctl --system` for refused connections (only if the user may read the system journal); `ss -H -tulnp` and `ip -j addr show` from main. Read-only: nothing on the page changes the firewall |
 | nftables state | root | `pkexec simple-manager-helper nft-state`, on request only |
 | Capability detection | user | files under `/sys`, `/proc`, `/etc/os-release`; `systemctl is-active`, `id -Gn`, `rpm -qf`, `netsh`, `whoami`, `sw_vers`, `socketfilterfw` through `exec.ts` |
 | Installed apps | user | `sm-native inventory`: the package managers' own list commands and files they own |

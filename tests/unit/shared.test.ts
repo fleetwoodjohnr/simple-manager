@@ -101,7 +101,7 @@ describe('nftables finding', () => {
 })
 
 describe('firewalld zones', () => {
-  const zone = (over: Partial<Parameters<typeof zoneOpenings>[0]> = {}) => ({ interfaces: ['eth0'], sources: [], target: 'default', services: [], ports: [], protocols: [], sourcePorts: [], forwardPorts: [], richRules: 0, ...over })
+  const zone = (over: Partial<Parameters<typeof zoneOpenings>[0]> = {}) => ({ interfaces: ['eth0'], sources: [], target: 'default', services: [], ports: [], protocols: [], sourcePorts: [], forwardPorts: [], richRules: 0, description: '', trust: '', ...over })
   it('lists every kind of opening, and never says nothing when the zone accepts everything', () => {
     expect(zoneOpenings(zone())).toEqual({ everything: false, items: [] })
     expect(zoneOpenings(zone({ target: 'ACCEPT' }))).toEqual({ everything: true, items: [] })
@@ -117,8 +117,8 @@ describe('firewalld zones', () => {
   it('a running firewall with a trusted (ACCEPT) zone is only partly a protection', () => {
     const info = { firewall: { backend: 'firewalld', running: true } } as Parameters<typeof firewalldFinding>[0]
     expect(firewalldFinding(info, null)).toMatchObject({ status: 'protected' })
-    expect(firewalldFinding(info, { defaultZone: 'public', panicMode: false, zones: { public: zone() } })).toMatchObject({ status: 'protected' })
-    expect(firewalldFinding(info, { defaultZone: 'public', panicMode: false, zones: { trusted: zone({ target: 'ACCEPT', interfaces: ['wlan0'] }) } })).toMatchObject({
+    expect(firewalldFinding(info, { defaultZone: 'public', panicMode: false, logDenied: null, services: {}, connections: null, zones: { public: zone() } })).toMatchObject({ status: 'protected' })
+    expect(firewalldFinding(info, { defaultZone: 'public', panicMode: false, logDenied: null, services: {}, connections: null, zones: { trusted: zone({ target: 'ACCEPT', interfaces: ['wlan0'] }) } })).toMatchObject({
       status: 'attention',
       detail: expect.stringContaining('“trusted” lets every incoming connection in (on wlan0)')
     })

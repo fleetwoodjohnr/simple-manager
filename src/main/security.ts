@@ -512,7 +512,7 @@ function detected(info: SystemInfo, firewalld: boolean): Part {
 
 const ALWAYS_LATER = [
   'accounts (administrators, guest, automatic login)',
-  'listening ports and network services outside the firewall',
+  'which listening programs other computers can reach: the Firewall page lists them, but they aren’t judged here yet',
   'known vulnerable software (security updates for system packages are marked in Updates)',
   'DNS encryption, DNS leaks and VPN',
   'startup entries and browser extensions'

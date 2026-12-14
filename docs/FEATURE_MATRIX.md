@@ -10,7 +10,7 @@ Legend: **✅ Implemented** (tested on that platform) · **🧪 Implemented, CI-
 | Storage, memory, CPU load, uptime | ✅ | 🧪 (no load average) | 🧪 |
 | Battery charge and health | ✅ (sysfs) | ⬜ M6 | ⬜ M6 |
 | Firewall backend and state | ✅ firewalld, UFW 👁; nftables 🔑 (*Check with administrator rights*, rpm/deb) | 🧪 Windows Defender Firewall | 🧪 Application Firewall |
-| What the firewall lets in | ✅ firewalld zones, services and ports 👁 (📦 python3-gobject) | ⬜ M5 | ⬜ M5 |
+| What the firewall lets in | ✅ firewalld zones, services (with their ports) and ports, per network connection 👁 (📦 python3-gobject) | ⬜ M5 | ⬜ M5 |
 | SELinux / AppArmor | ✅ 👁 | — | — |
 | Secure Boot | ✅ 👁 (EFI variable) | ⬜ M5 | ⬜ M5 |
 | Package managers found | ✅ dnf/dnf5, apt, pacman, zypper, rpm-ostree, flatpak, snap | 🧪 winget, scoop, choco | 🧪 brew, port, mas |
@@ -23,7 +23,8 @@ Legend: **✅ Implemented** (tested on that platform) · **🧪 Implemented, CI-
 | **Sections** | | | |
 | Security Center: read-only checks | ✅ firewalld zones and SSH (Fedora Firewall GUI's rules), SELinux/AppArmor, Secure Boot, LUKS, screen lock (GNOME), automatic updates (dnf, apt) | 🧪 firewall on/off only | 🧪 firewall on/off only |
 | Security Center: fixes | ✅ ports 1025–65535, Samba client, firewall logging (rpm/deb); GNOME blank delay and screen lock | ⬜ M5 | ⬜ M5 |
-| Firewall | ⬜ M5 | ⬜ M5 | ⬜ M5 |
+| Firewall page: read-only | ✅ firewalld zones per connection; listening programs and whether other computers can reach them (`ss`, `ip`); refused connections in the last 24 h (journal, when logging is on and you may read it) 👁 | ⬜ M5 | ⬜ M5 |
+| Firewall page: changes | ⬜ M5 (services and ports, panic mode, a zone per network) | ⬜ M5 | ⬜ M5 |
 | Network & Internet, DNS | ⬜ M5 | ⬜ M5 | ⬜ M5 |
 | Privacy | ⬜ M5 | ⬜ M5 | ⬜ M5 |
 | Applications: inventory | ✅ (Fedora 45 host; Ubuntu, Debian, Fedora in CI) | 🧪 | 🧪 |

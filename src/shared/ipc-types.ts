@@ -128,6 +128,19 @@ export interface FirewallZone {
   forwardPorts: string[]
   /** Rich rules are counted, not described (yet). */
   richRules: number
+  /** firewalld's own description of the zone. */
+  description: string
+  /** Fedora Firewall GUI's trust label for the zone's kind ("Restrictive", "Custom zone"…). */
+  trust: string
+}
+
+/** A firewalld service a zone allows: Fedora Firewall GUI's words for it, and its ports from firewalld's definition. */
+export interface FirewallService {
+  label: string
+  summary: string
+  risk: 'low' | 'medium' | 'high'
+  /** null: the definition couldn't be read. */
+  ports: string[] | null
 }
 
 /** firewalld, read through the sidecar (Linux). */
@@ -135,6 +148,41 @@ export interface FirewallDetails {
   defaultZone: string
   panicMode: boolean
   zones: Record<string, FirewallZone>
+  /** firewalld's LogDenied: 'off', 'unicast', 'all'…; null if not read. */
+  logDenied: string | null
+  services: Record<string, FirewallService>
+  /** NetworkManager's active connections; null if it couldn't be asked. */
+  connections: { name: string; type: string; device: string }[] | null
+}
+
+/** A program waiting for connections (ss), and whether other computers can reach it through the firewall. */
+export interface ListeningSocket {
+  proto: 'tcp' | 'udp'
+  address: string
+  port: number
+  /** Only your own programs are named (ss shows other users' to administrators only). */
+  program: string | null
+  /** local: only this computer; open: a zone lets it in; closed: no zone does; unknown: can't be judged. */
+  reach: 'local' | 'open' | 'closed' | 'unknown'
+  why: string
+}
+
+/** Refused connections in the last 24 hours (firewalld's log lines; no addresses kept). */
+export interface FirewallEvents {
+  total: number
+  /** Oldest hour first. */
+  hourly: number[]
+  topPorts: { port: number; count: number; name: string | null }[]
+  /** Only the newest 20,000 kernel messages were read: earlier hours weren't counted. */
+  limited: boolean
+}
+
+export interface FirewallPage {
+  /** null: firewalld isn't this computer's running firewall. */
+  details: Checked<FirewallDetails> | null
+  listening: Checked<ListeningSocket[]>
+  /** null: not read (no firewalld details, or logging is off). */
+  events: Checked<FirewallEvents> | null
 }
 
 /** nftables, read by the administrator helper. */
@@ -491,6 +539,7 @@ export interface SimpleManagerApi {
   liveStats(): Promise<LiveStats>
   /** firewalld's zones and what they let in; null unless firewalld is running (Linux). */
   firewallDetails(): Promise<Checked<FirewallDetails> | null>
+  firewallPage(): Promise<FirewallPage>
   /** Asks for the administrator password, then reads the nftables ruleset (installed rpm/deb only). */
   firewallCheckNft(): Promise<Checked<NftState>>
   /** The Security Center's checks: read-only, a few seconds. */

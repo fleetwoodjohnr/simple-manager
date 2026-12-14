@@ -29,6 +29,43 @@ test('overview shows detected facts and every section is listed', async () => {
   await quit(app)
 })
 
+test('firewall: what each zone lets in and which programs other computers can reach, read-only, on every system', async () => {
+  const { app, page } = await launch()
+  await nav(page, 'Firewall').click()
+  const programs = page.getByRole('region', { name: 'Programs waiting for connections' })
+  await expect(programs).toBeVisible({ timeout: 60_000 })
+  const data = await page.evaluate(() => window.simpleManager.firewallPage())
+  const seen = JSON.stringify({ platform: process.platform, details: data.details, listening: data.listening.ok ? data.listening.value.length : data.listening, events: data.events })
+  if (data.details?.ok) {
+    for (const zone of Object.keys(data.details.value.zones)) await expect(page.getByRole('region', { name: `Zone “${zone}”` }), seen).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Status' })).toContainText(data.details.value.defaultZone)
+  } else await expect(page.getByRole('region', { name: 'firewalld' }), seen).toBeVisible()
+  if (process.platform === 'linux') {
+    expect(data.listening.ok, seen).toBe(true)
+    // one row per socket, each saying who can connect and why
+    if (data.listening.ok) {
+      const local = data.listening.value.filter((s) => s.reach === 'local').length
+      const others = data.listening.value.length - local
+      await expect(programs.getByRole('table', { name: 'Programs other computers might reach' }).getByRole('row')).toHaveCount(others ? others + 1 : 0)
+      if (local) {
+        await programs.getByText(`Listening only for this computer (${local})`).click()
+        await expect(programs.getByRole('table', { name: 'Programs only this computer can reach' }).getByRole('row')).toHaveCount(local + 1)
+      }
+      for (const s of data.listening.value) expect(s.why.length, JSON.stringify(s)).toBeGreaterThan(10)
+      // nothing bound to loopback is called reachable
+      expect(data.listening.value.filter((s) => /^(127\.|::1$)/.test(s.address) && s.reach !== 'local'), seen).toEqual([])
+    }
+  } else await expect(programs).toContainText('available on Linux only')
+  // reading changes nothing and asks for nothing: no controls besides Check again
+  await expect(page.locator('main').getByRole('button')).toHaveText(['Check again'])
+  if (shots) {
+    await page.screenshot({ path: path.join(shots, 'firewall.png') })
+    await programs.screenshot({ path: path.join(shots, 'firewall-programs.png') })
+    if (data.details?.ok) await page.getByRole('region', { name: 'Refused connections' }).screenshot({ path: path.join(shots, 'firewall-refused.png') })
+  }
+  await quit(app)
+})
+
 test('sections that are not built say so and have no controls', async () => {
   const { app, page } = await launch()
   await page.getByRole('button', { name: /Storage & Cleanup/ }).click()
@@ -173,6 +210,9 @@ test('security center: a fix that could cut a connection is reviewed, then kept 
     await expect(fixIt).toBeVisible()
   }
   expect(await calls()).toEqual(['fix wide-open:public', 'keep c1', 'undo c1', 'fix wide-open:public', 'undo c1', 'fix wide-open:public', 'reverted'])
+  // a firewall finding leads to the zone it's about
+  await page.getByRole('button', { name: 'Review the firewall’s settings' }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Firewall')
   await quit(app)
 })
 
@@ -225,6 +265,10 @@ for (const theme of ['light', 'dark'] as const) {
         for (const more of await page.getByText('Learn more').all()) await more.click()
       }
       if (name === 'Applications') await page.getByRole('list', { name: 'Installed apps' }).getByRole('button').first().click({ timeout: 120_000 })
+      if (name === 'Firewall') {
+        await expect(page.getByRole('region', { name: 'Programs waiting for connections' })).toBeVisible({ timeout: 60_000 })
+        for (const more of await page.locator('main details > summary').all()) await more.click()
+      }
       const r = await new AxeBuilder({ page }).setLegacyMode(true).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
       expect(r.violations.map((v) => `${name}: ${v.id} — ${v.help} (${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(' | ')})`)).toEqual([])
     }

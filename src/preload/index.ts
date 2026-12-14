@@ -8,6 +8,7 @@ const api: SimpleManagerApi = {
   systemInfo: (refresh) => ipcRenderer.invoke('system:info', refresh === true),
   liveStats: () => ipcRenderer.invoke('system:stats'),
   firewallDetails: () => ipcRenderer.invoke('firewall:details'),
+  firewallPage: () => ipcRenderer.invoke('firewall:page'),
   securityReport: () => ipcRenderer.invoke('security:report'),
   securityFix: (key: string) => ipcRenderer.invoke('security:fix', key),
   securityKeep: (id: string) => ipcRenderer.invoke('security:keep', id),

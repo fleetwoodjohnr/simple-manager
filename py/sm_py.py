@@ -109,17 +109,36 @@ NEEDS_PASSWORD = "firewalld on this system shows its zone settings only after an
 
 @method("firewall.summary")
 def firewall_summary(_params, done):
-    """firewalld: default zone, panic mode, and for each active zone its interfaces, sources, services and ports."""
+    """firewalld as the Overview and the Firewall page show it: default zone, panic mode, logging, and for each active zone
+    its interfaces, sources, settings and Fedora Firewall GUI's words for it; the services those zones allow, with their
+    ports (firewalld's definitions) and words; and NetworkManager's active connections (null if it can't be asked)."""
     from firewall_gui.backend.firewalld import FirewalldClient
+    from firewall_gui.backend.networkmanager import NetworkManagerClient
+    from firewall_gui.data.services_catalog import get_service_info
+    from firewall_gui.data.zones_catalog import get_zone_info
 
     client = FirewalldClient()
-    out = {"zones": {}}
+    out = {"zones": {}, "services": {}}
     pending = {"n": 0, "failed": False}
 
     def fail(error):
         if not pending["failed"]:
             pending["failed"] = True
             done(error=Error("unavailable", str(error) or type(error).__name__))
+
+    def finish_one():
+        pending["n"] -= 1
+        if pending["n"] == 0 and not pending["failed"]:
+            done(out)
+
+    def service(name):
+        def cb(value, error):
+            ports = None if error or value is None else [(str(p), str(pr)) for p, pr in value.get("ports", [])]
+            info = get_service_info(name, ports)
+            out["services"][name] = {"label": info.label, "summary": info.summary, "risk": info.risk,
+                                     "ports": None if ports is None else [f"{p}/{pr}" for p, pr in ports]}
+            finish_one()
+        return cb
 
     def step(key=None, zone=None):
         def cb(value, error):
@@ -128,8 +147,11 @@ def firewall_summary(_params, done):
             if error:
                 return fail(error)
             if zone is not None:
+                about = get_zone_info(zone)
                 out["zones"][zone].update(
                     target=value.get("target"),
+                    description=value.get("description") or "",
+                    trust=about.trust_label,  # its guidance describes the zone's defaults, not this zone: left out
                     services=sorted(value.get("services", [])),
                     ports=sorted(f"{p}/{proto}" for p, proto in value.get("ports", [])),
                     protocols=sorted(value.get("protocols", [])),
@@ -137,6 +159,11 @@ def firewall_summary(_params, done):
                     forward_ports=sorted(f"{fp[0]}/{fp[1]}" for fp in value.get("forward_ports", [])),
                     rich_rules=len(value.get("rich_rules", [])),
                 )
+                for name in value.get("services", []):
+                    if name not in out["services"]:
+                        out["services"][name] = None  # asked
+                        pending["n"] += 1
+                        client.get_service_settings(name, service(name))
             elif key == "active":
                 for name, members in value.items():
                     out["zones"][name] = {"interfaces": sorted(members.get("interfaces", [])), "sources": sorted(members.get("sources", []))}
@@ -144,9 +171,7 @@ def firewall_summary(_params, done):
                     client.get_zone_settings(name, step(zone=name))
             else:
                 out[key] = value
-            pending["n"] -= 1
-            if pending["n"] == 0:
-                done(out)
+            finish_one()
         return cb
 
     def connected(error):
@@ -154,13 +179,47 @@ def firewall_summary(_params, done):
             return fail(error)
         _firewalld_reads_quietly(lambda quiet: read() if quiet else done(error=Error("needs-password", NEEDS_PASSWORD)))
 
+    def connections(conns, error):
+        out["connections"] = None if error else [c for c in conns if c.get("device")]
+        finish_one()
+
     def read():
-        pending["n"] = 3
+        pending["n"] = 5
         client.get_default_zone(step("default_zone"))
         client.query_panic_mode(step("panic_mode"))
+        client.get_log_denied(step("log_denied"))
         client.get_active_zones(step("active"))
+        NetworkManagerClient().get_active_connections(connections)
 
     client.connect_async(connected)
+
+
+def _journal_readable():
+    """Whether this user may read the system journal (systemd-journal, adm or wheel, through its ACL). journalctl reads
+    only the user's own journal otherwise, without failing, which would look like "nothing refused"."""
+    import glob
+
+    files = glob.glob("/var/log/journal/*/system.journal") + glob.glob("/run/log/journal/*/system.journal")
+    return any(os.access(f, os.R_OK) for f in files)
+
+
+@method("firewall.events")
+def firewall_events(_params, done):
+    """Refused connections over the last 24 hours, from the kernel's log lines firewalld writes when LogDenied is on
+    (Fedora Firewall GUI's summary: counts per hour and the most refused ports; source addresses aren't kept).
+    `limited`: only the newest 20,000 kernel lines were read, so hours before the first one counted weren't read."""
+    from firewall_gui.backend.activity import ActivityClient
+
+    if not _journal_readable():
+        return done(error=Error("unreadable", "The system journal is readable only by its groups (systemd-journal, adm, wheel), so refused connections couldn't be read."))
+    from firewall_gui.data.ports_catalog import port_name
+
+    def got(report, error):
+        if error:
+            return done(error=Error("failed", str(error)))
+        report["top_ports"] = [[port, count, port_name(port)] for port, count in report["top_ports"]]
+        done(report)
+    ActivityClient().read(got)
 
 
 @method("packages.plan_remove")

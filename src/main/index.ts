@@ -136,6 +136,7 @@ function registerIpc() {
   handle('system:info', (_e, refresh: unknown) => detect(refresh === true))
   handle('system:stats', () => liveStats())
   handle('firewall:details', () => firewall.details())
+  handle('firewall:page', () => firewall.page())
   handle('security:report', () => security.report())
   handle('security:fix', (_e, key: unknown) => (typeof key === 'string' ? security.fix(key) : { ok: false as const, cancelled: false, message: 'No finding given.' }))
   handle('security:keep', (_e, id: unknown) => (typeof id === 'string' ? security.keep(id) : undefined))
