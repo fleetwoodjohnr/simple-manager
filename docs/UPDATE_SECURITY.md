@@ -54,6 +54,10 @@ Apps you add from a GitHub project, and the Simple Suite's own apps (recognized 
 
 Trusting a GitHub project is your choice: its packages' install scripts run as administrator, as with any package.
 
+### Automatic updates (spec §10)
+
+Off unless you turn them on (Settings → Automatic app updates). An automatic run plans each update exactly as a reviewed one is planned, and installs it only when nothing in that plan needs you: no new access (Flatpak), no password, nothing blocked. On top of that, only these sources may install by themselves: Flatpaks installed just for you, and release files signed by their publisher's key (pinned Simple Suite keys, or the key you entered for a signed manifest). Never by themselves: a new major version (or versions that can't be compared), system packages, system-wide Flatpaks, files checked only against a published checksum, developer tools, anything you skipped or keep for yourself. Nothing is closed or restarted; apps that are open use the new version after they restart. Runs and their results are recorded in Activity & History.
+
 ### Other update sources (spec §9)
 
 An installed app and its publisher's own feed, declared under Updates → *Other sources*. A source is data only: an address, a kind, a public key and a file pattern. Nothing from a feed is ever run, and a source can't say how to install: that follows how the app is installed, with exactly the GitHub rules above (an AppImage is replaced only by the same app; a package is updated only as the same package, installed from a file and offered by no repository; PackageKit asks for the password).

@@ -668,3 +668,60 @@ test('other sources: a page to check by hand, a signed manifest, and an electron
   await expect(page.getByText(/SmFeed \(https:\/\/dl\.example\.org/)).toHaveCount(0) // not "isn't on this computer any more"
   await app.close()
 })
+
+test('automatic updates: a signed AppImage update installs by itself; a new major version and an unsigned one wait', async () => {
+  test.skip(process.platform !== 'linux', 'AppImages are Linux-only')
+  test.setTimeout(600_000)
+  const home = tempDir('sm-home-')
+  const apps = path.join(home, 'Applications')
+  mkdirSync(apps, { recursive: true })
+  const arch = process.arch === 'arm64' ? '-arm64' : ''
+  const signer = generateKeyPairSync('ed25519')
+  const key = signer.publicKey.export({ format: 'der', type: 'spki' }).subarray(-32).toString('base64')
+  const files: Record<string, string> = {}
+  const sources: unknown[] = []
+  const bytes = (n: string, v: string) => Buffer.from(`#!/bin/sh\necho ${n} ${v}\n`)
+  for (const [n, to, kind] of [['SmAuto', '1.1.0', 'signed'], ['SmMajor', '2.0.0', 'signed'], ['SmSum', '1.1.0', 'electron']] as const) {
+    const old = path.join(apps, `${n}-1.0.0.AppImage`)
+    writeFileSync(old, bytes(n, '1.0.0'), { mode: 0o755 })
+    const file = `${n}-${to}${arch}.AppImage`
+    const url = `https://dl.example.org/${n}/${file}`
+    files[url] = bytes(n, to).toString('base64')
+    const feed = `https://dl.example.org/${n}/${kind === 'signed' ? 'manifest.json' : 'latest-linux.yml'}`
+    if (kind === 'signed') {
+      const m = Buffer.from(JSON.stringify({ version: to, files: [{ url, sha256: createHash('sha256').update(bytes(n, to)).digest('hex') }] }))
+      files[feed] = m.toString('base64')
+      files[`${feed}.sig`] = sign(null, m, signer.privateKey).toString('base64')
+    } else files[feed] = Buffer.from(`version: ${to}\nfiles:\n  - url: ${file}\n    sha512: ${createHash('sha512').update(bytes(n, to)).digest('base64')}\n`).toString('base64')
+    sources.push({ appId: `appimage:${old}`, name: n, kind, url: feed, key: kind === 'signed' ? key : null, pattern: null, version: null })
+  }
+  const userData = tempDir('sm-profile-')
+  writeFileSync(path.join(userData, 'custom-sources.json'), JSON.stringify(sources))
+  const { app, page } = await launch({ userData, env: { HOME: home, XDG_DATA_HOME: path.join(home, '.local', 'share'), SM_AUTO_DELAY_MS: '2000' } })
+  await fakeGithub(app, {}, files)
+  // Turned on only now, so the runner (checking every 6 s here) never reaches the network before the stand-in is ready
+  await page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: /^Settings/ }).click()
+  await page.getByRole('radio', { name: 'Install verified ones' }).click()
+  await page.getByRole('switch', { name: 'Install automatic updates on battery' }).click()
+  await page.getByRole('switch', { name: 'Install automatic updates only on unmetered networks' }).click()
+  await expect.poll(async () => (await page.evaluate(() => window.simpleManager.settingsGet())).autoUnmetered).toBe(false)
+  const axe = await new AxeBuilder({ page }).setLegacyMode(true).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
+  expect(axe.violations.map((v) => `${v.id} — ${v.help} (${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(' | ')})`)).toEqual([])
+  if (shots) await page.getByText('Only between').scrollIntoViewIfNeeded().then(() => page.screenshot({ path: path.join(shots, 'auto-updates.png') }))
+  const history = () => page.evaluate(() => window.simpleManager.activityList())
+  await expect.poll(async () => (await history()).find((h) => h.action === 'Automatic updates')?.detail ?? '', { timeout: 480_000, intervals: [3000] }).toMatch(/^Installed: SmAuto\. Waiting for you: /)
+  const detail = (await history()).find((h) => h.action === 'Automatic updates')!.detail!
+  expect(detail).toContain('SmMajor (It is a new major version')
+  expect(detail).toContain('SmSum (Its download is checked against a published checksum, not signed by its publisher)')
+  expect(readFileSync(path.join(apps, `SmAuto-1.1.0${arch}.AppImage`), 'utf8')).toBe('#!/bin/sh\necho SmAuto 1.1.0\n')
+  expect(existsSync(path.join(apps, 'SmAuto-1.0.0.AppImage'))).toBe(false)
+  expect(readdirSync(apps).sort()).toEqual([`SmAuto-1.1.0${arch}.AppImage`, 'SmMajor-1.0.0.AppImage', 'SmSum-1.0.0.AppImage'])
+  expect((await history()).some((h) => h.action === 'Updated Other sources: SmAuto' && h.outcome === 'ok')).toBe(true)
+  // The details say why the others wait, and an app can be kept for yourself
+  await page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: /^Updates/ }).click()
+  await page.getByRole('button', { name: /^SmMajor/ }).click({ timeout: 300_000 })
+  await expect(page.getByText('It is a new major version, or one Simple Manager can’t compare: approve it yourself.')).toBeVisible()
+  await page.getByRole('checkbox', { name: 'I’ll update SmMajor myself' }).check()
+  await expect.poll(async () => (await page.evaluate(() => window.simpleManager.settingsGet())).autoExcept).toEqual([expect.stringMatching(/SmMajor|appimage:/)])
+  await app.close()
+})

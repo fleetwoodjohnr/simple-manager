@@ -377,7 +377,19 @@ async function execute(r: Run): Promise<UpdateOutcome | null> {
   return failures.length ? { source: group.source, title: group.title, outcome: 'failed', message: failures.join(' ') } : null
 }
 
+let applying = false
+/** One install run at a time, yours or an automatic one: they would compete for the same package manager locks. */
 export async function apply(token: unknown): Promise<UpdateResult> {
+  if (applying) return { outcomes: [], list: { ok: false, message: 'Other updates are being installed (perhaps automatic ones). Review again when they finish.' } }
+  applying = true
+  try {
+    return await applyNow(token)
+  } finally {
+    applying = false
+  }
+}
+
+async function applyNow(token: unknown): Promise<UpdateResult> {
   const p = typeof token === 'string' ? pending.get(token) : undefined
   if (typeof token === 'string') pending.delete(token)
   if (!p || p.expires < Date.now()) return { outcomes: [], list: { ok: false, message: 'That review has expired. Review the updates again.' } }

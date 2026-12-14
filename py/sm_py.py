@@ -66,6 +66,21 @@ def hello(_params, done):
     done({"protocol": PROTOCOL, "python": platform.python_version(), "gi": GLib is not None, "methods": sorted(METHODS)})
 
 
+@method("system.metered")
+def system_metered(_params, done):
+    """NetworkManager's view of the connection: metered (true), not (false), or unknown (null; no NetworkManager)."""
+    from gi.repository import Gio
+
+    try:
+        bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+        r = bus.call_sync("org.freedesktop.NetworkManager", "/org/freedesktop/NetworkManager", "org.freedesktop.DBus.Properties", "Get",
+                          GLib.Variant("(ss)", ("org.freedesktop.NetworkManager", "Metered")), GLib.VariantType("(v)"), Gio.DBusCallFlags.NONE, 5000, None)
+        m = r.unpack()[0]
+    except GLib.Error:
+        m = 0
+    done({"metered": True if m in (1, 3) else False if m in (2, 4) else None})  # NMMetered: yes, no, guess-yes, guess-no
+
+
 @method("firewall.summary")
 def firewall_summary(_params, done):
     """firewalld: default zone, panic mode, and for each active zone its interfaces, sources, services and ports."""

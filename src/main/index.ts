@@ -13,6 +13,7 @@ import * as apps from './apps'
 import * as github from './github'
 import * as install from './install'
 import * as custom from './custom'
+import * as autoupdate from './autoupdate'
 import * as updates from './updates'
 import icon from '../../resources/icon.png?asset'
 
@@ -204,6 +205,7 @@ if (!app.requestSingleInstanceLock()) {
     registerIpc()
     buildMenu()
     createWindow(await store.getSettings())
+    autoupdate.start(() => mainWindow)
     scheduleUpdateCheck(() => mainWindow)
     app.on('activate', async () => {
       if (!mainWindow) createWindow(await store.getSettings())

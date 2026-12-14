@@ -65,7 +65,7 @@ export async function getSettings(): Promise<Settings> {
 export function sanitizeSettings(patch: unknown, base: Settings): Settings {
   const next: Settings = { ...base }
   if (typeof patch !== 'object' || !patch) return next
-  const allowed: Partial<Record<keyof Settings, readonly unknown[]>> = { theme: ['system', 'light', 'dark'], mode: ['simple', 'advanced'], updateChannel: ['stable', 'beta'] }
+  const allowed: Partial<Record<keyof Settings, readonly unknown[]>> = { theme: ['system', 'light', 'dark'], mode: ['simple', 'advanced'], updateChannel: ['stable', 'beta'], autoUpdates: ['off', 'notify', 'install'] }
   for (const key of Object.keys(DEFAULT_SETTINGS) as (keyof Settings)[]) {
     if (!(key in patch)) continue
     const value = (patch as Record<string, unknown>)[key]
@@ -73,6 +73,7 @@ export function sanitizeSettings(patch: unknown, base: Settings): Settings {
     const ok = Array.isArray(expected) ? Array.isArray(value) && value.every((v) => typeof v === 'string') : typeof value === typeof expected
     if (!ok || (allowed[key] && !allowed[key]!.includes(value))) continue
     if (key === 'uiScale' && !(typeof value === 'number' && value >= 0.75 && value <= 2)) continue
+    if ((key === 'autoFrom' || key === 'autoTo') && !(Number.isInteger(value) && (value as number) >= -1 && (value as number) <= 23)) continue
     ;(next as unknown as Record<string, unknown>)[key] = value
   }
   return next

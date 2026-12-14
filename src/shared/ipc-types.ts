@@ -18,6 +18,17 @@ export interface Settings {
   onboarded: boolean
   /** Updates the user skipped, as `<update key>@<version>`: offered again when a newer version appears. */
   skippedUpdates: string[]
+  /** Automatic app updates (spec §10), while Simple Manager is open: off, tell you, or install verified ones. */
+  autoUpdates: 'off' | 'notify' | 'install'
+  autoOnBattery: boolean
+  autoUnmetered: boolean
+  autoIdle: boolean
+  /** A maintenance window, in local hours (0–23); -1: any time. */
+  autoFrom: number
+  autoTo: number
+  /** Update keys (UpdateItem.key) never installed automatically. */
+  autoExcept: string[]
+  lastAutoRun: number
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -30,7 +41,15 @@ export const DEFAULT_SETTINGS: Settings = {
   updateChannel: 'stable',
   lastUpdateCheck: 0,
   onboarded: false,
-  skippedUpdates: []
+  skippedUpdates: [],
+  autoUpdates: 'off',
+  autoOnBattery: false,
+  autoUnmetered: true,
+  autoIdle: false,
+  autoFrom: -1,
+  autoTo: -1,
+  autoExcept: [],
+  lastAutoRun: 0
 }
 
 /** The status vocabulary used everywhere (spec §5). No numeric health scores. */

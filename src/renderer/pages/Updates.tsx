@@ -5,6 +5,8 @@ import { permLabel } from './Applications'
 import { CustomSourcesDialog } from './CustomSources'
 import { GithubAppsDialog } from './GithubApps'
 import { Btn, Card, Modal, PageHeader, Segmented, cx } from '../ui'
+import { updateSettings, useApp } from '../app/store'
+import { waitsBecause } from '../../shared/autoupdate'
 
 type Show = 'all' | 'security' | 'apps' | 'system' | 'tools' | 'skipped'
 const SOURCE: Record<UpdateSource, string> = { packagekit: 'System package', flatpak: 'Flatpak', brew: 'Homebrew', github: 'GitHub release', custom: 'From its publisher', tools: 'Developer tool' }
@@ -218,6 +220,9 @@ function UpdateDetails({ u: listed, onSkip }: { u: UpdateItem; onSkip: (l: Updat
     }
   }, [listed])
   const u = read ?? listed
+  const settings = useApp((st) => st.settings)
+  const mine = settings.autoExcept.includes(u.key)
+  const auto = settings.autoUpdates === 'install' ? (waitsBecause(u, settings.autoExcept) ?? 'Yes, when your conditions in Settings allow.') : null
   const skip = async (on: boolean) => {
     const r = await window.simpleManager.updatesSkip(u.id, on)
     if (r.ok) onSkip(r.value)
@@ -253,6 +258,18 @@ function UpdateDetails({ u: listed, onSkip }: { u: UpdateItem; onSkip: (l: Updat
           <>
             <dt className="text-text-3">Afterwards</dt>
             <dd>{RESTART[u.restart]}</dd>
+          </>
+        )}
+        {auto && (
+          <>
+            <dt className="text-text-3">Automatically</dt>
+            <dd>
+              {auto}
+              <label className="mt-1 flex items-center gap-1.5">
+                <input type="checkbox" checked={mine} onChange={() => void updateSettings({ autoExcept: mine ? settings.autoExcept.filter((k) => k !== u.key) : [...settings.autoExcept, u.key] })} />
+                I’ll update {u.name} myself
+              </label>
+            </dd>
           </>
         )}
       </dl>

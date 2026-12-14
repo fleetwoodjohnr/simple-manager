@@ -21,6 +21,17 @@ const SCALES = [
   { value: '1.3', label: 'Larger' }
 ]
 
+const HOURS = [
+  <option key={-1} value={-1}>
+    any time
+  </option>,
+  ...Array.from({ length: 24 }, (_, h) => (
+    <option key={h} value={h}>
+      {h}:00
+    </option>
+  ))
+]
+
 export function SettingsPage() {
   const s = useApp((st) => st.settings)
   const [version, setVersion] = useState('')
@@ -86,6 +97,48 @@ export function SettingsPage() {
           <Row name="Version" detail={version ? `You have Simple Manager ${version}.` : undefined}>
             <Btn onClick={() => void window.simpleManager.checkForUpdates()}>Check now</Btn>
           </Row>
+        </Card>
+
+        <Card title="Automatic app updates">
+          <Row
+            name="When updates are found"
+            detail="Checked every six hours while Simple Manager is open. Installed by themselves, at most: updates of Flatpaks installed just for you that ask for no new access, and apps whose publisher signs their downloads, in the same major version and needing no password. Nothing is ever closed for an update, and everything is recorded in Activity & History."
+          >
+            <Segmented
+              label="When updates are found"
+              value={s.autoUpdates}
+              onChange={(autoUpdates) => void updateSettings({ autoUpdates })}
+              options={[
+                { value: 'off', label: 'Do nothing' },
+                { value: 'notify', label: 'Tell me' },
+                { value: 'install', label: 'Install verified ones' }
+              ]}
+            />
+          </Row>
+          {s.autoUpdates === 'install' && (
+            <>
+              <Row name="Also on battery">
+                <Switch label="Install automatic updates on battery" checked={s.autoOnBattery} onChange={(autoOnBattery) => void updateSettings({ autoOnBattery })} />
+              </Row>
+              <Row name="Only on unmetered networks" detail="As NetworkManager reports it. Where Simple Manager can’t tell, it waits.">
+                <Switch label="Install automatic updates only on unmetered networks" checked={s.autoUnmetered} onChange={(autoUnmetered) => void updateSettings({ autoUnmetered })} />
+              </Row>
+              <Row name="Only while the computer is idle" detail="No keyboard or mouse use for five minutes.">
+                <Switch label="Install automatic updates only while idle" checked={s.autoIdle} onChange={(autoIdle) => void updateSettings({ autoIdle })} />
+              </Row>
+              <Row name="Only between">
+                <span className="flex items-center gap-2 text-[13px]">
+                  <select aria-label="From" className="rounded-md border border-border bg-panel px-2 py-1" value={s.autoFrom} onChange={(e) => void updateSettings({ autoFrom: Number(e.target.value) })}>
+                    {HOURS}
+                  </select>
+                  and
+                  <select aria-label="To" className="rounded-md border border-border bg-panel px-2 py-1" value={s.autoTo} onChange={(e) => void updateSettings({ autoTo: Number(e.target.value) })}>
+                    {HOURS}
+                  </select>
+                </span>
+              </Row>
+            </>
+          )}
         </Card>
 
         <Card title="About">
