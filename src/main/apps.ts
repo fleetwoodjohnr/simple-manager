@@ -8,7 +8,7 @@ import path from 'node:path'
 import type { Checked, FlatpakPermissions, InstalledApp, Inventory, PlanPackage, RemovalHow, RemovalPlan, RemovalResult, RemovalSupport } from '../shared/ipc-types'
 import * as activity from './activity'
 import * as appimage from './appimage'
-import { anyTool, run } from './exec'
+import { anyTool, packageDb, run } from './exec'
 import { call, SidecarError } from './sidecar'
 
 const exe = process.platform === 'win32' ? 'sm-native.exe' : 'sm-native'
@@ -107,7 +107,7 @@ let rescan: Promise<Checked<Inventory>> | null = null
 
 async function scan(): Promise<Checked<Inventory>> {
   // The scan waits up to 90 s for a package manager that is busy (dnf during automatic updates)
-  const r = await run(nativePath(), ['inventory'], { timeoutMs: 180_000, maxBytes: 64 * 1024 * 1024 }).catch((e: Error) => ({ code: null, stdout: '', stderr: e.message, timedOut: false }))
+  const r = await packageDb(() => run(nativePath(), ['inventory'], { timeoutMs: 180_000, maxBytes: 64 * 1024 * 1024 })).catch((e: Error) => ({ code: null, stdout: '', stderr: e.message, timedOut: false }))
   if (r.code !== 0) return { ok: false, message: r.timedOut ? 'The app scan took more than three minutes and was stopped.' : `The app scan failed: ${(r.stderr || 'no output').trim().slice(0, 300)}` }
   try {
     current = toInventory(JSON.parse(r.stdout))
@@ -266,7 +266,7 @@ async function execute(p: Pending): Promise<RemovalResult | null> {
   const { plan, app: a } = p
   if (plan.how === 'packagekit') {
     try {
-      const r = await call<{ success: boolean; error: string | null; still_installed: boolean }>('packages.remove', { name: a.nativeId, expect: p.expect ?? [] }, 60 * 60_000)
+      const r = await packageDb(() => call<{ success: boolean; error: string | null; still_installed: boolean }>('packages.remove', { name: a.nativeId, expect: p.expect ?? [] }, 60 * 60_000))
       if (!r.success && r.still_installed) return { outcome: 'failed', message: r.error ?? 'The package manager did not remove it.' }
       return null
     } catch (e) {

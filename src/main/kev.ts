@@ -3,7 +3,7 @@
 // inventory never leaves it.
 import type { Checked, KevStatus } from '../shared/ipc-types'
 import { get } from './custom'
-import { runTool } from './exec'
+import { packageDb, runTool } from './exec'
 import { atomicWrite, readJson, userFile } from './store'
 
 const URL = 'https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json'
@@ -78,6 +78,6 @@ export function toAdvisories(json: string): Advisory[] | null {
 /** The security advisories for updates waiting now, from dnf5's cached lists (no download, no password); null where
  * dnf5 isn't there or couldn't say. */
 export async function waiting(): Promise<Advisory[] | null> {
-  const r = await runTool('dnf5', ['-C', '-q', 'advisory', 'info', '--json', '--security', '--updates'], { timeoutMs: 60_000 })
+  const r = await packageDb(() => runTool('dnf5', ['-C', '-q', 'advisory', 'info', '--json', '--security', '--updates'], { timeoutMs: 60_000 }))
   return r?.code === 0 ? toAdvisories(r.stdout) : null
 }

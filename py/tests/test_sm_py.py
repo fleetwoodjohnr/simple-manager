@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
 
 PY = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -232,14 +233,14 @@ class SecurityFirewallTests(unittest.TestCase):
         import sm_py
         from firewall_gui.data.security_findings import evaluate
 
-        zones = {"public": {"interfaces": ["wlp3s0", "tun0"]}}
+        zones = {"public": {"interfaces": ["wlan0", "tun0"]}}
         settings = {"public": {"services": ["ssh", "dhcpv6-client"], "ports": []}}
         parts = {"active": (zones, settings), "default": "public", "panic": False, "log": "off",
                  "sshd": {"exists": True, "active": True, "enabled": True}, "ssh_key": False,
-                 "connections": [{"name": "Cafe", "type": "802-11-wireless", "uuid": "u", "device": "wlp3s0"}]}
+                 "connections": [{"name": "Cafe", "type": "802-11-wireless", "uuid": "u", "device": "wlan0"}]}
         snap = sm_py.firewall_snapshot(parts)
         self.assertEqual([(i["iface"], i["kind"], i["name"]) for i in snap.interfaces],
-                         [("wlp3s0", "physical", "Cafe"), ("tun0", "virtual", "tun0")])
+                         [("wlan0", "physical", "Cafe"), ("tun0", "virtual", "tun0")])
         self.assertIsNone(snap.hardening)
         ids = {f.id: f.severity for f in evaluate(snap)[1]}
         # on Wi-Fi, with no SSH key: password logins from the café
@@ -250,6 +251,32 @@ class SecurityFirewallTests(unittest.TestCase):
         # sidecar reports what it couldn't read and the Security Center says findings may be missing
         parts["connections"] = None
         self.assertNotIn("sshd-reachable", {f.id for f in evaluate(sm_py.firewall_snapshot(parts))[1]})
+
+    def test_a_changed_zone_is_judged_by_what_it_lets_in(self):
+        import sm_py
+        from firewall_gui.data.security_findings import evaluate
+
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "FedoraWorkstation.xml"), "w") as f:
+                f.write('<?xml version="1.0"?><zone><service name="dhcpv6-client"/><service name="ssh"/>'
+                        '<port protocol="udp" port="1025-65535"/><port protocol="tcp" port="1025-65535"/></zone>')
+            shipped = (["ssh", "dhcpv6-client"], ["1025-65535/tcp", "1025-65535/udp"])
+            self.assertFalse(sm_py.zone_changed("FedoraWorkstation", *shipped, root=d))
+            self.assertTrue(sm_py.zone_changed("FedoraWorkstation", ["dhcpv6-client"], ["40000/tcp"], root=d))
+            self.assertIsNone(sm_py.zone_changed("mine", [], [], root=d))  # firewalld doesn't ship it
+            self.assertIsNone(sm_py.zone_changed("../etc/x", [], [], root=d))
+
+        def finding(settings):
+            zones = {"FedoraWorkstation": {"interfaces": ["wlan0"]}}
+            parts = {"active": (zones, {"FedoraWorkstation": settings}), "default": "FedoraWorkstation", "panic": False,
+                     "log": "unicast", "sshd": None, "ssh_key": False, "connections": []}
+            return next((f for f in evaluate(sm_py.firewall_snapshot(parts))[1] if f.id == "loose-default-zone"), None)
+
+        # As shipped, its rating stands; tightened (this machine: DHCPv6 and one port), nothing to report
+        self.assertIn("Balanced", finding({"services": ["dhcpv6-client", "ssh"], "ports": [("1025-65535", "tcp")], "changed": False}).detail)
+        self.assertIsNone(finding({"services": ["dhcpv6-client"], "ports": [("40000", "tcp")], "changed": True}))
+        loose = finding({"services": ["dhcpv6-client"], "ports": [("2000-9000", "tcp")], "changed": True})
+        self.assertIn("lets in ports 2000-9000/tcp", loose.detail)
 
     def test_listed(self):
         hello, = ask('{"id":1,"method":"hello"}')
@@ -360,7 +387,7 @@ class NetworkDnsTests(unittest.TestCase):
                 fail("not allowed") if fail else self.done(error=sm_py.Error("failed", "not allowed"))
 
             def devices(self, uuid, then):
-                then(["wlp3s0"])
+                then(["wlan0"])
 
         out = {}
         real, sm_py._NM = sm_py._NM, FakeNM

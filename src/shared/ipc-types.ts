@@ -1022,6 +1022,10 @@ export interface SimpleManagerApi {
   installChooseFile(): Promise<Checked<InstallPlan | null>>
   /** A file dropped on the dialog (its path is read in the preload) */
   installDropFile(file: File): Promise<Checked<InstallPlan>>
+  /** The file Simple Manager was opened with (Files' "Open With"), reviewed like a dropped one; null if none */
+  installOpened(): Promise<Checked<InstallPlan> | null>
+  /** Called when Simple Manager, already open, is opened with a file: then ask installOpened() */
+  onInstallOpened(f: () => void): () => void
   /** An https address of an RPM, deb or AppImage */
   installFromUrl(url: string): Promise<Checked<InstallPlan>>
   /** appImage: the installed AppImage's id, for appImage() */

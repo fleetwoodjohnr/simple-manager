@@ -58,7 +58,7 @@
 | Security Center desktop fixes and their undo | user | `gsettings set` on two GNOME settings, `org.gnome.desktop.session idle-delay` and `org.gnome.desktop.screensaver lock-enabled`, from any copy |
 | Live statistics | user | `os`, `fs.statfs`, `/proc/meminfo`, `/sys/class/power_supply` |
 | Settings, history | user | files in the user data folder, mode 0600 |
-| Self-update install | user → system installer | AppImage: replaced in place. deb/rpm: electron-updater runs the system's package installer through pkexec. NSIS: the installer's own UAC prompt. Only after verification ([UPDATE_SECURITY.md](UPDATE_SECURITY.md)) |
+| Self-update install | user → system installer | AppImage: replaced in place. deb/rpm: PackageKit `InstallFiles` through the sidecar, after the same simulation as other package files (it must update `simple-manager`, remove nothing, downgrade nothing); polkit asks for the password. NSIS: the installer's own UAC prompt. Only after verification ([UPDATE_SECURITY.md](UPDATE_SECURITY.md)) |
 
 Removing apps goes through the system's own software services (PackageKit, Flatpak's system helper, snapd, an app's own uninstaller) and their own password prompts. Simple Manager's code never runs elevated for it, and those services are open to any program the user runs, so removal also works from the AppImage: it adds no ability a user program doesn't already have. The view-only rule for AppImage and portable copies is about Simple Manager's own helper, which only an installed package can provide.
 

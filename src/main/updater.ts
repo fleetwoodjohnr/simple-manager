@@ -4,14 +4,18 @@
 //   2. its release-meta.json must carry a valid signature from a key built into this app, name that exact version,
 //      and be newer than this copy (no downgrades);
 //   3. only then is the installer downloaded, and its SHA-256 and size must match the signed entry;
-//   4. only a verified download is ever installed, and only when the user says so (now, or when they quit).
+//   4. only a verified download is ever installed, and only when the user says so (now, or when they quit). rpm and
+//      deb installs are installed at once by PackageKit, as any other app update (see installPackage).
 import { app, dialog, net, shell, type BrowserWindow, type MessageBoxOptions } from 'electron'
 import { autoUpdater } from 'electron-updater'
-import { createReadStream, promises as fs } from 'node:fs'
+import { createReadStream, promises as fs, readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import path from 'node:path'
 import * as store from './store'
 import * as activity from './activity'
+import { packageDb } from './exec'
+import { downloads } from './github'
+import { call, SidecarError } from './sidecar'
 import { checkDownload, checkOffer, verifyReleaseMeta, type ReleaseMeta } from './release-meta'
 import { RELEASE_KEYS } from './update-keys'
 
@@ -47,6 +51,41 @@ function updater(acceptBeta: boolean) {
 }
 
 class VerifyError extends Error {}
+/** Installing a verified rpm or deb failed; the message says why, for the user. */
+class InstallError extends Error {}
+
+/** 'rpm' or 'deb' when this copy came from that package (electron-builder's resources/package-type), else null. */
+function packageType(): 'rpm' | 'deb' | null {
+  if (process.platform !== 'linux') return null
+  try {
+    const t = readFileSync(path.join(process.resourcesPath, 'package-type'), 'utf8').trim()
+    return t === 'rpm' || t === 'deb' ? t : null
+  } catch {
+    return null
+  }
+}
+
+/** A verified rpm or deb, installed now by PackageKit with its plan checked as for any app update: only the installed
+ * simple-manager package, updated, nothing removed (not electron-updater's `pkexec bash -c 'dnf install …'` when
+ * quitting). It is copied into Simple Manager's folder first, where PackageKit reads downloads, and checked again. */
+async function installPackage(file: string, sha256: string): Promise<void> {
+  const name = 'simple-manager'
+  await fs.mkdir(downloads(), { recursive: true, mode: 0o700 })
+  const copy = path.join(downloads(), `self-update-${path.basename(file)}`)
+  await fs.copyFile(file, copy)
+  try {
+    if ((await digestOf(copy)).sha256 !== sha256) throw new InstallError('The download changed after it was checked, so nothing was installed.')
+    const plan = await call<{ plan: { id: string }[]; blocked: string[] }>('packages.plan_file', { path: copy, name }, 10 * 60_000)
+    if (plan.blocked.length) throw new InstallError(`It wasn’t installed: ${plan.blocked.join(' ')}`)
+    const r = await packageDb(() => call<{ updated: boolean; error: string | null }>('packages.install_file', { path: copy, name, expect: plan.plan.map((p) => p.id) }, 60 * 60_000))
+    if (!r.updated) throw new InstallError(r.error ?? 'It wasn’t installed.')
+  } catch (e) {
+    if (e instanceof InstallError) throw e
+    throw new InstallError(e instanceof SidecarError ? e.message : `It wasn’t installed: ${(e as Error).message}`)
+  } finally {
+    await fs.rm(copy, { force: true })
+  }
+}
 
 async function fetchSmall(url: string): Promise<Uint8Array> {
   const r = await net.fetch(url, { cache: 'no-store' })
@@ -87,6 +126,7 @@ const OFFLINE = ['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ECONNRESET', 'ETIMED
  */
 export function updateErrorMessage(e: unknown): string | null {
   if (e instanceof VerifyError) return `${e.message} Nothing was installed.`
+  if (e instanceof InstallError) return e.message
   const { code, statusCode, message = '' } = (e ?? {}) as { code?: string; statusCode?: number; message?: string }
   if (code === 'ERR_UPDATER_NO_PUBLISHED_VERSIONS' || /production release exists: HttpError: 40[46]\b/.test(message)) return null
   if (OFFLINE.includes(code ?? '') || /net::ERR_|\b(ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENETUNREACH)\b/.test(message)) {
@@ -126,7 +166,7 @@ export async function checkForUpdates(win: BrowserWindow | null, manual: boolean
     const { response } = await box({
       type: 'info',
       message: `Simple Manager ${info.version} is available`,
-      detail: `You have version ${app.getVersion()}.${meta.channel === 'beta' ? ' This is a beta release.' : ''}${isMac ? ' The download page opens in your browser.' : ''}`,
+      detail: `You have version ${app.getVersion()}.${meta.channel === 'beta' ? ' This is a beta release.' : ''}${isMac ? ' The download page opens in your browser.' : ''}${packageType() ? ' Installing it asks for an administrator password.' : ''}`,
       buttons: [isMac ? 'Download' : 'Install', 'Later'],
       defaultId: 0,
       cancelId: 1
@@ -144,8 +184,18 @@ export async function checkForUpdates(win: BrowserWindow | null, manual: boolean
       await fs.rm(file, { force: true })
       throw new VerifyError((e as Error).message)
     }
-    verifiedPending = true
     activity.record('updates', `Downloaded and verified Simple Manager ${info.version}`, 'ok', `${path.basename(file)} SHA-256 ${d.sha256}`)
+    if (packageType()) {
+      await installPackage(file, d.sha256)
+      activity.record('updates', `Installed Simple Manager ${info.version}`, 'ok')
+      const done = await box({ type: 'info', message: `Simple Manager ${info.version} is installed`, detail: 'Restart Simple Manager to use it.', buttons: ['Restart now', 'Later'], defaultId: 0, cancelId: 1 })
+      if (done.response === 0) {
+        app.relaunch()
+        app.exit(0)
+      }
+      return
+    }
+    verifiedPending = true
     const ready = await box({
       type: 'info',
       message: `Simple Manager ${info.version} is ready to install`,
@@ -162,6 +212,7 @@ export async function checkForUpdates(win: BrowserWindow | null, manual: boolean
     console.error('Update failed:', e)
     const detail = updateErrorMessage(e)
     if (e instanceof VerifyError) activity.record('updates', `Refused Simple Manager ${offered || 'update'}`, 'failed', (e as Error).message)
+    if (e instanceof InstallError) activity.record('updates', `Couldn’t install Simple Manager ${offered}`, 'failed', (e as Error).message)
     if (!report) return
     if (detail === null) return void (await box({ type: 'info', message: 'Simple Manager is up to date', detail: `Version ${app.getVersion()}. No newer version has been published.` }))
     const { response } = await box({ type: 'error', message: 'Couldn’t update Simple Manager', detail, buttons: ['Open download page', 'OK'], defaultId: 1, cancelId: 1 })

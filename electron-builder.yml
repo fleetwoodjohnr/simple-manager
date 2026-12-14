@@ -29,6 +29,8 @@ linux:
   # one PNG per size: the hicolor theme has no 1024x1024 directory, so a lone 1024 px icon is never found
   icon: resources/icons
   category: System
+  # Files' "Open With": a package file or AppImage opens in the install review (another app stays the default)
+  mimeTypes: [application/x-rpm, application/vnd.debian.binary-package, application/vnd.appimage, application/x-iso9660-appimage]
   # The Linux sidecar and the firewall backends it reuses (Python, run with the system's python3).
   extraResources:
     - from: py

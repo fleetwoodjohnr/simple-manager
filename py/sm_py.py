@@ -153,12 +153,15 @@ def firewall_summary(_params, done):
                 return fail(error)
             if zone is not None:
                 about = get_zone_info(zone)
+                ports = sorted(f"{p}/{proto}" for p, proto in value.get("ports", []))
+                changed = zone_changed(zone, value.get("services", []), ports)
                 out[into][zone].update(
                     target=value.get("target"),
-                    description=value.get("description") or "",
-                    trust=about.trust_label,  # its guidance describes the zone's defaults, not this zone: left out
+                    # firewalld's description and the rating describe the zone as shipped: not one changed since
+                    description="" if changed else value.get("description") or "",
+                    trust="Changed from its original settings" if changed else about.trust_label,  # its guidance: left out
                     services=sorted(value.get("services", [])),
-                    ports=sorted(f"{p}/{proto}" for p, proto in value.get("ports", [])),
+                    ports=ports,
                     protocols=sorted(value.get("protocols", [])),
                     source_ports=sorted(f"{p}/{proto}" for p, proto in value.get("source_ports", [])),
                     forward_ports=sorted(f"{fp[0]}/{fp[1]}" for fp in value.get("forward_ports", [])),
@@ -457,6 +460,24 @@ def flatpak_reset(params, done):
     flatpak_perms.reset(params, done)
 
 
+SHIPPED_ZONES = "/usr/lib/firewalld/zones"
+
+
+def zone_changed(name, services, ports, root=SHIPPED_ZONES):
+    """Whether a zone lets in other services or ports than firewalld ships it with (its rating and description are of
+    the shipped zone); None for a zone firewalld doesn't ship. `ports`: "port/protocol" strings."""
+    import xml.etree.ElementTree as ET
+
+    if not re.fullmatch(r"[A-Za-z0-9_+-]{1,64}", name or ""):
+        return None
+    try:
+        shipped = ET.parse(os.path.join(root, name + ".xml")).getroot()
+    except (OSError, ET.ParseError):
+        return None
+    return (sorted(s.get("name") for s in shipped.iter("service")) != sorted(services)
+            or sorted(f"{p.get('port')}/{p.get('protocol')}" for p in shipped.iter("port")) != sorted(ports))
+
+
 def firewall_snapshot(parts):
     """Fedora Firewall GUI's dashboard (_evaluate), without GTK: what was read -> the Snapshot its evaluate() judges.
 
@@ -517,7 +538,7 @@ def security_firewall(_params, done):
         def reader(name):
             def one(result, read_error):
                 if result is not None and not read_error:
-                    settings[name] = result
+                    settings[name] = dict(result, changed=zone_changed(name, result.get("services", []), [f"{p}/{proto}" for p, proto in result.get("ports", [])]))
                 elif "zone-settings" not in skipped:
                     skipped.append("zone-settings")  # findings about that zone would be missing: say so
                 left["n"] -= 1

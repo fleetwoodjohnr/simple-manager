@@ -40,7 +40,7 @@ process.on('exit', () => {
 const cspViolations = new WeakMap<ElectronApplication, string[]>()
 const errors = new WeakMap<ElectronApplication, string[]>()
 
-export async function launch(opts: { userData?: string; settings?: Record<string, unknown>; env?: Record<string, string> } = {}): Promise<Launched> {
+export async function launch(opts: { userData?: string; settings?: Record<string, unknown>; env?: Record<string, string>; args?: string[] } = {}): Promise<Launched> {
   const userData = opts.userData ?? tempDir('sm-profile-')
   mkdirSync(userData, { recursive: true })
   writeFileSync(path.join(userData, 'settings.json'), JSON.stringify({ onboarded: true, ...opts.settings }))
@@ -48,7 +48,7 @@ export async function launch(opts: { userData?: string; settings?: Record<string
   const packaged = process.env.SM_PACKAGED
   // Update checks go to a closed local port: tests never contact GitHub.
   const app = await electron.launch({
-    ...(packaged ? { executablePath: packaged, args: [] } : { args: ['.'] }),
+    ...(packaged ? { executablePath: packaged, args: opts.args ?? [] } : { args: ['.', ...(opts.args ?? [])] }),
     env: { ...process.env, SM_UPDATE_URL: 'http://127.0.0.1:9', ...opts.env, SIMPLE_MANAGER_USER_DATA: userData }
   })
   // Links are recorded, never opened: the test desktop's portal would start the real browser (a rehearsal did)

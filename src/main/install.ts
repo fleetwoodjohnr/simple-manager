@@ -7,11 +7,13 @@ import { randomUUID } from 'node:crypto'
 import { constants, promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import type { Checked, InstallCatalogEntry, InstallLookup, InstallPlan, UpdatePlanPackage } from '../shared/ipc-types'
 import * as activity from './activity'
 import * as custom from './custom'
 import { inventory } from './apps'
 import * as github from './github'
+import { packageDb } from './exec'
 import { call } from './sidecar'
 
 const NAMES: Record<string, string> = {
@@ -124,6 +126,28 @@ export async function dropFile(src: unknown): Promise<Checked<InstallPlan>> {
   return fromPath(src)
 }
 
+let opened: string | null = null
+/** A package file or AppImage that Simple Manager was started with, as Files' "Open With" does (the desktop entry's
+ * %U gives file:// addresses): remembered until the page asks for it. Chromium's own switches are skipped. */
+export function openWith(argv: string[]): boolean {
+  for (const a of argv.slice(1)) {
+    let p = a
+    try {
+      if (a.startsWith('file://')) p = fileURLToPath(a)
+    } catch {
+      continue
+    }
+    if (!a.startsWith('-') && path.isAbsolute(p) && /\.(rpm|deb|appimage)$/i.test(p)) return ((opened = p), true)
+  }
+  return false
+}
+/** The file Simple Manager was opened with, read like a dropped one (copied first, then reviewed); null if none. */
+export async function takeOpened(): Promise<Checked<InstallPlan> | null> {
+  const f = opened
+  opened = null
+  return f ? dropFile(f) : null
+}
+
 const kind = (name: string): { how: How; ext: string } | null => {
   const ext = path.extname(name).toLowerCase()
   return ext === '.rpm' || ext === '.deb' ? { how: 'packagekit', ext } : ext === '.appimage' ? { how: 'appimage', ext } : null
@@ -222,7 +246,7 @@ export async function run(token: unknown): Promise<Checked<{ name: string; messa
     let appImage: string | null = null // its id, for opening it and an app menu entry
     let name = file
     if (p.expect) {
-      const r = await call<{ updated: boolean; name: string; error: string | null }>('packages.install_file', { path: p.path, new: true, expect: p.expect }, 4 * 60 * 60_000)
+      const r = await packageDb(() => call<{ updated: boolean; name: string; error: string | null }>('packages.install_file', { path: p.path, new: true, expect: p.expect }, 4 * 60 * 60_000))
       if (!r.updated) throw new Error(r.error ?? 'It wasn’t installed.')
       const inv = await inventory(true)
       const a = inv.ok ? inv.value.apps.find((x) => x.nativeId === r.name && (x.source === 'rpm' || x.source === 'dpkg')) : undefined

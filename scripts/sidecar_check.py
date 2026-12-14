@@ -1,6 +1,7 @@
 """For the container tests (never on the host): the real sidecar, run as the current user, with a text polkit agent
 (pkttyagent) registered for its process standing in for the desktop's password prompt. The agent answers every
-prompt with answer["password"] and counts them in answer["prompts"]."""
+prompt with answer["password"] and counts them in answer["prompts"]; answer["before"], when set, runs first (to act while a
+transaction waits for its password)."""
 import json
 import os
 import pty
@@ -13,7 +14,7 @@ import time
 
 sys.stdout.reconfigure(line_buffering=True)
 sidecar = subprocess.Popen([sys.executable, "-I", "/src/py/sm_py.py"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
-answer = {"password": "", "prompts": 0}
+answer = {"password": "", "prompts": 0, "before": None}
 
 agent, fd = pty.fork()
 if agent == 0:
@@ -33,6 +34,8 @@ def answer_prompts():
         sys.stderr.write("agent: " + chunk.decode(errors="replace").replace("\r", "").replace("\n", "\n       ") + "\n")
         if b"assword" in buf:
             answer["prompts"] += 1
+            if answer["before"]:
+                answer["before"]()
             # The agent may print the prompt before turning echo off, which flushes anything typed sooner:
             # wait until echo is off (the master reports the terminal's settings).
             deadline = time.time() + 30

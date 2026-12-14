@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Search } from 'lucide-react'
 import { TooltipProvider, Kbd, cx, formatShortcut } from '../ui'
-import { useApp, go } from './store'
+import { useApp, go, takeOpened } from './store'
 import { SECTIONS, sectionById } from './sections'
 import { Palette } from './Palette'
 import { Overview } from '../pages/Overview'
@@ -127,6 +127,11 @@ export function App() {
 
   useEffect(() => {
     void window.simpleManager.settingsGet().then((s) => useApp.setState({ settings: s }))
+  }, [])
+
+  useEffect(() => {
+    void takeOpened()
+    return window.simpleManager.onInstallOpened(() => void takeOpened())
   }, [])
 
   // From Simple Cell: the setting decides; "system" follows the OS live.

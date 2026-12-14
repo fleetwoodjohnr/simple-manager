@@ -13,7 +13,7 @@ import type { Checked, GithubApp, GithubLookup, GithubTokenStatus, InstalledApp,
 import * as activity from './activity'
 import * as appimage from './appimage'
 import { inventory, nativePath } from './apps'
-import { run } from './exec'
+import { packageDb, run } from './exec'
 import { call, SidecarError } from './sidecar'
 import { listed, SIGNERS, signed, type Signer } from './signatures'
 import { atomicWrite, readJson, userFile } from './store'
@@ -526,7 +526,7 @@ export async function install(steps: Step[]): Promise<string | null> {
     try {
       if ((await sha256Of(s.file)) !== s.sha256) throw new Error('The downloaded file changed after it was checked.')
       if (s.expect) {
-        const r = await call<{ updated: boolean; error: string | null }>('packages.install_file', { path: s.file, name: s.found.app.nativeId, expect: s.expect }, 4 * 60 * 60_000)
+        const r = await packageDb(() => call<{ updated: boolean; error: string | null }>('packages.install_file', { path: s.file, name: s.found.app.nativeId, expect: s.expect }, 4 * 60 * 60_000))
         if (!r.updated) throw new Error(r.error ?? 'not installed.')
       } else if (s.dest) {
         const old = s.found.app.path!

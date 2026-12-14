@@ -206,6 +206,7 @@ function registerIpc() {
   handle('install:run', (_e, t: unknown) => install.run(t))
   handle('install:choose-file', (e) => install.chooseFile(BrowserWindow.fromWebContents(e.sender)))
   handle('install:drop-file', (_e, p: unknown) => install.dropFile(p))
+  handle('install:opened', () => install.takeOpened())
   handle('apps:appimage', (_e, id: unknown, what: unknown) => apps.appImage(id, what))
   handle('install:from-url', (_e, u: unknown) => install.fromUrl(u))
   handle('github:set-token', (_e, t: unknown) => github.setToken(t))
@@ -242,8 +243,10 @@ if (process.env.SIMPLE_MANAGER_USER_DATA) app.setPath('userData', process.env.SI
 if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
-  app.on('second-instance', () => {
+  install.openWith(process.argv)
+  app.on('second-instance', (_e, argv) => {
     if (!mainWindow) return
+    if (install.openWith(argv)) mainWindow.webContents.send('install:opened')
     if (mainWindow.isMinimized()) mainWindow.restore()
     mainWindow.focus()
   })

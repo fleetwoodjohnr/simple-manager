@@ -218,6 +218,12 @@ export function FirewallPage() {
           )}
           {d && (
             <Card title="Status" className="mb-3">
+              <Row
+                name="Firewall"
+                detail={`firewalld is running: it refuses incoming connections that the zones below don’t let in.${events ? ` ${events.limited ? 'At least ' : ''}${events.total.toLocaleString()} refused in the last ${covered} ${covered === 1 ? 'hour' : 'hours'}.` : ''}`}
+              >
+                <StatusChip status="protected" label={d.panicMode ? 'On: blocking all traffic' : 'On'} />
+              </Row>
               <Row name="Panic mode" detail="Blocks all network traffic, in and out. For an emergency, such as a computer being broken into.">
                 <span className="inline-flex items-center gap-2">
                   {d.panicMode ? <StatusChip status="at-risk" label="On: all traffic blocked" /> : 'Off'}

@@ -286,8 +286,12 @@ def transaction(method, signature, args, interactive, on_done):
              Gio.DBusCallFlags.NONE, -1, None, created)
 
 
+WAIT = "wait"
+
+
 def drive(gen, done):
-    """Runs a generator that yields (method, signature, args, interactive) and receives each transaction's result."""
+    """Runs a generator that yields (method, signature, args, interactive) and receives each transaction's result, or
+    (WAIT, seconds) to pause without holding up other requests."""
     def step(value=None, error=None):
         try:
             req = gen.throw(error) if error else gen.send(value)
@@ -297,6 +301,9 @@ def drive(gen, done):
             return done(error=e)
         except Exception as e:  # runs inside GLib callbacks, which would swallow it and leave the request hanging
             return done(error=Error("failed", f"{type(e).__name__}: {e}"))
+        if req[0] == WAIT:
+            GLib.timeout_add(int(req[1] * 1000), lambda: step() and False)  # falsy: runs once
+            return
         try:
             transaction(*req, step)
         except Error as e:
@@ -353,13 +360,69 @@ def plan_remove(params, done):
     drive(_plan(check_name(params)), done)
 
 
+# dnf5 refuses a change outright, rather than waiting, while another process reads its database: "Failed to acquire
+# system repo lock for writing". GNOME Software, dnf itself and app scans hold that read lock for seconds at a time.
+DNF_LOCK = "/var/lib/dnf/system-repo.lock"
+LOCK_WAIT = 60  # seconds
+LOCK_MESSAGE = ("Nothing changed: another program (such as GNOME Software or dnf) was using the package database at that "
+                "moment. Try again when it has finished.")
+ERROR_CANNOT_GET_LOCK, ERROR_LOCK_REQUIRED = 26, 67
+LOCK_WORD_RE = re.compile(r"\block(ed)?\b", re.I)  # not "blocked"
+LOCK_LINE_RE = re.compile(r"^\d+: (?:-> )?\S+\s+\S+\s+\S+\s+(-?\d+) [0-9a-f]+:[0-9a-f]+:(\d+) ")
+
+
+def dnf_lock_holders(path=DNF_LOCK, locks="/proc/locks", proc="/proc"):
+    """The processes holding dnf5's database lock, PackageKit's own daemon left out (a lock never blocks its own
+    process). Matched by inode alone: on btrfs, stat gives the subvolume's device and /proc/locks the filesystem's."""
+    try:
+        ino = os.stat(path).st_ino
+        with open(locks) as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return []
+    out = []
+    for line in lines:
+        m = LOCK_LINE_RE.match(line)
+        if not m or int(m.group(2)) != ino:
+            continue
+        try:
+            with open(f"{proc}/{m.group(1)}/comm") as f:
+                comm = f.read().strip()
+        except OSError:
+            comm = ""
+        if comm != "packagekitd":
+            out.append(int(m.group(1)))
+    return out
+
+
+def lock_refused(error):
+    return bool(error) and (error[0] in (ERROR_CANNOT_GET_LOCK, ERROR_LOCK_REQUIRED) or bool(LOCK_WORD_RE.search(error[1] or "")))
+
+
+def _reviewed(planned, expect, changed, request):
+    """Plans again, refuses anything blocked or different from the reviewed plan, then runs `request(plan)` (a
+    transaction that changes packages) once no other program holds dnf5's lock (waiting up to LOCK_WAIT). If the lock
+    was taken meanwhile (the password prompt can take a while), the plan is checked again and it is tried once more."""
+    for attempt in (1, 2):
+        plan = yield from planned()
+        if plan["blocked"]:
+            raise Error("blocked", " ".join(plan["blocked"]), plan)
+        if sorted(p["id"] for p in plan["plan"]) != sorted(expect):
+            raise Error("changed", changed, plan)
+        for _ in range(LOCK_WAIT * 2):
+            if not dnf_lock_holders():
+                break
+            yield (WAIT, 0.5)
+        r = yield request(plan)
+        if not lock_refused(r["error"]):
+            return plan, r
+    r["error"] = (r["error"][0], LOCK_MESSAGE)
+    return plan, r
+
+
 def _remove(name, expect):
-    plan = yield from _plan(name)
-    if plan["blocked"]:
-        raise Error("blocked", " ".join(plan["blocked"]), plan)
-    if sorted(p["id"] for p in plan["plan"]) != sorted(expect):
-        raise Error("changed", "What this removal would do has changed since you reviewed it. Review it again.", plan)
-    r = yield ("RemovePackages", "(tasbb)", (0, plan["selected"], True, False), True)
+    _, r = yield from _reviewed(lambda: _plan(name), expect, "What this removal would do has changed since you reviewed it. Review it again.",
+                                lambda plan: ("RemovePackages", "(tasbb)", (0, plan["selected"], True, False), True))
     if r["error"] and r["error"][0] == ERROR_NOT_AUTHORIZED:
         raise Error("not-authorized", "Not removed: the administrator password was not given.")
     after = yield ("Resolve", "(tas)", (FILTER_INSTALLED, [name]), False)
@@ -662,12 +725,8 @@ def plan_update(params, done):
 
 
 def _update(ids, expect):
-    plan = yield from _plan_update(ids)
-    if plan["blocked"]:
-        raise Error("blocked", " ".join(plan["blocked"]), plan)
-    if sorted(p["id"] for p in plan["plan"]) != sorted(expect):
-        raise Error("changed", "What this update would do has changed since you reviewed it. Review it again.", plan)
-    r = yield ("UpdatePackages", "(tas)", (FLAG_ONLY_TRUSTED, ids), True)
+    _, r = yield from _reviewed(lambda: _plan_update(ids), expect, "What this update would do has changed since you reviewed it. Review it again.",
+                                lambda plan: ("UpdatePackages", "(tas)", (FLAG_ONLY_TRUSTED, ids), True))
     if r["error"] and r["error"][0] == ERROR_NOT_AUTHORIZED:
         raise Error("not-authorized", "Not updated: the administrator password was not given.")
     names = sorted({split_id(i)["name"] for i in ids})
@@ -825,16 +884,13 @@ def plan_new_file(params, done):
 
 def _install_file(path, name, expect):
     """An update of `name` from a file, or (name None) a fresh install of the one package the file holds."""
-    plan = yield from (_plan_file(path, name) if name else _plan_new_file(path))
-    name = name or plan["name"]
-    if plan["blocked"]:
-        raise Error("blocked", " ".join(plan["blocked"]), plan)
-    if sorted(p["id"] for p in plan["plan"]) != sorted(expect):
-        raise Error("changed", "What this update would do has changed since you reviewed it. Review it again.", plan)
-    version = next(p["version"] for p in plan["plan"] if _from_file(p["id"]) and p["name"] == name)
     # Not only-trusted: a downloaded file has no repository signature (its checksum was verified instead), so
     # PackageKit asks for an administrator password every time.
-    r = yield ("InstallFiles", "(tas)", (0, [path]), True)
+    plan, r = yield from _reviewed(lambda: _plan_file(path, name) if name else _plan_new_file(path), expect,
+                                   "What this update would do has changed since you reviewed it. Review it again.",
+                                   lambda plan: ("InstallFiles", "(tas)", (0, [path]), True))
+    name = name or plan["name"]
+    version = next(p["version"] for p in plan["plan"] if _from_file(p["id"]) and p["name"] == name)
     if r["error"] and r["error"][0] == ERROR_NOT_AUTHORIZED:
         raise Error("not-authorized", "Nothing changed: the administrator password was not given.")
     after = yield ("Resolve", "(tas)", (FILTER_INSTALLED, [name]), False)

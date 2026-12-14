@@ -1,13 +1,21 @@
 import { create } from 'zustand'
-import { DEFAULT_SETTINGS, type Settings } from '../../shared/ipc-types'
+import { DEFAULT_SETTINGS, type Checked, type InstallPlan, type Settings } from '../../shared/ipc-types'
 
 interface AppState {
   section: string
   settings: Settings
   paletteOpen: boolean
+  /** A file Simple Manager was opened with, read for review: the install dialog takes it */
+  opened: Checked<InstallPlan> | null
 }
 
-export const useApp = create<AppState>(() => ({ section: 'overview', settings: DEFAULT_SETTINGS, paletteOpen: false }))
+export const useApp = create<AppState>(() => ({ section: 'overview', settings: DEFAULT_SETTINGS, paletteOpen: false, opened: null }))
+
+/** Files' "Open With": the file's install review, in Applications */
+export async function takeOpened() {
+  const opened = await window.simpleManager.installOpened()
+  if (opened) useApp.setState({ section: 'applications', paletteOpen: false, opened })
+}
 
 export const go = (section: string) => useApp.setState({ section, paletteOpen: false })
 

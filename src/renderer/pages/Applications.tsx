@@ -57,6 +57,10 @@ export function ApplicationsPage() {
     } else setError(r.message)
   }
   useEffect(() => void load(false), [])
+  const opened = useApp((s) => s.opened)
+  useEffect(() => {
+    if (opened) setInstalling(true)
+  }, [opened])
 
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase()

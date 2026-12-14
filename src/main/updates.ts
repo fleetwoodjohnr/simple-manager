@@ -8,7 +8,7 @@ import * as devtools from './devtools'
 import { inventory, safeArg } from './apps'
 import * as custom from './custom'
 import * as github from './github'
-import { anyTool, run, systemTool } from './exec'
+import { anyTool, packageDb, run, systemTool } from './exec'
 import { call, SidecarError } from './sidecar'
 import { getSettings, setSettings } from './store'
 
@@ -415,7 +415,7 @@ async function execute(r: Run): Promise<UpdateOutcome | null> {
   }
   if (group.source === 'packagekit') {
     try {
-      const res = await call<{ not_updated: string[]; error: string | null }>('packages.update', { ids: r.items.map((i) => i.id.slice('packagekit:'.length)), expect: r.expect ?? [] }, 4 * 60 * 60_000)
+      const res = await packageDb(() => call<{ not_updated: string[]; error: string | null }>('packages.update', { ids: r.items.map((i) => i.id.slice('packagekit:'.length)), expect: r.expect ?? [] }, 4 * 60 * 60_000))
       if (res.error && res.not_updated.length) return { source: group.source, title: group.title, outcome: 'failed', message: res.error }
       return null
     } catch (e) {

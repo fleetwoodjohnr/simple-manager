@@ -71,6 +71,16 @@ export function cleanEnv(): NodeJS.ProcessEnv {
   return env
 }
 
+let packageDbQueue: Promise<unknown> = Promise.resolve()
+/** Package installs, updates and removals, and reads of the package database, one at a time: dnf5 refuses a change
+ * outright ("Failed to acquire system repo lock") while another process reads its database, and the app scan's
+ * `dnf repoquery` holds that lock for seconds. (Other programs, such as GNOME Software, are waited for by the sidecar.) */
+export function packageDb<T>(fn: () => Promise<T>): Promise<T> {
+  const r = packageDbQueue.then(fn, fn)
+  packageDbQueue = r.catch(() => undefined)
+  return r
+}
+
 export interface RunResult {
   code: number | null
   stdout: string

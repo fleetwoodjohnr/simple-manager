@@ -6,9 +6,11 @@ never on the host.
 Usage: packagekit-check.py <user password> <package the manager refuses> <a package cowsay needs> <package only our check protects>
                            <package with a signed update> <package with an update from a repository without signature checks>
 """
+import fcntl
 import os
 import subprocess
 import sys
+import threading
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from sidecar_check import answer, ask, check, finish  # noqa: E402
@@ -22,6 +24,17 @@ def version(name):
             return subprocess.run(argv, capture_output=True, text=True).stdout.strip()
         except FileNotFoundError:
             continue
+
+
+DNF_LOCK = "/var/lib/dnf/system-repo.lock"
+dnf = os.path.exists(DNF_LOCK)
+
+
+def hold_dnf_lock(seconds):
+    """Another program reading dnf5's database for a while, as GNOME Software or an app scan's `dnf repoquery` do."""
+    fd = os.open(DNF_LOCK, os.O_RDONLY)
+    fcntl.lockf(fd, fcntl.LOCK_SH)
+    threading.Timer(seconds, os.close, (fd,)).start()
 
 
 def installed(name):
@@ -155,8 +168,15 @@ answer["password"] = "wrong"
 r = ask("packages.install_file", path=f("sm-gh-3"), name="sm-gh", expect=expect)
 check("wrong password: not installed", r.get("error", {}).get("code") == "not-authorized" and answer["prompts"] > prompts and version("sm-gh").startswith("2"), r)
 answer["password"] = password
+# dnf5: the database locked by another program while the password is asked, which refuses the install outright
+# (the first GitHub app update on the development machine failed so): the plan is checked again and it asks once more
+once = [True] if dnf else []
+answer["before"] = lambda: once and (once.pop(), hold_dnf_lock(3))
+prompts = answer["prompts"]
 r = ask("packages.install_file", path=f("sm-gh-3"), name="sm-gh", expect=expect)
-check("right password: updated and verified", r.get("result", {}).get("updated") is True and version("sm-gh").startswith("3"), r)
+answer["before"] = None
+check("right password: updated and verified" + (" (dnf5 locked during the prompt: asked again)" if dnf else ""),
+      r.get("result", {}).get("updated") is True and version("sm-gh").startswith("3") and answer["prompts"] - prompts == (2 if dnf else 1), r)
 
 # Fresh installs from a verified file (the install wizard): sm-new isn't installed; sm-needy needs sm-unsigned 2,
 # which only the unsigned repository has
@@ -178,8 +198,12 @@ answer["password"] = "wrong"
 r = ask("packages.install_file", path=f("sm-new"), new=True, expect=expect)
 check("wrong password: nothing installed", r.get("error", {}).get("code") == "not-authorized" and not installed("sm-new"), r)
 answer["password"] = password
+if dnf:
+    hold_dnf_lock(8)  # held when the install starts: waited for, so one prompt
+prompts = answer["prompts"]
 r = ask("packages.install_file", path=f("sm-new"), new=True, expect=expect)
-check("right password: sm-new installed and verified", r.get("result", {}).get("updated") is True and r["result"].get("name") == "sm-new" and installed("sm-new"), r)
+check("right password: sm-new installed and verified" + (" (after waiting for dnf5's lock)" if dnf else ""),
+      r.get("result", {}).get("updated") is True and r["result"].get("name") == "sm-new" and installed("sm-new") and answer["prompts"] - prompts == 1, r)
 if os.path.exists("/usr/bin/dnf"):
     # Simple Manager's discovery reads dnf's from_repo; a release file's later updates need "@commandline" there
     q = lambda n: subprocess.run(["dnf", "repoquery", "--installed", "--qf", "%{from_repo}", n], capture_output=True, text=True).stdout.strip()

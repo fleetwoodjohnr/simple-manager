@@ -36,6 +36,19 @@ LOOSE_DEFAULT_TRUST = {"Balanced", "Balanced (Fedora default)", "Permissive", "F
 STRICT_TRUST = {"Locked down", "Restrictive"}
 
 
+def _lets_in_widely(settings):
+    """What a zone lets in that a restrictive one wouldn't: everything (target ACCEPT), services that aren't low-risk,
+    or ranges of a thousand ports or more. "" when none of these."""
+    if settings.get("target") == "ACCEPT":
+        return "everything"
+    wide = [get_service_info(s).label for s in settings.get("services") or [] if get_service_info(s).risk != "low"]
+    for port, protocol in settings.get("ports") or []:
+        low, _sep, high = str(port).partition("-")
+        if high.isdigit() and low.isdigit() and int(high) - int(low) >= 999:
+            wide.append(f"ports {port}/{protocol}")
+    return ", ".join(wide)
+
+
 def classify_connection(conn_type):
     """physical | tunnel | virtual, from a NetworkManager connection type."""
     if conn_type in PHYSICAL_TYPES:
@@ -244,12 +257,17 @@ def evaluate(snapshot):
         ))
 
     default_info = get_zone_info(snapshot.default_zone or "")
-    if snapshot.default_zone and default_info.trust_label in LOOSE_DEFAULT_TRUST:
+    default_settings = snapshot.zone_settings.get(snapshot.default_zone or "") or {}
+    # Simple Manager: a zone changed from how firewalld ships it is judged by what it lets in, not by its name
+    wide = _lets_in_widely(default_settings) if default_settings.get("changed") else None
+    if snapshot.default_zone and (wide if wide is not None else default_info.trust_label in LOOSE_DEFAULT_TRUST):
         findings.append(Finding(
             "loose-default-zone", "warning",
             f"New networks start in “{snapshot.default_zone}”",
-            f"Any network you join for the first time gets your default zone, rated “{default_info.trust_label}” "
-            "rather than restrictive. Assign “public” to networks you don't control as soon as you join them.",
+            (f"Any network you join for the first time gets your default zone, which lets in {wide}. "
+             if wide else
+             f"Any network you join for the first time gets your default zone, rated “{default_info.trust_label}” "
+             "rather than restrictive. ") + "Assign “public” to networks you don't control as soon as you join them.",
             ("section", "network-profiles", {}),
         ))
 

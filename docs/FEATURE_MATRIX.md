@@ -19,7 +19,7 @@ Legend: **✅ Implemented** (tested on that platform) · **🧪 Implemented, CI-
 | **App** | | | |
 | Command palette, modes, accessibility settings | ✅ | 🧪 | 🧪 |
 | Activity history, CSV/JSON export | ✅ | 🧪 | 🧪 |
-| Self-update with signed release information | ✅ AppImage (real update 0.1.0 → 0.2.0 from GitHub) · deb/rpm through pkexec: 🧪 | 🧪 NSIS | 👁 opens the download page (no Developer ID) |
+| Self-update with signed release information | ✅ AppImage (real update 0.1.0 → 0.2.0 from GitHub) · rpm through PackageKit ✅ (Fedora 45 container: 0.6.0 → 99.0.0) · deb through PackageKit 🧪 | 🧪 NSIS | 👁 opens the download page (no Developer ID) |
 | **Sections** | | | |
 | Security Center: read-only checks | ✅ firewalld zones and SSH (Fedora Firewall GUI's rules), SELinux/AppArmor, Secure Boot, LUKS (and every drive's partitions: encrypted, unlocked, mounted), screen lock (GNOME), automatic updates (dnf, apt) | 🧪 firewall on/off only | 🧪 firewall on/off only |
 | Security Center: fixes | ✅ ports 1025–65535, Samba client, firewall logging (rpm/deb); GNOME blank delay and screen lock | ⬜ M5 | ⬜ M5 |

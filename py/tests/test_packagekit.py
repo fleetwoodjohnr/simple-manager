@@ -210,3 +210,63 @@ class UpdateTests(unittest.TestCase):
         for bad in ([], ["tzdata"], ["-x;1;noarch;r"], ["a;1;x86_64;r;extra"], [TZ + "\n"], "x"):
             with self.assertRaises(packagekit.Error, msg=repr(bad)):
                 packagekit.check_ids({"ids": bad})
+
+
+@unittest.skipIf(packagekit is None, "python3-gobject is not installed")
+class LockTests(unittest.TestCase):
+    def test_holders(self):
+        with tempfile.TemporaryDirectory() as d:
+            lock = os.path.join(d, "system-repo.lock")
+            open(lock, "w").close()
+            ino = os.stat(lock).st_ino
+            for pid, comm in ((100, "dnf5"), (200, "packagekitd")):
+                os.makedirs(os.path.join(d, "proc", str(pid)))
+                with open(os.path.join(d, "proc", str(pid), "comm"), "w") as f:
+                    f.write(comm + "\n")
+            with open(os.path.join(d, "locks"), "w") as f:
+                f.write(f"1: POSIX  ADVISORY  READ 100 00:27:{ino} 0 EOF\n"
+                        f"2: POSIX  ADVISORY  READ 200 00:27:{ino} 0 EOF\n"  # PackageKit's own: never blocks itself
+                        f"3: POSIX  ADVISORY  READ 300 00:27:{ino + 1} 0 EOF\n"  # another file
+                        f"4: OFDLCK ADVISORY  READ -1 00:2a:{ino} 0 EOF\n"
+                        f"4: -> POSIX  ADVISORY  WRITE 400 00:27:{ino} 0 EOF\n")
+            held = packagekit.dnf_lock_holders(lock, os.path.join(d, "locks"), os.path.join(d, "proc"))
+            self.assertEqual(held, [100, -1, 400])
+            self.assertEqual(packagekit.dnf_lock_holders(os.path.join(d, "none"), os.path.join(d, "locks")), [])
+
+    def test_refused(self):
+        msg = 'Failed to acquire system repo lock for writing, lock located at "/var/lib/dnf/system-repo.lock"'
+        self.assertTrue(packagekit.lock_refused((16, msg)))
+        self.assertTrue(packagekit.lock_refused((26, "")))
+        self.assertFalse(packagekit.lock_refused((16, "The package is blocked by a rule")))
+        self.assertFalse(packagekit.lock_refused(None))
+
+    def test_waits_then_retries_once_with_a_fresh_plan(self):
+        lock = (16, "Failed to acquire system repo lock for writing")
+        plans, held = [], [[7], []]
+        real = packagekit.dnf_lock_holders
+        packagekit.dnf_lock_holders = lambda: held.pop(0) if held else []
+        try:
+            def planned():
+                yield ("Resolve", "(tas)", (), False)
+                plans.append(1)
+                return {"plan": [{"id": "a"}], "blocked": []}
+
+            def run(results):
+                gen = packagekit._reviewed(planned, ["a"], "changed", lambda plan: ("InstallFiles", "(tas)", (0, ["/f.rpm"]), True))
+                seen, value = [], None
+                try:
+                    while True:
+                        req = gen.send(value)
+                        seen.append(req[0])
+                        value = results.pop(0) if req[0] == "InstallFiles" else None
+                except StopIteration as stop:
+                    return stop.value[1], seen
+
+            r, seen = run([{"error": lock}, {"error": None}])
+            self.assertEqual(seen, ["Resolve", packagekit.WAIT, "InstallFiles", "Resolve", "InstallFiles"])
+            self.assertEqual((r["error"], len(plans)), (None, 2))
+            r, seen = run([{"error": lock}, {"error": lock}])
+            self.assertEqual(r["error"], (16, packagekit.LOCK_MESSAGE))
+            self.assertEqual(seen.count("InstallFiles"), 2)
+        finally:
+            packagekit.dnf_lock_holders = real

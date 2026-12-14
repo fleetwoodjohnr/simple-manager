@@ -72,6 +72,12 @@ const api: SimpleManagerApi = {
   // Pages can't see a dropped file's path; only this file is read, and main copies it before reading it
   installDropFile: (file: File) => ipcRenderer.invoke('install:drop-file', webUtils.getPathForFile(file)),
   installFromUrl: (url: string) => ipcRenderer.invoke('install:from-url', url),
+  installOpened: () => ipcRenderer.invoke('install:opened'),
+  onInstallOpened: (f: () => void) => {
+    const on = () => f()
+    ipcRenderer.on('install:opened', on)
+    return () => void ipcRenderer.removeListener('install:opened', on)
+  },
   githubSetToken: (token: unknown) => ipcRenderer.invoke('github:set-token', token),
   activityList: () => ipcRenderer.invoke('activity:list'),
   activityExport: (format) => ipcRenderer.invoke('activity:export', format),

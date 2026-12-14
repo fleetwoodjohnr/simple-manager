@@ -5,6 +5,7 @@ import { execFileSync, spawn } from 'node:child_process'
 import { createHash, generateKeyPairSync, sign, type KeyObject } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { launch, quit, tempDir } from './helpers'
 
 const shots = process.env.SM_SHOTS
@@ -680,6 +681,36 @@ test('install wizard: an AppImage the user chose, said to be unchecked, and not 
   await expect(review.getByRole('button', { name: 'Install' })).toBeDisabled()
   await expect.poll(() => readdirSync(path.join(userData, 'downloads'))).toEqual([])
   await app.close()
+})
+
+test('open with: a file Simple Manager is opened with goes to its install review, also when it is already open', async () => {
+  test.skip(process.platform !== 'linux', 'installing files is Linux-only')
+  test.setTimeout(240_000)
+  const home = tempDir('sm-home-')
+  const userData = tempDir('sm-profile-')
+  const first = path.join(home, 'Downloads', 'First-1.0.AppImage')
+  const second = path.join(home, 'Downloads', 'Second 2.0.AppImage')
+  mkdirSync(path.dirname(first), { recursive: true })
+  writeFileSync(first, '#!/bin/sh\necho first\n')
+  writeFileSync(second, '#!/bin/sh\necho second\n')
+  const env = { HOME: home, XDG_DATA_HOME: path.join(home, '.local', 'share') }
+  const { app, page } = await launch({ userData, env, args: ['--a-chromium-switch', first] })
+  const dialog = page.getByRole('dialog', { name: 'Install an app' })
+  const review = dialog.getByRole('region', { name: 'Review the install' })
+  await expect(review).toContainText('First-1.0.AppImage (a file you chose)')
+  await page.waitForTimeout(1000)
+  expect(existsSync(path.join(home, 'Applications'))).toBe(false) // nothing is installed before the Install button
+  // Opened with another file while open, as the desktop entry's %U does (a file:// address): this window shows it
+  const exe = process.env.SM_PACKAGED ?? ((await import('electron')).default as unknown as string)
+  const uri = pathToFileURL(second).href
+  const other = spawn(exe, process.env.SM_PACKAGED ? [uri] : ['.', uri], { env: { ...process.env, ...env, SIMPLE_MANAGER_USER_DATA: userData }, stdio: 'ignore' })
+  expect(await new Promise((done) => other.on('exit', done))).toBe(0) // it hands the file over and quits
+  await expect(review).toContainText('Second 2.0.AppImage (a file you chose)')
+  if (shots) await page.screenshot({ path: path.join(shots, 'open-with.png') })
+  await review.getByRole('button', { name: 'Install' }).click()
+  await expect(dialog.getByRole('status')).toHaveText(/is installed\.$/, { timeout: 120_000 })
+  expect(readFileSync(path.join(home, 'Applications', 'Second 2.0.AppImage'), 'utf8')).toContain('echo second')
+  await quit(app)
 })
 
 test('other sources: a page to check by hand, a signed manifest, and an electron-builder feed that updates an AppImage', async () => {

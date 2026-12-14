@@ -167,6 +167,13 @@ Moved to later: changing UFW and nftables rules; the Windows Defender Firewall a
   - Turning off, after a review, with no password: a login app gets `Hidden=true` in your autostart folder (a new entry over a system one, or your own entry with the line added, every other line kept); a service of yours is `systemctl --user disable`d (from the next sign-in). Both listed under *Changes made here*: Restore removes the entry or puts your original back, only if the file is still exactly what was written, or enables the service again.
   - Tests: desktop-entry parsing, start conditions, the Hidden rewrite, systemctl output, verdicts, refusals (protected, unknown, bad names), turning off and restoring a system entry and your own, an entry edited since left alone, and the exact `systemctl --user` commands (`tests/unit/startup.test.ts`, throwaway folders); the page read-only on every CI system (no buttons on protected or system items), a login app turned off and restored through the UI in a throwaway home, axe (e2e). Your real user services are never disabled by tests.
   - Not yet: delayed start, Windows Run keys and scheduled tasks, macOS launch agents.
+## 0.6.1 — fixes
+
+- ✅ Package changes and reads of the package database one at a time (`packageDb` in `src/main/exec.ts`: the inventory's `dnf5 repoquery`, the vulnerability check's `dnf5 advisory`, removals, updates, file installs). Before a change, the sidecar waits (up to 60 s) until no other process holds dnf5's lock (`/var/lib/dnf/system-repo.lock`, from `/proc/locks`), and a change refused for the lock is planned again and tried once more. Container: dnf5's lock held during the password prompt asks again and updates.
+- ✅ rpm/deb self-update through PackageKit (`installPackage` in `src/main/updater.ts`), after the signed checks. Container (Fedora 45): installed 0.6.0 updates itself to 99.0.0 through the UI.
+- ✅ Open With for .rpm, .deb and AppImage files (`mimeTypes` in `electron-builder.yml`; `openWith` in `src/main/install.ts`), first start and a running copy.
+- ✅ Firewall status line; a changed default zone judged by its settings (`zone_changed` in `py/sm_py.py`).
+
 ## M7 — Desktop & CLIVE ⬜
 ## M8 — Intelligence, Checkup, Troubleshooting, Recovery, Automation ⬜
 ## M9 — v1.0 hardening ⬜

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { Checked, InstallCatalogEntry, InstallLookup, InstallPlan } from '../../shared/ipc-types'
 import { Btn, Field, Modal, Segmented, cx, inputCls } from '../ui'
 import { Loader2 } from 'lucide-react'
+import { useApp } from '../app/store'
 
 const HOW = { packagekit: 'Installed by your system’s package manager, which asks for your administrator password.', appimage: 'Saved as an AppImage in your Applications folder.' }
 
@@ -26,6 +27,16 @@ export function InstallDialog({ open, onOpenChange, onInstalled }: { open: boole
     setMessage(null)
     void window.simpleManager.installCatalog().then((r) => setSuite(r.ok ? r.value : r.message))
   }, [open])
+
+  // A file Simple Manager was opened with (Files' "Open With") goes straight to its review
+  const opened = useApp((st) => st.opened)
+  useEffect(() => {
+    if (!open || !opened) return
+    useApp.setState({ opened: null })
+    setFrom('file')
+    setPlan(opened.ok ? opened.value : null)
+    setMessage(opened.ok ? null : { ok: false, text: opened.message })
+  }, [open, opened])
 
   const look = async (r = repo) => {
     setBusy('Looking up the latest release…')

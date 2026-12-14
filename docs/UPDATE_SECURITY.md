@@ -16,7 +16,7 @@ This page covers how Simple Manager updates itself (spec §33), and then how it 
    - The app downloads `release-meta.json` and its `.sig` (at most 1 MB). The signature must verify against a key built into the app (`src/main/update-keys.ts`).
    - The signed file must be for `simple-manager`, name exactly the offered version, and that version must be newer than the running one (no downgrades). It must also be on an accepted channel.
    - Only then is the installer downloaded. electron-updater checks it against the `latest*.yml` sha512. The app then checks the installer's SHA-256 and size against the signed entry for its file name. On a mismatch the file is deleted and nothing is installed.
-   - The update installs only after this verification, when the user chooses *Restart now* or quits. electron-updater's own install-on-quit is turned off.
+   - The update installs only after this verification. AppImage and Windows: when the user chooses *Restart now* or quits; electron-updater's own install-on-quit is turned off. rpm and deb: right after verification, through PackageKit as any package file is (point 4 below: it must update `simple-manager` itself, remove nothing and downgrade nothing; polkit asks for the administrator password), then *Restart now* or *Later*. electron-updater's own path for these (dnf or dpkg through `pkexec bash` at quit) isn't used.
    - Refusals and verified downloads are recorded in Activity & History.
 
 ## Why `latest*.yml` is not enough
