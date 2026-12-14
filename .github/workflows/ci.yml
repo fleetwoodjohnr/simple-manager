@@ -96,27 +96,6 @@ jobs:
           winget upgrade --disable-interactivity --accept-source-agreements
           Get-Module -ListAvailable Microsoft.WinGet.Client | Format-List Name, Version
 
-      # Probe only, read only: what Defender and macOS's own protections report on real runners, before any parser is
-      # written (antivirus status, spec §17).
-      - name: antivirus probe (Windows)
-        if: runner.os == 'Windows'
-        continue-on-error: true
-        timeout-minutes: 5
-        shell: pwsh
-        run: |
-          Get-MpComputerStatus | Select-Object AMServiceEnabled, AntivirusEnabled, RealTimeProtectionEnabled, IsTamperProtected, AntivirusSignatureLastUpdated, AntivirusSignatureAge, QuickScanAge, FullScanAge, AMRunningMode | ConvertTo-Json
-          Get-CimInstance -Namespace root/SecurityCenter2 -ClassName AntiVirusProduct -ErrorAction SilentlyContinue | Select-Object displayName, productState | ConvertTo-Json
-      - name: antivirus probe (macOS)
-        if: runner.os == 'macOS'
-        continue-on-error: true
-        timeout-minutes: 5
-        run: |
-          for b in /Library/Apple/System/Library/CoreServices/XProtect.bundle /Library/Apple/System/Library/CoreServices/XProtect.app; do
-            [ -e "$b/Contents/Info.plist" ] && echo "$b" && plutil -extract CFBundleShortVersionString raw "$b/Contents/Info.plist" && stat -f '%Sm' "$b/Contents/Info.plist"
-          done
-          spctl --status || true
-          csrutil status || true
-
       - name: Test tools (Linux)
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y xvfb rpm python3-gi flatpak

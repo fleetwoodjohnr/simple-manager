@@ -28,6 +28,7 @@ Legend: **✅ Implemented** (tested on that platform) · **🧪 Implemented, CI-
 | Network & Internet, DNS: read-only | ✅ systemd-resolved (servers per interface, DNS over TLS, DNSSEC, how /etc/resolv.conf uses it), NetworkManager's per-network DNS, the DNS protection level 👁 | ⬜ M5 | ⬜ M5 |
 | Network & Internet, DNS: changes | ✅ a provider for one network (Quad9, Cloudflare, Mullvad, AdGuard, or the network's own; NetworkManager, rpm/deb, at the computer); DNS protection levels and local network names (systemd-resolved, rpm/deb); ⬜ custom servers (DNS over HTTPS isn't offered: systemd-resolved doesn't support it) | ⬜ M5 | ⬜ M5 |
 | Security Center: crypto policy and SSH server levels; taking over Fedora Firewall GUI's settings | ✅ rpm, where crypto-policies exists (Fedora, RHEL); not offered elsewhere | — | — |
+| Antivirus status | ✅ ClamAV's definitions, when installed | 🧪 Microsoft Defender (on, real-time and tamper protection, definitions), other antivirus registered with Windows | 🧪 Gatekeeper, SIP, XProtect definitions |
 | Security Center: updates fixing exploited vulnerabilities (CISA KEV) | ✅ dnf5 systems; ⬜ apt | ⬜ | ⬜ |
 | Privacy | ✅ GNOME: camera, microphone, location, recent files and app usage (changed after review, restorable); what the desktop portal let each app use; ABRT problem reporting; Avahi and GNOME Sharing (read-only) | ⬜ listed as not checked | ⬜ listed as not checked |
 | Applications: inventory | ✅ (Fedora 45 host; Ubuntu, Debian, Fedora in CI) | 🧪 | 🧪 |

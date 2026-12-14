@@ -226,8 +226,17 @@ test('security center: read-only checks with every finding explained, ignore and
       for (const d of r.drives) await expect(card.getByRole('list', { name: `Drive ${d.name}` }).getByRole('listitem')).toHaveCount(d.partitions.length)
     }
   } else expect(r.drives, seen).toBeNull()
-  if (process.platform === 'win32') expect(r.notChecked, seen).toContain('BitLocker')
-  if (process.platform === 'darwin') expect(r.notChecked, seen).toContain('FileVault')
+  // antivirus and the system's own protections, read with each system's tools
+  const all = [...r.checked, ...r.notChecked]
+  if (process.platform === 'win32') {
+    expect(r.notChecked, seen).toContain('BitLocker')
+    expect(all.some((c) => /^(Microsoft Defender|antivirus: )/.test(c)), seen).toBe(true)
+  }
+  if (process.platform === 'darwin') {
+    expect(r.notChecked, seen).toContain('FileVault')
+    for (const what of ['Gatekeeper (', 'System Integrity Protection (', 'XProtect (']) expect(r.checked.some((c) => c.startsWith(what)), `${what} ${seen}`).toBe(true)
+  }
+  if (process.platform === 'linux') expect(all.some((c) => /^(ClamAV|files for malware)/.test(c)), seen).toBe(true)
   for (const f of r.findings) for (const v of Object.values(f)) expect(String(v).length, `${f.key}`).toBeGreaterThan(2)
   const list = page.getByRole('list', { name: 'Findings' })
   if (r.findings.length) {

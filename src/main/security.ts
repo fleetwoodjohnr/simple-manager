@@ -217,6 +217,114 @@ export const ADVICE: Record<string, Advice> = {
     restart: 'Some do (the kernel, for instance): Updates says which.',
     reversible: 'Older versions can usually be put back with your package manager, but that brings the hole back.'
   },
+  'av-off': {
+    source: 'Microsoft’s documentation for Microsoft Defender Antivirus.',
+    why: 'Nothing checks the files and programs that reach this computer for known malware.',
+    risk: 'Known malware can run without being stopped.',
+    recommended: 'Turn Microsoft Defender Antivirus on (Windows Security → Virus & threat protection), or install another antivirus.',
+    benefit: 'Known malware is blocked before it runs.',
+    compatibility: 'None for most programs.',
+    performance: 'Small: files are checked as they’re opened.',
+    admin: 'Yes.',
+    restart: 'No.',
+    reversible: 'Yes, from Windows Security.'
+  },
+  'av-realtime-off': {
+    source: 'Microsoft’s documentation for Microsoft Defender Antivirus.',
+    why: 'Microsoft Defender only scans when asked: files aren’t checked as they’re downloaded or opened.',
+    risk: 'Malware can run before any scan finds it.',
+    recommended: 'Turn real-time protection on (Windows Security → Virus & threat protection → Manage settings).',
+    benefit: 'Malware is stopped as it arrives, not at the next scan.',
+    compatibility: 'None for most programs.',
+    performance: 'Small: files are checked as they’re opened.',
+    admin: 'Yes.',
+    restart: 'No.',
+    reversible: 'Yes, from Windows Security.'
+  },
+  'av-tamper-off': {
+    source: 'Microsoft’s documentation for tamper protection.',
+    why: 'Without tamper protection, a program running as administrator can switch Microsoft Defender off.',
+    risk: 'Malware that gets administrator rights can turn protection off without a trace in Windows Security.',
+    recommended: 'Turn tamper protection on (Windows Security → Virus & threat protection → Manage settings). Organizations may manage it centrally instead.',
+    benefit: 'Defender’s settings can only be changed from Windows Security.',
+    compatibility: 'Scripts and tools that change Defender’s settings stop working.',
+    performance: 'None.',
+    admin: 'Yes.',
+    restart: 'No.',
+    reversible: 'Yes, from Windows Security.'
+  },
+  'defender-outdated': {
+    source: 'Microsoft’s documentation for Microsoft Defender Antivirus updates.',
+    why: 'Antivirus recognizes only the malware its definitions describe, and new malware appears every day. Windows normally updates them daily.',
+    risk: 'Recent malware isn’t recognized.',
+    recommended: 'Update them (Windows Security → Virus & threat protection → Protection updates) and check that Windows Update works.',
+    benefit: 'Recent malware is recognized.',
+    compatibility: 'None.',
+    performance: 'None.',
+    admin: 'No.',
+    restart: 'No.',
+    reversible: 'Not needed.'
+  },
+  'av-several': {
+    source: 'Simple Manager.',
+    why: 'Two antivirus programs checking the same files can slow the computer down or get in each other’s way.',
+    risk: 'Slowdowns, programs failing to open, or one antivirus treating the other as a threat.',
+    recommended: 'Keep one and uninstall the others (Microsoft Defender steps aside by itself when another antivirus is installed).',
+    benefit: 'One antivirus that works well.',
+    compatibility: 'None.',
+    performance: 'Better with one.',
+    admin: 'Yes: uninstalling an antivirus needs it.',
+    restart: 'Usually, after uninstalling an antivirus.',
+    reversible: 'Yes: install it again.'
+  },
+  'gatekeeper-off': {
+    source: 'Apple Platform Security guide (Gatekeeper).',
+    why: 'Gatekeeper checks, before an app opens for the first time, that it comes from an identified developer and that Apple checked it for malware.',
+    risk: 'Any app opens without that check, including tampered copies.',
+    recommended: 'Turn it back on: in Terminal, sudo spctl --global-enable (on macOS before 15: --master-enable).',
+    benefit: 'Apps that aren’t signed and checked by Apple ask before they open.',
+    compatibility: 'Unsigned apps you trust can still be opened from System Settings → Privacy & Security.',
+    performance: 'None.',
+    admin: 'Yes.',
+    restart: 'No.',
+    reversible: 'Yes.'
+  },
+  'sip-off': {
+    source: 'Apple Platform Security guide (System Integrity Protection).',
+    why: 'System Integrity Protection stops every program, even one with administrator rights, from changing macOS’s own files.',
+    risk: 'Malware with administrator rights can change the system and hide in it.',
+    recommended: 'Turn it back on from macOS Recovery: open Terminal there, run csrutil enable, and restart.',
+    benefit: 'macOS’s own files can’t be changed, except by updates.',
+    compatibility: 'Some low-level tools that need it off stop working.',
+    performance: 'None.',
+    admin: 'Yes.',
+    restart: 'Yes, into Recovery and back.',
+    reversible: 'Yes, the same way.'
+  },
+  'xprotect-outdated': {
+    source: 'Apple Platform Security guide (XProtect).',
+    why: 'XProtect, the malware check built into macOS, recognizes only the malware in its definitions, which Apple updates by itself.',
+    risk: 'Recent malware isn’t recognized.',
+    recommended: 'Turn on System Settings → General → Software Update → Automatic Updates → “Install Security Responses and system files”.',
+    benefit: 'Apple’s malware definitions stay current.',
+    compatibility: 'None.',
+    performance: 'None.',
+    admin: 'Yes, to change the setting.',
+    restart: 'No.',
+    reversible: 'Yes.'
+  },
+  'clamav-outdated': {
+    source: 'ClamAV’s documentation (freshclam).',
+    why: 'ClamAV recognizes only the malware its definitions describe; freshclam keeps them current.',
+    risk: 'Scans miss recent malware.',
+    recommended: 'Let freshclam update them: sudo systemctl enable --now clamav-freshclam.',
+    benefit: 'Scans recognize recent malware.',
+    compatibility: 'None.',
+    performance: 'None.',
+    admin: 'Yes.',
+    restart: 'No.',
+    reversible: 'Yes.'
+  },
   'auto-updates-off': {
     source: OWN,
     why: 'Security fixes for the system only arrive when someone installs them.',
@@ -508,6 +616,92 @@ async function exploited(): Promise<{ part: Part; catalog: KevStatus | null }> {
   return { part: p, catalog }
 }
 
+// --- Antivirus (spec §17): status only, read from each system's own tools. Nothing is scanned, uploaded or changed.
+
+const n = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`
+const ageDays = (t: number, now: number) => Math.floor((now - t) / 86_400_000)
+/** One PowerShell call: Defender's status and the antivirus registered with Windows (client editions only). Dates as
+ * ISO text: Windows PowerShell 5.1 writes DateTime as /Date(…)/ otherwise. */
+const DEFENDER = `$ErrorActionPreference='SilentlyContinue'; $m = Get-MpComputerStatus; $a = Get-CimInstance -Namespace root/SecurityCenter2 -ClassName AntiVirusProduct; @{ mp = if ($m) { @{ service = [bool]$m.AMServiceEnabled; on = [bool]$m.AntivirusEnabled; realtime = [bool]$m.RealTimeProtectionEnabled; tamper = [bool]$m.IsTamperProtected; mode = [string]$m.AMRunningMode; updated = if ($m.AntivirusSignatureLastUpdated) { $m.AntivirusSignatureLastUpdated.ToUniversalTime().ToString('o') } else { $null } } } else { $null }; av = if ($a) { @($a | ForEach-Object { [string]$_.displayName }) } else { $null } } | ConvertTo-Json -Compress -Depth 3`
+
+export function defenderPart(raw: unknown, now = Date.now()): Part {
+  const p = part()
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  const mp = r.mp && typeof r.mp === 'object' ? (r.mp as Record<string, unknown>) : null
+  const av = Array.isArray(r.av) ? r.av.filter((x): x is string => typeof x === 'string').map((x) => x.slice(0, 100)) : null
+  // Microsoft's own, by the names Windows registers it under (Bitdefender is another product)
+  const others = av?.filter((x) => !/^(Windows Defender|Microsoft Defender( Antivirus)?)$/i.test(x.trim())) ?? []
+  if (others.length > 1) p.findings.push(finding('av-several', 'low', 'Several antivirus programs are installed', `Registered with Windows: ${others.join(', ')}.`, 'Read from Windows Security Center (root/SecurityCenter2).'))
+  const mode = typeof mp?.mode === 'string' ? mp.mode.slice(0, 40) : ''
+  if (!mp || !(mp.service && mp.on && /^(Normal|EDR Block Mode)$/.test(mode))) {
+    if (others.length) p.checked.push(`antivirus: ${others.join(', ')} (registered with Windows; whether it is on and up to date isn’t read)${mp ? `; Microsoft Defender: ${mode || 'off'}` : ''}`)
+    else if (!mp) p.notChecked.push('Microsoft Defender (its status couldn’t be read)')
+    else flag(p, `Microsoft Defender (${mode || 'off'})`, finding('av-off', av ? 'critical' : 'serious', 'No antivirus is running', `Microsoft Defender Antivirus is ${mp.on ? 'not running' : 'off'}${mode ? ` (${mode})` : ''}${av ? ', and no other antivirus is registered with Windows' : '; whether another antivirus replaces it couldn’t be read (this edition of Windows has no Security Center)'}.`, 'Read from Get-MpComputerStatus.'))
+    return p
+  }
+  const updated = typeof mp.updated === 'string' && !Number.isNaN(Date.parse(mp.updated)) ? Date.parse(mp.updated) : null
+  p.checked.push(`Microsoft Defender Antivirus (on, real-time protection ${mp.realtime ? 'on' : 'off'}, tamper protection ${mp.tamper ? 'on' : 'off'}, definitions ${updated ? `of ${day(new Date(updated).toISOString())}` : 'never updated'})`)
+  const v = 'Read from Get-MpComputerStatus.'
+  if (!mp.realtime) p.findings.push(finding('av-realtime-off', 'serious', 'Real-time protection is off', 'Microsoft Defender Antivirus is on, but only scans when asked.', v))
+  if (!mp.tamper) p.findings.push(finding('av-tamper-off', 'low', 'Tamper protection is off', 'Programs with administrator rights can change Microsoft Defender’s settings.', v))
+  if (!updated || ageDays(updated, now) > 7) p.findings.push(finding('defender-outdated', 'warning', updated ? `Antivirus definitions are ${n(ageDays(updated, now), 'day', 'days')} old` : 'Antivirus definitions were never updated', updated ? `Microsoft Defender’s definitions were last updated on ${day(new Date(updated).toISOString())}.` : 'Microsoft Defender has no definitions update recorded.', v))
+  return p
+}
+
+export function macPart({ spctl, csrutil, xprotect }: { spctl: string | null; csrutil: string | null; xprotect: { version: string; modified: number } | null }, now = Date.now()): Part {
+  const p = part()
+  if (spctl && /assessments enabled/.test(spctl)) p.checked.push('Gatekeeper (on)')
+  else if (spctl && /assessments disabled/.test(spctl)) flag(p, 'Gatekeeper (off)', finding('gatekeeper-off', 'serious', 'Gatekeeper is off', 'Apps open without macOS checking who made them or whether Apple checked them for malware.', 'Read from spctl --status.'))
+  else p.notChecked.push('Gatekeeper (its status couldn’t be read)')
+  const sip = csrutil?.match(/status: (enabled|disabled)\.?/)
+  if (sip?.[1] === 'enabled' && !/Custom Configuration/i.test(csrutil!)) p.checked.push('System Integrity Protection (on)')
+  else if (sip) flag(p, `System Integrity Protection (${sip[1] === 'enabled' ? 'partly off' : 'off'})`, finding('sip-off', sip[1] === 'enabled' ? 'warning' : 'serious', sip[1] === 'enabled' ? 'System Integrity Protection is partly off' : 'System Integrity Protection is off', sip[1] === 'enabled' ? 'It runs with a custom configuration: some of its protections are off.' : 'Programs with administrator rights can change macOS’s own files.', 'Read from csrutil status.'))
+  else p.notChecked.push('System Integrity Protection (its status couldn’t be read)')
+  if (!xprotect) p.notChecked.push('XProtect (its definitions couldn’t be found)')
+  else if (ageDays(xprotect.modified, now) > 60) flag(p, `XProtect (version ${xprotect.version})`, finding('xprotect-outdated', 'warning', `Apple’s malware definitions are ${n(ageDays(xprotect.modified, now), 'day', 'days')} old`, `XProtect’s definitions (version ${xprotect.version}) were last updated on ${day(new Date(xprotect.modified).toISOString())}; Apple usually updates them every few weeks.`, 'Read from XProtect.bundle’s Info.plist.'))
+  else p.checked.push(`XProtect (Apple’s malware definitions: version ${xprotect.version} of ${day(new Date(xprotect.modified).toISOString())})`)
+  return p
+}
+
+/** `clamscan --version`: "ClamAV 1.4.3/27848/Sat Dec 13 08:24:56 2026", without the part after the version when it
+ * has no definitions. */
+export function clamPart(version: string | null, now = Date.now()): Part {
+  const p = part()
+  const m = version?.trim().match(/^ClamAV ([\d.]+)(?:\/(\d+)\/(.+))?$/)
+  if (!m) {
+    p.notChecked.push(version === null ? 'files for malware: no scanner is installed (ClamAV is optional on Linux)' : 'ClamAV (its version couldn’t be read)')
+    return p
+  }
+  const built = m[3] ? Date.parse(m[3]) : NaN
+  const v = 'Read from clamscan --version.'
+  if (Number.isNaN(built)) flag(p, `ClamAV ${m[1]} (no definitions)`, finding('clamav-outdated', 'warning', 'ClamAV has no definitions', 'ClamAV is installed, but its definitions were never downloaded, so scans find nothing.', v))
+  else if (ageDays(built, now) > 7) flag(p, `ClamAV ${m[1]}`, finding('clamav-outdated', 'warning', `ClamAV’s definitions are ${n(ageDays(built, now), 'day', 'days')} old`, `Its definitions (${m[2]}) are from ${day(new Date(built).toISOString())}.`, v))
+  else p.checked.push(`ClamAV ${m[1]} (definitions of ${day(new Date(built).toISOString())}); it scans only when asked`)
+  return p
+}
+
+const XPROTECT = '/Library/Apple/System/Library/CoreServices/XProtect.bundle/Contents/Info.plist'
+async function antivirus(info: SystemInfo): Promise<Part> {
+  const out = (r: Awaited<ReturnType<typeof runTool>>) => (r ? `${r.stdout}${r.stderr}`.trim().slice(0, 2000) : null)
+  if (info.os.family === 'windows') {
+    const r = await runTool('powershell', ['-NoProfile', '-NonInteractive', '-Command', DEFENDER], { timeoutMs: 60_000 })
+    let raw: unknown = null
+    try {
+      raw = r?.code === 0 ? JSON.parse(r.stdout) : null
+    } catch {
+      raw = null
+    }
+    return defenderPart(raw)
+  }
+  if (info.os.family === 'macos') {
+    const [spctl, csrutil, version, stat] = await Promise.all([runTool('spctl', ['--status']), runTool('csrutil', ['status']), runTool('plutil', ['-extract', 'CFBundleShortVersionString', 'raw', XPROTECT]), fs.stat(XPROTECT).catch(() => null)])
+    const v = version?.code === 0 ? version.stdout.trim() : ''
+    return macPart({ spctl: out(spctl), csrutil: out(csrutil), xprotect: stat && /^[\w.]{1,20}$/.test(v) ? { version: v, modified: stat.mtimeMs } : null })
+  }
+  const clam = await runTool('clamscan', ['--version'], { timeoutMs: 30_000 })
+  return clamPart(clam ? (clam.code === 0 ? clam.stdout : '') : null)
+}
+
 const ALWAYS_LATER = [
   'accounts (administrators, guest, automatic login)',
   'which listening programs other computers can reach: the Firewall page lists them, but they aren’t judged here yet',
@@ -517,8 +711,8 @@ const ALWAYS_LATER = [
 ]
 const OS_LATER: Record<SystemInfo['os']['family'], string[]> = {
   linux: ['SSH server settings (only administrators can read them)'],
-  windows: ['Microsoft Defender', 'SmartScreen', 'User Account Control', 'BitLocker', 'Secure Boot', 'automatic updates'],
-  macos: ['Gatekeeper', 'System Integrity Protection', 'XProtect', 'FileVault', 'automatic updates']
+  windows: ['SmartScreen', 'User Account Control', 'BitLocker', 'Secure Boot', 'automatic updates', 'antivirus scans and quarantine'],
+  macos: ['FileVault', 'automatic updates']
 }
 
 export async function report(): Promise<SecurityReport> {
@@ -538,6 +732,7 @@ export async function report(): Promise<SecurityReport> {
     parts.push(p)
   } else if (info.os.family === 'linux') parts.push({ ...part(), notChecked: ['which services the firewall lets in, and whether the SSH server can be reached (read through firewalld only so far)'] })
   if (info.os.family === 'linux') parts.push(await linuxChecks(info))
+  parts.push(await antivirus(info))
   const exploitedList = info.packageManagers.some((t) => t.id === 'dnf5') ? await exploited() : null
   if (exploitedList) parts.push(exploitedList.part)
   const findings = parts.flatMap((p) => p.findings).sort((a, b) => SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity) || a.title.localeCompare(b.title))

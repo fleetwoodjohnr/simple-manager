@@ -26,6 +26,7 @@
 | nftables state | root | `pkexec simple-manager-helper nft-state`, on request only |
 | DNS protection level, local network names, crypto policy and SSH server (rpm, deb) | root | `pkexec simple-manager-helper dns-level\|crypto-level off\|basic\|balanced\|strict`, `local-names on\|off`. Main sends only those words; the helper checks them again and writes only its own files from its own tables. Refused while Fedora Firewall GUI's files are there |
 | Taking over Fedora Firewall GUI's settings (rpm, deb) | root | `pkexec simple-manager-helper adopt-firewall-gui`, after a review. The one exception to rule 4, below |
+| Antivirus status (Security Center) | user | Windows: `powershell -NoProfile -NonInteractive -Command` with a fixed script (`Get-MpComputerStatus`, `root/SecurityCenter2` `AntiVirusProduct`); macOS: `spctl --status`, `csrutil status`, `plutil -extract` on XProtect's Info.plist; Linux: `clamscan --version`. Read-only |
 | Capability detection | user | files under `/sys`, `/proc`, `/etc/os-release`; `systemctl is-active`, `id -Gn`, `rpm -qf`, `netsh`, `whoami`, `sw_vers`, `socketfilterfw` through `exec.ts` |
 | Installed apps | user | `sm-native inventory`: the package managers' own list commands and files they own |
 | What removing a system package would do (Linux) | user | sidecar → PackageKit D-Bus: `Resolve`, `RemovePackages` with the *simulate* flag, `RequiredBy`/`DependsOn` one level at a time. No password |
