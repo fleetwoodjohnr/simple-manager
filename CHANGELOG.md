@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **Security Center** (read-only): what was checked on this computer and what it found, each finding with why it matters, what to do, what that affects, and where the recommendation comes from. Ignore and Show again. Firewall findings use Fedora Firewall GUI's rules; also SELinux or AppArmor, Secure Boot, disk encryption, screen lock (GNOME) and automatic system updates. Overview links to it.
+- **Security Center** (read-only): what was checked on this computer and what it found, each finding with why it matters, what to do, what that affects, and where the recommendation comes from. Ignore and Show again. Firewall findings use Fedora Firewall GUI's rules; also SELinux or AppArmor, Secure Boot, disk encryption, screen lock (GNOME), the system crypto policy and automatic system updates. Overview links to it.
 - **Updates** (Windows, experimental): winget. Its available updates are listed, and each one is installed at exactly the reviewed version, from the winget source only. Checked on GitHub's Windows runners; updating hasn't been run on a real PC yet.
 - **Applications**: the removal dialog could vanish, frozen on *Removing…*, when the app list was refreshed at the same moment (right after an install, say), so the result was never shown. And the check that an app is really gone could reuse a scan that started before the removal; it now always waits for one that starts after.
 - **Install**: drop an RPM, deb or AppImage on the dialog, or give its https download address (every redirect must stay on https; at most 4 GiB). Like a file you choose, it is shown with its SHA-256 to compare with the publisher's, and history says where it came from.

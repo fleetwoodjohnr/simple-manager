@@ -45,8 +45,9 @@ test('security center: read-only checks with every finding explained, ignore and
   await expect(checked).toBeVisible({ timeout: 60_000 })
   await expect(page.getByRole('alert')).toHaveCount(0)
   const r = await page.evaluate(() => window.simpleManager.securityReport())
+  const seen = JSON.stringify({ ...r, findings: r.findings.map((f) => f.key), firewall: (await page.evaluate(() => window.simpleManager.systemInfo())).firewall })
   // something was checked, and what wasn't is said, so "no findings" is never read as "secure"
-  expect(r.checked.length).toBeGreaterThan(0)
+  expect(r.checked.length, seen).toBeGreaterThan(0)
   await expect(checked.getByRole('list', { name: 'Not checked yet' })).toContainText('Accounts (administrators, guest, automatic login)')
   expect(r.notChecked).toContain('known vulnerable software (security updates for system packages are marked in Updates)')
   if (process.platform === 'linux') {
@@ -55,8 +56,8 @@ test('security center: read-only checks with every finding explained, ignore and
     // this machine's real disks, through /proc and /sys
     expect([...r.checked, ...r.notChecked].some((c) => c.startsWith('disk encryption')) || r.findings.some((f) => f.key.startsWith('disk-unencrypted'))).toBe(true)
   }
-  if (process.platform === 'win32') expect(r.notChecked).toContain('BitLocker')
-  if (process.platform === 'darwin') expect(r.notChecked).toContain('FileVault')
+  if (process.platform === 'win32') expect(r.notChecked, seen).toContain('BitLocker')
+  if (process.platform === 'darwin') expect(r.notChecked, seen).toContain('FileVault')
   for (const f of r.findings) for (const v of Object.values(f)) expect(String(v).length, `${f.key}`).toBeGreaterThan(2)
   const list = page.getByRole('list', { name: 'Findings' })
   if (r.findings.length) {

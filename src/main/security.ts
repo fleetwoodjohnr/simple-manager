@@ -92,6 +92,18 @@ export const ADVICE: Record<string, Advice> = {
     compatibility: 'None.',
     reversible: 'Yes: turn logging off again.'
   },
+  'crypto-legacy': {
+    source: 'crypto-policies(7), the system’s own manual, which calls LEGACY “less secure”.',
+    why: 'LEGACY keeps old protocols and algorithms working for compatibility with old systems.',
+    risk: 'Connections can be made with TLS 1.0 or 1.1, SHA-1 signatures, DSA or 3DES, which are easier to break or downgrade to.',
+    recommended: 'Use the DEFAULT policy (update-crypto-policies --set DEFAULT).',
+    benefit: 'Programs that follow the system policy refuse outdated protocols and algorithms.',
+    compatibility: 'Old servers, VPNs or devices that only speak TLS 1.0/1.1 or use SHA-1 or 1024-bit keys stop connecting.',
+    performance: 'None noticeable.',
+    admin: 'Yes.',
+    restart: 'Recommended: programs read the policy when they start, so those already running keep the old one (crypto-policies(7)).',
+    reversible: 'Yes: set LEGACY again.'
+  },
   'firewall-off': {
     source: OWN,
     why: 'The firewall is installed but not filtering anything.',
@@ -302,6 +314,11 @@ async function linuxChecks(info: SystemInfo): Promise<Part> {
     else p.notChecked.push('screen locking (GNOME’s settings couldn’t be read)')
   } else p.notChecked.push('screen locking (read on GNOME only so far)')
 
+  // Fedora and RHEL's system-wide policy; any user can read which one is set
+  const policy = (await fs.readFile('/etc/crypto-policies/state/current', 'utf8').catch(() => null))?.trim()
+  if (policy && /^LEGACY(:|$)/.test(policy)) flag(p, `system crypto policy (${policy})`, finding('crypto-legacy', 'warning', 'The system crypto policy is LEGACY', `The system-wide crypto policy is ${policy}, which allows TLS 1.0 and 1.1, SHA-1 signatures, DSA and 3DES.`, 'Read from /etc/crypto-policies/state/current.'))
+  else if (policy) p.checked.push(`system crypto policy (${policy})`)
+
   const has = (id: string) => info.packageManagers.some((m) => m.id === id)
   if (info.os.immutable) p.notChecked.push('automatic system updates (image-based systems aren’t read yet)')
   else if (has('dnf') || has('dnf5')) {
@@ -354,7 +371,7 @@ const ALWAYS_LATER = [
   'startup entries and browser extensions'
 ]
 const OS_LATER: Record<SystemInfo['os']['family'], string[]> = {
-  linux: ['the system crypto policy and SSH server settings (need administrator rights)'],
+  linux: ['SSH server settings (only administrators can read them)'],
   windows: ['Microsoft Defender', 'SmartScreen', 'User Account Control', 'BitLocker', 'Secure Boot', 'automatic updates'],
   macos: ['Gatekeeper', 'System Integrity Protection', 'XProtect', 'FileVault', 'automatic updates']
 }
