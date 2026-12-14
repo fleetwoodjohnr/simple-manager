@@ -437,6 +437,32 @@ export interface SecurityFinding {
   source: string
   /** Verification status: how and when it was read. */
   verified: string
+  /** Fix Now, where Simple Manager can make the recommended change itself. */
+  fix: SecurityFix | null
+}
+
+export interface SecurityFix {
+  /** The button, e.g. "Close ports 1025–65535". */
+  label: string
+  /** Exactly what changes, shown before anything does. */
+  does: string
+  /** The system's own password prompt will ask. */
+  admin: boolean
+  /** Changes that could cut a connection into this computer revert by themselves unless kept within this many seconds. */
+  confirmSeconds: number | null
+  /** Why this copy can't make the change, when it can't (no button then). */
+  unavailable: string | null
+}
+
+/** A change made from the Security Center, kept so it can be undone (spec §13's Restore). */
+export interface SecurityChange {
+  id: string
+  key: string
+  title: string
+  label: string
+  at: number
+  /** Reverts by itself at this time unless kept. */
+  revertAt: number | null
 }
 
 export interface SecurityReport {
@@ -448,8 +474,12 @@ export interface SecurityReport {
   notChecked: string[]
   /** Checks that failed or were only partly done, and why. */
   problems: string[]
+  /** Changes made here that can be undone, newest first. */
+  changes: SecurityChange[]
   checkedAt: number
 }
+
+export type SecurityOutcome = { ok: true; value: SecurityChange | null } | { ok: false; cancelled: boolean; message: string }
 
 export interface SimpleManagerApi {
   platform: NodeJS.Platform
@@ -463,6 +493,12 @@ export interface SimpleManagerApi {
   firewallCheckNft(): Promise<Checked<NftState>>
   /** The Security Center's checks: read-only, a few seconds. */
   securityReport(): Promise<SecurityReport>
+  /** Fix Now for one finding (its key), checked again in main and in the sidecar. value: null when nothing needed changing. */
+  securityFix(key: string): Promise<SecurityOutcome>
+  /** Keeps a change that would otherwise revert by itself. */
+  securityKeep(id: string): Promise<void>
+  /** Undoes a change made here (Restore). */
+  securityUndo(id: string): Promise<SecurityOutcome>
   /** Every installed app; `refresh` scans again (a few seconds). */
   appsInventory(refresh?: boolean): Promise<Checked<Inventory>>
   /** Finds out what removing an app would do, without changing anything. */

@@ -338,6 +338,79 @@ def security_firewall(_params, done):
     sd.ensure_connected(lambda e: put("sshd", None) if e else sshd("sshd.service", "ssh.service"))
 
 
+# Finding key prefix -> Fedora Firewall GUI's hardening rule that fixes it (data/hardening_rules.py)
+FIXABLE = {"wide-open": "wide-open-high-ports", "samba-client": "samba-client-enabled"}
+
+
+def _firewall_change(params, done, undo):
+    """Fix one firewall finding, or undo that fix, through firewalld's own D-Bus API (its polkit asks for the
+    password). Only a finding key is taken: its zone must be one firewalld has, and the rule must apply (or, to undo,
+    no longer apply), so nothing else in the zone is touched."""
+    from firewall_gui.backend.errors import PolkitAuthCancelled
+    from firewall_gui.backend.firewalld import FirewalldClient
+    from firewall_gui.data.hardening_rules import RULES, WIDE_OPEN_HIGH_PORTS
+
+    key = params.get("key")
+    if not isinstance(key, str) or len(key) > 200:
+        return done(error=Error("bad-request", "a finding key is required"))
+    kind, _, zone = key.partition(":")
+    fw = FirewalldClient()
+
+    def finished(_ok, error, partial=False):
+        if isinstance(error, PolkitAuthCancelled):
+            return done(error=Error("cancelled", "The password prompt was closed, so nothing changed."))
+        if error is not None:
+            return done(error=Error("failed", str(error) or type(error).__name__))
+        done({"changed": True, "partial": bool(partial)})
+
+    def all_of(calls):
+        state = {"left": len(calls), "error": None, "partial": False}
+
+        def one(ok, error, partial=False):
+            state["left"] -= 1
+            state["error"] = state["error"] or error
+            state["partial"] = state["partial"] or partial
+            if not state["left"]:
+                finished(state["error"] is None, state["error"], state["partial"])
+        for call in calls:
+            call(one)
+
+    def with_settings(settings, error):
+        if error:
+            return finished(False, error)
+        rule = next(r for r in RULES if r.id == FIXABLE[kind])
+        if rule.applies_to(settings) == undo:
+            return done({"changed": False, "partial": False})  # already the way it should end up
+        if not undo:
+            return rule.fix(fw, zone, finished)
+        if kind == "wide-open":
+            return all_of([lambda cb, p=p, pr=pr: fw.add_port(zone, p, pr, cb) for p, pr in WIDE_OPEN_HIGH_PORTS])
+        fw.add_service(zone, "samba-client", finished)
+
+    def ready(error):
+        if error:
+            return done(error=Error("unavailable", str(error)))
+        if key == "logging-off":
+            return fw.set_log_denied("off" if undo else "unicast", lambda ok, e: finished(ok, e))
+        if kind not in FIXABLE or not zone:
+            return done(error=Error("bad-request", f"no fix for {key!r}"))
+        fw.get_zones(lambda zones, e: finished(False, e) if e else
+                     fw.get_zone_settings(zone, with_settings) if zone in (zones or []) else
+                     done(error=Error("bad-request", f"firewalld has no zone {zone!r}")))
+
+    fw.connect_async(ready)
+
+
+@method("security.fix")
+def security_fix(params, done):
+    _firewall_change(params, done, undo=False)
+
+
+@method("security.undo")
+def security_undo(params, done):
+    _firewall_change(params, done, undo=True)
+
+
 def dispatch(line):
     try:
         req = json.loads(line)

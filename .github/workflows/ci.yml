@@ -122,6 +122,10 @@ jobs:
       - name: Administrator helper against real nftables, as root in a container
         if: runner.os == 'Linux' && runner.arch == 'X64'
         run: scripts/test-helper-container.sh
+      - name: Security Center firewall fixes and their undo against real firewalld, as root in a container
+        if: runner.os == 'Linux' && runner.arch == 'X64'
+        timeout-minutes: 20
+        run: scripts/test-firewall-container.sh
       - name: Removing system packages through PackageKit, as a user with a password, in Fedora and Debian containers
         if: runner.os == 'Linux' && runner.arch == 'X64'
         timeout-minutes: 45

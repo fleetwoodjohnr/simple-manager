@@ -7,6 +7,8 @@
 | Types | `npm run typecheck` | main/preload (`tsconfig.node.json`) and renderer, shared code and tests (`tsconfig.web.json`) |
 | Python | `npm run test:py` | the sidecar protocol, the helper's ruleset summary and argument refusal, and 29 original tests of the reused firewall code |
 | Helper (container) | `scripts/test-helper-container.sh` | `simple-manager-helper nft-state` as root in a throwaway Fedora container with its own network namespace, against real rulesets |
+| Firewall fixes (container) | `scripts/test-firewall-container.sh` | the Security Center's firewall fixes through the sidecar against a real firewalld (own system bus and network namespace): ports 1025–65535, Samba client and logging fixed and undone, runtime and permanent, a second fix changing nothing, unknown zones and findings refused |
+| Desktop settings (private bus) | `scripts/test-desktop-settings.sh` (needs dbus, dconf, gsettings, xvfb) | a Security Center fix to GNOME's blank delay, reviewed, done and restored through the UI, on a private session bus with a throwaway home, so your own settings are never touched |
 | PackageKit (containers) | `scripts/test-packagekit-container.sh [fedora\|debian]` | as an ordinary user, with a text polkit agent answering for the sidecar. Removals: name checks, plans (dependents, packages nothing else needs), refusals by the package manager and by Simple Manager's own checks before any prompt, a changed plan refused, a wrong password removing nothing, the right one removing and verifying. Updates: a signed update (Fedora: tzdata downgraded from the release repository; Debian: a local repository signed with a throwaway key) planned, a changed plan refused, wrong password, right password and verified; an update from a local repository without signature checks refused before any prompt; ids PackageKit doesn't offer refused. Fedora 45 (dnf5) and Debian 13 (apt). Release notes read on demand. Repository offers (`packages.origin`): a package installed from a file and offered by no repository, and one a repository also offers. Package files (GitHub apps): a file holding another package (`sudo 99`) and an older file refused before any prompt, changed plan refused, wrong password installs nothing, right password installs and is verified |
 | Native | `npm run test:native` (`cargo test`) | `sm-native github` and `verify` against recorded release lists (`native/tests/fixtures`: Simple Manager's own, ripgrep's): file choice per system, processor and install format, user patterns, source archives refused, version order, checksum agreement |
 | Rust audit | `scripts/audit-native.sh` | RustSec advisories for `native/Cargo.lock` (two documented exceptions in code the binary doesn't contain) |
@@ -21,7 +23,7 @@ Tests run with a throwaway user data folder (`SIMPLE_MANAGER_USER_DATA`) and the
 
 ## The rule for disruptive tests
 
-Anything that changes the firewall, DNS, packages, encryption, boot settings or system services is tested in a podman container or a qemu/libvirt VM, **never on the development machine**. That covers the privileged helper (M2 onward), the package backends and the firewall round trips. Each milestone adds its container recipe here: M2 `test-helper-container.sh`, M3 `test-packagekit-container.sh`. On the host, the Applications tests only read the real inventory; the removal test runs in a throwaway home with a stand-in tool.
+Anything that changes the firewall, DNS, packages, encryption, boot settings or system services is tested in a podman container or a qemu/libvirt VM, **never on the development machine**. That covers the privileged helper (M2 onward), the package backends and the firewall round trips. Each milestone adds its container recipe here: M2 `test-helper-container.sh`, M3 `test-packagekit-container.sh`, M5 `test-firewall-container.sh`. On the host, the Applications tests only read the real inventory; the removal test runs in a throwaway home with a stand-in tool.
 
 ## CI
 
@@ -36,6 +38,8 @@ Anything that changes the firewall, DNS, packages, encryption, boot settings or 
 | 2026-12-13 | `scripts/update-rehearsal.sh` (refusals, good + install on quit, tampered) | pass |
 | 2026-12-13 | Sidecar against this machine's firewalld: zone FedoraWorkstation, services and ports match `firewall-cmd --list-all` | match |
 | 2026-12-13 | `scripts/test-helper-container.sh` | pass |
+| 2026-12-14 | `scripts/test-firewall-container.sh` (Fedora 45, firewalld) | pass: fix, a second fix changing nothing, undo, runtime and permanent, for 1025–65535, Samba client and logging; unknown zone, finding and injected text refused |
+| 2026-12-14 | `scripts/test-desktop-settings.sh` | pass; the real `idle-delay` on this laptop unchanged afterwards |
 | 2026-12-13 | v0.1.0 release: `sign-release.sh` provenance check | 21/21 files verified |
 | 2026-12-13 | v0.1.0 published `release-meta.json` against the built-in key; AppImage against `SHA256SUMS` | valid; OK |
 | 2026-12-13 | Real update: published 0.1.0 AppImage → 0.2.0 from GitHub (`real-update.spec.ts`) | pass; no files written outside the AppImage's folder |

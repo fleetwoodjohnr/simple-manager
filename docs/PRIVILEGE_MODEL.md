@@ -38,6 +38,9 @@
 | Removing cargo, pipx and npm tools | user | `<tool> uninstall [--global] -- <name>`; npm only when its prefix is inside your home folder |
 | Removing apps on Windows (experimental) | user; the app's uninstaller elevates itself | `winget uninstall --product-code <key> --exact` |
 | Removing apps on macOS (experimental) | user | `brew uninstall [--cask] -- <name>`; app bundles in an Applications folder go to the Trash |
+| Security Center checks | user | sidecar → firewalld, NetworkManager (`nmcli`) and systemd (read methods); `/proc/self/mountinfo`, `/sys/class/block`, `/etc/crypto-policies/state/current`, `gsettings get`, `systemctl is-enabled`, `apt-config dump` |
+| Security Center firewall fixes and their undo (rpm, deb) | root, inside firewalld | sidecar → firewalld's D-Bus API, as Fedora Firewall GUI did: `removePort`/`addPort` for 1025–65535, `removeService`/`addService` for `samba-client`, runtime and permanent; `setLogDenied`. firewalld's own polkit action (`org.fedoraproject.FirewallD1.config`, `auth_admin_keep`) asks for the password. Offered only from an installed package (rule 2); AppImage and development builds show why not |
+| Security Center desktop fixes and their undo | user | `gsettings set` on two GNOME settings, `org.gnome.desktop.session idle-delay` and `org.gnome.desktop.screensaver lock-enabled`, from any copy |
 | Live statistics | user | `os`, `fs.statfs`, `/proc/meminfo`, `/sys/class/power_supply` |
 | Settings, history | user | files in the user data folder, mode 0600 |
 | Self-update install | user → system installer | AppImage: replaced in place. deb/rpm: electron-updater runs the system's package installer through pkexec. NSIS: the installer's own UAC prompt. Only after verification ([UPDATE_SECURITY.md](UPDATE_SECURITY.md)) |

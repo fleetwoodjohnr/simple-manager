@@ -1,0 +1,12 @@
+#!/bin/bash
+# Fixes a GNOME setting through the Security Center and restores it: on a private session bus with a throwaway home,
+# so the desktop settings of the person running it are never touched. Needs dbus, dconf, gsettings and xvfb.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+mkdir -p "$tmp/home" "$tmp/run"
+chmod 700 "$tmp/run"
+export HOME="$tmp/home" XDG_RUNTIME_DIR="$tmp/run" XDG_DATA_HOME="$tmp/home/.local/share" XDG_CONFIG_HOME="$tmp/home/.config" XDG_CURRENT_DESKTOP=GNOME XDG_SESSION_TYPE=x11 SM_PRIVATE_DESKTOP=1
+unset WAYLAND_DISPLAY DISPLAY
+exec dbus-run-session -- xvfb-run -a npx playwright test smoke -g "security center: a fix"
