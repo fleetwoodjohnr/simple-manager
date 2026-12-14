@@ -83,6 +83,19 @@ jobs:
           node-version: 24
           cache: npm
 
+      # Probe only, read only: what winget prints on a real Windows runner, before any parser is written.
+      - name: winget probe (Windows)
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          Get-Command winget -ErrorAction SilentlyContinue | Format-List Source, Version
+          winget --version
+          winget list --disable-interactivity --accept-source-agreements | Select-Object -First 25
+          winget upgrade --disable-interactivity --accept-source-agreements
+          Get-Module -ListAvailable Microsoft.WinGet.Client | Format-List Name, Version
+
       - name: Test tools (Linux)
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y xvfb rpm python3-gi flatpak
