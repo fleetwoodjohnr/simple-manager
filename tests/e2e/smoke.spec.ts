@@ -104,7 +104,8 @@ test('network: DNS for one network from a preset, reviewed, kept and restored (s
           { name: 'Work VPN', uuid: '2733dc8a-d35e-4fd6-95e4-c5d9a8c36348', device: 'tun0', type: 'vpn', ipv4: [], ipv6: [], ignoreAuto: false, dot: '' }
         ],
         dropins: [],
-        firewallGui: null,
+        level: null,
+        firewallGuiInstalled: false,
         providers: [
           { id: 'automatic', label: 'Automatic — whatever the network gives you', detail: 'Keep using the network’s own.', ipv4: [], ipv6: [], name: '' },
           { id: 'quad9', label: 'Quad9 — blocks known-malicious domains', detail: 'Run by a Swiss non-profit.', ipv4: ['9.9.9.9'], ipv6: ['2620:fe::fe'], name: 'dns.quad9.net' }
@@ -368,6 +369,66 @@ test('security center: a fix that could cut a connection is reviewed, then kept 
   // a firewall finding leads to the zone it's about
   await page.getByRole('button', { name: 'Review the firewall’s settings' }).click()
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Firewall')
+  await quit(app)
+})
+
+test('security center: Fedora Firewall GUI’s settings taken over, then a level changed and restored (stand-in handlers: /etc is never touched)', async () => {
+  const { app, page } = await launch()
+  // Real ones: scripts/test-hardening-container.sh (the helper) and tests/unit/hardening.test.ts
+  await app.evaluate(({ ipcMain }) => {
+    const g = globalThis as unknown as { sm: { calls: string[]; h: Record<string, unknown>; change: Record<string, unknown> | null } }
+    const levels = { dns: 'balanced', localNames: true, crypto: 'balanced', sshPasswordsOff: false, sshNote: 'No SSH key is set up here, so password logins stay on.', previousPolicy: 'DEFAULT' }
+    g.sm = { calls: [], change: null, h: { own: null, firewallGui: levels, firewallGuiInstalled: false, policy: 'DEFAULT:NO-SHA1', unavailable: null, changes: [] } }
+    for (const c of ['security:report', 'hardening:status', 'hardening:adopt', 'hardening:set', 'changes:undo']) ipcMain.removeHandler(c)
+    ipcMain.handle('security:report', () => ({ findings: [], checked: ['firewall zones'], notChecked: [], problems: [], changes: g.sm.change ? [g.sm.change] : [], drives: null, exploited: null, checkedAt: Date.now() }))
+    ipcMain.handle('hardening:status', () => g.sm.h)
+    ipcMain.handle('hardening:adopt', () => {
+      g.sm.calls.push('adopt')
+      g.sm.h = { ...g.sm.h, own: { ...levels, adopted: true }, firewallGui: null }
+      return { ok: true, value: null }
+    })
+    ipcMain.handle('hardening:set', (_e, c) => {
+      g.sm.calls.push(`${c.what} ${c.level ?? c.on}`)
+      g.sm.change = { id: 'h1', key: 'hardening:dns-level', title: 'System hardening', label: c.what === 'dns' ? 'DNS protection: Strict' : 'Encryption and SSH: Off', at: Date.now(), revertAt: c.level === 'strict' ? Date.now() + 60_000 : null, note: c.what === 'crypto' ? 'Programs pick up a crypto policy when they start: restart when convenient.' : undefined }
+      return { ok: true, value: g.sm.change }
+    })
+    ipcMain.handle('changes:undo', (_e, id) => (g.sm.calls.push(`undo ${id}`), (g.sm.change = null), { ok: true, value: null }))
+  })
+  const calls = () => app.evaluate(() => (globalThis as unknown as { sm: { calls: string[] } }).sm.calls)
+  await nav(page, 'Security Center').click()
+  const card = page.getByText('Fedora Firewall GUI set these.')
+  await expect(card).toBeVisible()
+  await expect(page.getByRole('radiogroup', { name: 'DNS protection' })).toHaveCount(0) // not changeable until taken over
+  await page.getByRole('button', { name: 'Take them over…' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Take over Fedora Firewall GUI’s settings' })
+  await expect(dialog).toContainText('Nothing in effect. DNS protection stays Balanced with local network names on, and encryption and SSH stay Balanced.')
+  await expect(dialog).toContainText('“Off” puts back the crypto policy from before Fedora Firewall GUI (DEFAULT)')
+  const r = await new AxeBuilder({ page }).setLegacyMode(true).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
+  expect(r.violations.map((v) => `${v.id} — ${v.help}`)).toEqual([])
+  expect(await calls()).toEqual([])
+  await dialog.getByRole('button', { name: 'Take over' }).click()
+  await expect(page.getByRole('status', { name: 'Result' })).toHaveText('Done: Simple Manager has Fedora Firewall GUI’s settings now, unchanged. Its files were removed.')
+  await expect(page.getByText('Taken over from Fedora Firewall GUI.')).toBeVisible()
+  if (shots) {
+    await page.getByText('Taken over from Fedora Firewall GUI.').scrollIntoViewIfNeeded()
+    await page.screenshot({ path: path.join(shots, 'hardening.png') })
+  }
+  const dns = page.getByRole('radiogroup', { name: 'DNS protection' })
+  await expect(dns.getByRole('radio', { name: 'Balanced' })).toHaveAttribute('aria-checked', 'true')
+  await dns.getByRole('radio', { name: 'Balanced' }).click() // already so: nothing to review
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await dns.getByRole('radio', { name: 'Strict' }).click()
+  const strict = page.getByRole('dialog', { name: 'DNS protection: Strict' })
+  await expect(strict).toContainText('It also reverts by itself after 60 seconds unless you keep it')
+  await strict.getByRole('button', { name: 'Change' }).click()
+  const banner = page.getByRole('group', { name: 'Keep this change?' })
+  await expect(banner).toContainText('DNS protection: Strict is done.')
+  await banner.getByRole('button', { name: 'Undo now' }).click()
+  await expect(page.getByRole('status', { name: 'Result' })).toHaveText('Undone: DNS protection: Strict.')
+  await page.getByRole('radiogroup', { name: 'Encryption and SSH' }).getByRole('radio', { name: 'Off' }).click()
+  await page.getByRole('dialog', { name: 'Encryption and SSH: Off' }).getByRole('button', { name: 'Change' }).click()
+  await expect(page.getByRole('status', { name: 'Result' })).toHaveText('Done: Encryption and SSH: Off. Programs pick up a crypto policy when they start: restart when convenient.')
+  expect(await calls()).toEqual(['adopt', 'dns strict', 'undo h1', 'crypto off'])
   await quit(app)
 })
 

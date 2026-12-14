@@ -6,6 +6,7 @@ import { isIP } from 'node:net'
 import type { SecurityChange, SecurityOutcome } from '../shared/ipc-types'
 import * as activity from './activity'
 import { runTool } from './exec'
+import { runHelper } from './helper'
 import { detect } from './platform/detect'
 import { call, SidecarError } from './sidecar'
 import { atomicWrite, readJson, userFile } from './store'
@@ -52,6 +53,8 @@ export type Undo =
   | { kind: 'panic' }
   /** A network's zone, saved with its NetworkManager connection: undone by putting the old one back ("" = default). */
   | { kind: 'network-zone'; uuid: string; zone: string }
+  /** A hardening level or local names, as it was: undone by the helper setting it back. */
+  | { kind: 'hardening'; verb: 'dns-level' | 'crypto-level' | 'local-names'; value: string }
   /** A network's own DNS, as it was: undone by setting it back. */
   | { kind: 'network-dns'; uuid: string; dns: NetworkDns }
 
@@ -75,6 +78,8 @@ function validUndo(u: Undo | undefined): boolean {
       return typeof u.zone === 'string' && NAME.test(u.zone) && (u.op === 'add' || u.op === 'remove') && (typeof u.service === 'string' ? NAME.test(u.service) && u.port === undefined : typeof u.port === 'string' && PORT.test(u.port))
     case 'panic':
       return true
+    case 'hardening':
+      return (u.verb === 'local-names' ? ['on', 'off'] : ['off', 'basic', 'balanced', 'strict']).includes(u.value) && ['dns-level', 'crypto-level', 'local-names'].includes(u.verb)
     case 'network-dns':
       return typeof u.uuid === 'string' && UUID.test(u.uuid) && validDns(u.dns)
     case 'network-zone':
@@ -154,6 +159,10 @@ async function undo_(id: string, auto: boolean): Promise<SecurityOutcome> {
       else if (u.kind === 'zone') await call('firewall.change', { zone: u.zone, op: u.op === 'add' ? 'remove' : 'add', ...(u.service ? { service: u.service } : { port: u.port }) }, 180_000)
       else if (u.kind === 'network-zone') await call('network.zone', { uuid: u.uuid, zone: u.zone }, 180_000)
       else if (u.kind === 'network-dns') await call('network.dns', { uuid: u.uuid, ...u.dns }, 180_000)
+      else if (u.kind === 'hardening') {
+        const r = await runHelper(u.verb, u.value)
+        if (!r.ok) throw r.cancelled ? new SidecarError('cancelled', r.message) : new Error(r.message)
+      }
       else await call('firewall.panic', { on: false }, 180_000)
     }
   } catch (e) {

@@ -25,8 +25,9 @@ Legend: **✅ Implemented** (tested on that platform) · **🧪 Implemented, CI-
 | Security Center: fixes | ✅ ports 1025–65535, Samba client, firewall logging (rpm/deb); GNOME blank delay and screen lock | ⬜ M5 | ⬜ M5 |
 | Firewall page: read-only | ✅ firewalld zones per connection; listening programs and whether other computers can reach them (`ss`, `ip`); refused connections in the last 24 h (journal, when logging is on and you may read it) 👁 | ⬜ M5 | ⬜ M5 |
 | Firewall page: changes | ✅ firewalld: allow or stop allowing a service or port in a zone, panic mode, a zone per network (NetworkManager) (rpm/deb) | ⬜ M5 | ⬜ M5 |
-| Network & Internet, DNS: read-only | ✅ systemd-resolved (servers per interface, DNS over TLS, DNSSEC, how /etc/resolv.conf uses it), NetworkManager's per-network DNS, Fedora Firewall GUI's DNS level 👁 | ⬜ M5 | ⬜ M5 |
-| Network & Internet, DNS: changes | ✅ a provider for one network (Quad9, Cloudflare, Mullvad, AdGuard, or the network's own; NetworkManager, rpm/deb, at the computer); ⬜ levels, custom servers (DNS over HTTPS isn't offered: systemd-resolved doesn't support it) | ⬜ M5 | ⬜ M5 |
+| Network & Internet, DNS: read-only | ✅ systemd-resolved (servers per interface, DNS over TLS, DNSSEC, how /etc/resolv.conf uses it), NetworkManager's per-network DNS, the DNS protection level 👁 | ⬜ M5 | ⬜ M5 |
+| Network & Internet, DNS: changes | ✅ a provider for one network (Quad9, Cloudflare, Mullvad, AdGuard, or the network's own; NetworkManager, rpm/deb, at the computer); DNS protection levels and local network names (systemd-resolved, rpm/deb); ⬜ custom servers (DNS over HTTPS isn't offered: systemd-resolved doesn't support it) | ⬜ M5 | ⬜ M5 |
+| Security Center: crypto policy and SSH server levels; taking over Fedora Firewall GUI's settings | ✅ rpm/deb | — | — |
 | Security Center: updates fixing exploited vulnerabilities (CISA KEV) | ✅ dnf5 systems; ⬜ apt | ⬜ | ⬜ |
 | Privacy | ✅ GNOME: camera, microphone, location, recent files and app usage (changed after review, restorable); what the desktop portal let each app use; ABRT problem reporting; Avahi and GNOME Sharing (read-only) | ⬜ listed as not checked | ⬜ listed as not checked |
 | Applications: inventory | ✅ (Fedora 45 host; Ubuntu, Debian, Fedora in CI) | 🧪 | 🧪 |

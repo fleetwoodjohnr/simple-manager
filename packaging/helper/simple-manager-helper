@@ -1,24 +1,33 @@
 #!/usr/bin/python3 -I
 """Simple Manager's privileged helper (Linux). Runs as root through pkexec.
 
-Adapted from Fedora Firewall GUI's firewall-gui-helper, and it keeps that helper's rules, all load-bearing:
+Adapted from Fedora Firewall GUI's firewall-gui-helper (5307b4d), and it keeps that helper's rules, all load-bearing:
 
-  * It accepts a verb and nothing else. No paths, addresses, names or free text, ever. Verbs that need a choice take
-    an id matched against a fixed table here; anything else is refused.
+  * It accepts a verb and, for some verbs, one id from a fixed table here. No paths, addresses, names or free text,
+    ever; anything else is refused before anything is read.
   * No shell. Programs run by absolute path with an argv list, a fixed environment and a timeout.
-  * It only creates, rewrites or deletes files it owns (none yet), so every change can be undone by deleting a file.
+  * It only creates, rewrites or deletes files it owns: the drop-ins and the state file named below, so every change
+    can be undone by deleting a file. One exception, adopt-firewall-gui: it takes over Fedora Firewall GUI's four
+    fixed files, and only when each starts with that app's banner and says exactly what that app's own tables say
+    for the level it recorded; everything is rolled back if any step fails.
+  * sshd's configuration is checked with `sshd -t` before it takes effect, and rolled back if it doesn't pass.
+  * Password logins are only turned off when a login user already has an SSH key, so nobody is locked out.
   * It prints one JSON object. Strings it returns are bounded and come from root-owned configuration.
 
 The app checks PROTOCOL_VERSION and asks the user to update the package on a mismatch.
 
-Verbs: version | nft-state
+Verbs: version | nft-state | dns-level LEVEL | local-names on|off | crypto-level LEVEL | adopt-firewall-gui
+LEVEL: off | basic | balanced | strict
 """
 import json
 import os
+import pwd
+import re
 import subprocess
 import sys
+import tempfile
 
-PROTOCOL_VERSION = 1
+PROTOCOL_VERSION = 2
 
 ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C.UTF-8"}
 NFT = next((p for p in ("/usr/sbin/nft", "/sbin/nft", "/usr/bin/nft") if os.access(p, os.X_OK)), None)
@@ -77,17 +86,487 @@ def legacy_iptables_loaded():
     return False
 
 
+
+# --- hardening: DNS levels, local names, crypto policy and SSH (Fedora Firewall GUI's Hardening page) ---------------
+
+# resolved and NetworkManager let the last file win; sshd keeps the FIRST value it reads, so this must sort before
+# Fedora's 50-redhat.conf
+RESOLVED_DROPIN = "/etc/systemd/resolved.conf.d/90-simple-manager.conf"
+NM_MDNS_DROPIN = "/etc/NetworkManager/conf.d/90-simple-manager-mdns.conf"
+SSHD_DROPIN = "/etc/ssh/sshd_config.d/49-simple-manager.conf"
+STATE_FILE = "/etc/simple-manager/hardening.json"
+BANNER = "# Managed by Simple Manager. Delete this file to undo, or use Simple Manager.\n"
+
+# Fedora Firewall GUI's files, taken over by adopt-firewall-gui
+FFGUI = {
+    "resolved": "/etc/systemd/resolved.conf.d/90-firewall-gui.conf",
+    "nm": "/etc/NetworkManager/conf.d/90-firewall-gui-mdns.conf",
+    "sshd": "/etc/ssh/sshd_config.d/49-firewall-gui.conf",
+    "state": "/etc/firewall-gui/hardening.json",
+}
+FFGUI_BANNER = "# Managed by firewall-gui. Delete this file to undo, or use the app's Hardening page.\n"
+
+LEVELS = ("off", "basic", "balanced", "strict")
+
+# The authoritative tables, the same as Fedora Firewall GUI's (adopting depends on it)
+DNS_SETTINGS = {
+    "off": {},
+    "basic": {"DNSOverTLS": "opportunistic", "DNSSEC": "allow-downgrade", "Cache": "yes"},
+    "balanced": {"DNSOverTLS": "opportunistic", "DNSSEC": "allow-downgrade", "LLMNR": "no", "MulticastDNS": "no", "Cache": "yes"},
+    "strict": {"DNSOverTLS": "yes", "DNSSEC": "yes", "LLMNR": "no", "MulticastDNS": "no", "Cache": "yes"},
+}
+CRYPTO_POLICY = {"off": None, "basic": "DEFAULT", "balanced": "DEFAULT:NO-SHA1", "strict": "FUTURE"}
+POLICY_NAME = re.compile(r"^[A-Z][A-Z0-9_-]{0,31}(:[A-Z0-9_-]{1,32}){0,4}$")
+_BASIC_SSH = [("PermitRootLogin", "no"), ("PermitEmptyPasswords", "no"), ("X11Forwarding", "no"), ("MaxAuthTries", "3")]
+_BALANCED_SSH = _BASIC_SSH + [("PasswordAuthentication", "no"), ("KbdInteractiveAuthentication", "no"), ("LoginGraceTime", "30")]
+_STRICT_SSH = _BALANCED_SSH + [
+    ("Ciphers", "chacha20-poly1305@openssh.com,aes256-gcm@openssh.com,aes128-gcm@openssh.com"),
+    ("MACs", "hmac-sha2-512-etm@openssh.com,hmac-sha2-256-etm@openssh.com"),
+    ("KexAlgorithms", "curve25519-sha256,curve25519-sha256@libssh.org,diffie-hellman-group16-sha512"),
+]
+SSH_DIRECTIVES = {"off": [], "basic": _BASIC_SSH, "balanced": _BALANCED_SSH, "strict": _STRICT_SSH}
+# Only written when a login user has an SSH key
+KEY_GUARDED = {"PasswordAuthentication"}
+NO_KEY = ("Password logins were left on: no login user on this computer has an SSH key, and turning passwords off "
+          "without one would lock you out of remote logins. Add a key (ssh-copy-id from another computer), then "
+          "choose this level again.")
+
+
+class Refused(Exception):
+    pass
+
+
+def quietly(*steps):
+    """Rollback steps: each is tried, and a failure doesn't hide the error that caused the rollback."""
+    for step in steps:
+        try:
+            step()
+        except (Refused, OSError):
+            pass
+
+
+def run(argv):
+    try:
+        return subprocess.run(argv, capture_output=True, text=True, timeout=120, env=ENV, check=False)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return subprocess.CompletedProcess(argv, 1, "", str(e))
+
+
+def tool(name):
+    return next((p for p in (f"/usr/bin/{name}", f"/usr/sbin/{name}", f"/bin/{name}", f"/sbin/{name}") if os.access(p, os.X_OK)), None)
+
+
+def write_file(path, content, mode=0o644):
+    """Atomic: a temporary file in the same directory, then renamed over."""
+    directory = os.path.dirname(path)
+    os.makedirs(directory, mode=0o755, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=directory, prefix=".simple-manager-")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(content)
+        os.chmod(tmp, mode)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def remove_file(path):
+    try:
+        os.unlink(path)
+    except FileNotFoundError:
+        pass
+
+
+def read_file(path):
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return f.read()
+    except FileNotFoundError:
+        return None
+
+
+def snapshot(paths):
+    """Each file's content and mode, or None: what a rollback puts back."""
+    out = {}
+    for p in paths:
+        content = read_file(p)
+        out[p] = None if content is None else (content, os.stat(p).st_mode & 0o777)
+    return out
+
+
+def restore(saved):
+    for p, v in saved.items():
+        if v is None:
+            remove_file(p)
+        else:
+            write_file(p, v[0], v[1])
+
+
+def own(path):
+    """An app-owned file's content, or None; refuses a file Simple Manager didn't write."""
+    content = read_file(path)
+    if content is not None and not content.startswith(BANNER):
+        raise Refused(f"{path} wasn't written by Simple Manager, so it was left alone")
+    return content
+
+
+def parse_dropin(content):
+    """key=value (systemd, NetworkManager) or key value (sshd) lines, comments and sections skipped."""
+    settings = {}
+    for line in (content or "").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or line.startswith("["):
+            continue
+        key, sep, value = line.partition("=") if "=" in line else line.partition(" ")
+        if sep and value.strip():
+            settings[key.strip()] = value.strip()
+    return settings
+
+
+def read_state():
+    try:
+        with open(STATE_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    data.setdefault("dns", {})
+    data.setdefault("crypto", {})
+    return data
+
+
+def write_state(state):
+    state["version"] = 1
+    write_file(STATE_FILE, json.dumps(state, indent=2) + "\n")
+
+
+def unit_is_active(unit):
+    systemctl = tool("systemctl")
+    return bool(systemctl) and run([systemctl, "is-active", "--quiet", unit]).returncode == 0
+
+
+def firewall_gui_present():
+    return [k for k, p in FFGUI.items() if os.path.lexists(p)]
+
+
+def refuse_while_firewall_gui():
+    if firewall_gui_present():
+        raise Refused("Fedora Firewall GUI's settings are still here: take them over first")
+
+
+def dns_settings(level, local_names):
+    settings = dict(DNS_SETTINGS[level])
+    if local_names:
+        # resolve only: names on the local network are looked up, this computer's own isn't announced
+        settings["MulticastDNS"] = "resolve"
+    return settings
+
+
+def dns_body(settings):
+    return BANNER + "[Resolve]\n" + "".join(f"{k}={v}\n" for k, v in sorted(settings.items())) if settings else None
+
+
+RESOLVE_PROPS = ("DNSOverTLS", "DNSSEC", "LLMNR", "MulticastDNS")
+
+
+def resolved_props():
+    """systemd-resolved's global settings as it reports them now, or None when it isn't running."""
+    busctl = tool("busctl")
+    if not busctl or not resolved_running():
+        return None
+    out = {}
+    for prop in RESOLVE_PROPS:
+        r = run([busctl, "get-property", "org.freedesktop.resolve1", "/org/freedesktop/resolve1", "org.freedesktop.resolve1.Manager", prop])
+        out[prop] = text(r.stdout.strip(), 40) if r.returncode == 0 else None
+    return out
+
+
+def resolved_running():
+    return unit_is_active("systemd-resolved.service")
+
+
+def restart_resolved(running):
+    """Restarts systemd-resolved if it was running when the verb began (a stopped resolver stays stopped), and
+    starts it again in a rollback. reset-failed first: systemd refuses a start that comes too soon after others, and
+    that would leave lookups broken. Returns whether it runs with the new settings."""
+    systemctl = tool("systemctl")
+    if not systemctl or not running:
+        return False
+    run([systemctl, "reset-failed", "systemd-resolved.service"])
+    r = run([systemctl, "restart", "systemd-resolved.service"])
+    if r.returncode != 0:
+        raise Refused("systemd-resolved couldn't be restarted: " + text(r.stderr.strip(), 300))
+    return True
+
+
+def reload_nm():
+    nmcli = tool("nmcli")
+    if nmcli and unit_is_active("NetworkManager.service"):
+        r = run([nmcli, "general", "reload", "conf"])
+        if r.returncode != 0:
+            raise Refused("NetworkManager couldn't reload its settings: " + text(r.stderr.strip(), 300))
+
+
+def sshd():
+    return next((p for p in ("/usr/sbin/sshd", "/usr/bin/sshd") if os.access(p, os.X_OK)), None)
+
+
+def check_sshd():
+    s = sshd()
+    if s:
+        r = run([s, "-t"])
+        if r.returncode != 0:
+            raise Refused("sshd's own check refused the SSH settings, so nothing was changed: " + text(r.stderr.strip(), 300))
+
+
+def reload_sshd():
+    systemctl = tool("systemctl")
+    if systemctl and unit_is_active("sshd.service"):
+        run([systemctl, "reload", "sshd.service"])
+
+
+INVALID_SHELLS = {"/sbin/nologin", "/usr/sbin/nologin", "/bin/false", "/usr/bin/false"}
+
+
+def ssh_key_owner_exists():
+    """Whether a login user has a non-empty authorized_keys: what stands between "PasswordAuthentication no" and
+    locking someone out of a computer they only reach over the network."""
+    for entry in pwd.getpwall():
+        if entry.pw_uid < 1000 or entry.pw_shell in INVALID_SHELLS:
+            continue
+        try:
+            with open(os.path.join(entry.pw_dir, ".ssh", "authorized_keys"), "r", encoding="utf-8", errors="replace") as f:
+                if any(l.strip() and not l.strip().startswith("#") for l in f):
+                    return True
+        except OSError:
+            continue
+    return False
+
+
+def current_crypto_policy():
+    u = tool("update-crypto-policies")
+    r = run([u, "--show"]) if u else None
+    out = (r.stdout or "").strip() if r and r.returncode == 0 else ""
+    return out if POLICY_NAME.match(out) else ""
+
+
+def set_crypto_policy(policy):
+    u = tool("update-crypto-policies")
+    if not u:
+        raise Refused("this system has no crypto policies (update-crypto-policies)")
+    r = run([u, "--set", policy])
+    if r.returncode != 0:
+        raise Refused(f"the crypto policy couldn't be set to {policy}: " + text((r.stderr or r.stdout).strip(), 300))
+
+
+def ssh_directives(level, key):
+    d = SSH_DIRECTIVES[level]
+    return d if key else [(k, v) for k, v in d if k not in KEY_GUARDED]
+
+
+def dns_level(level):
+    refuse_while_firewall_gui()
+    state = read_state()
+    previous = snapshot([RESOLVED_DROPIN])
+    own(RESOLVED_DROPIN)
+    body = dns_body(dns_settings(level, bool(state["dns"].get("local_names"))))
+    was = resolved_running()
+    try:
+        write_file(RESOLVED_DROPIN, body) if body else remove_file(RESOLVED_DROPIN)
+        running = restart_resolved(was)
+    except BaseException:
+        quietly(lambda: restore(previous), lambda: restart_resolved(was))
+        raise
+    state["dns"]["level"] = level
+    write_state(state)
+    return {"dns": state["dns"], "applied_now": running, "resolved": resolved_props()}
+
+
+def local_names(on):
+    refuse_while_firewall_gui()
+    state = read_state()
+    previous = snapshot([RESOLVED_DROPIN, NM_MDNS_DROPIN])
+    own(RESOLVED_DROPIN)
+    own(NM_MDNS_DROPIN)
+    body = dns_body(dns_settings(state["dns"].get("level", "off") if state["dns"].get("level") in LEVELS else "off", on))
+    was = resolved_running()
+    try:
+        if on:
+            write_file(NM_MDNS_DROPIN, BANNER + "[connection]\nconnection.mdns=0\n")
+        else:
+            remove_file(NM_MDNS_DROPIN)
+        write_file(RESOLVED_DROPIN, body) if body else remove_file(RESOLVED_DROPIN)
+        reload_nm()
+        running = restart_resolved(was)
+    except BaseException:
+        quietly(lambda: restore(previous), reload_nm, lambda: restart_resolved(was))
+        raise
+    state["dns"]["local_names"] = on
+    write_state(state)
+    return {"dns": state["dns"], "applied_now": running, "resolved": resolved_props()}
+
+
+def crypto_level(level):
+    refuse_while_firewall_gui()
+    state = read_state()
+    crypto = state["crypto"]
+    # The policy from before the first change, kept while stepping between levels so "off" can put it back
+    previous_policy = crypto.get("previous_policy") if crypto.get("level", "off") != "off" and POLICY_NAME.match(str(crypto.get("previous_policy", ""))) else None
+    previous_policy = previous_policy or current_crypto_policy() or "DEFAULT"
+    target = CRYPTO_POLICY[level] or previous_policy
+    saved = snapshot([SSHD_DROPIN])
+    own(SSHD_DROPIN)
+    old_policy = current_crypto_policy()
+    key = ssh_key_owner_exists()
+    directives = ssh_directives(level, key) if sshd() else []
+    try:
+        if old_policy != target:
+            set_crypto_policy(target)
+        if directives:
+            write_file(SSHD_DROPIN, BANNER + "".join(f"{k} {v}\n" for k, v in directives), 0o600)
+        else:
+            remove_file(SSHD_DROPIN)
+        check_sshd()
+    except BaseException:
+        quietly(lambda: restore(saved), lambda: old_policy and current_crypto_policy() != old_policy and set_crypto_policy(old_policy))
+        raise
+    reload_sshd()
+    guarded = any(k in KEY_GUARDED for k, _ in SSH_DIRECTIVES[level])
+    state["crypto"] = {
+        "level": level,
+        "previous_policy": previous_policy,
+        "ssh_applied": bool(directives),
+        "ssh_password_auth_disabled": bool(directives) and key and guarded,
+        "ssh_skipped_reason": None if not sshd() or level == "off" else (NO_KEY if guarded and not key else None),
+    }
+    write_state(state)
+    return {"crypto": state["crypto"], "policy": current_crypto_policy()}
+
+
+def adopt_firewall_gui():
+    """Fedora Firewall GUI's DNS level, local names, crypto policy and SSH settings become Simple Manager's: the same
+    settings in Simple Manager's files, then that app's files removed. Nothing changes in effect, and that is checked:
+    resolved's settings are read back, and sshd's configuration is checked before and after."""
+    present = firewall_gui_present()
+    if not present:
+        raise Refused("Fedora Firewall GUI's settings aren't here")
+    mine = [p for p in (RESOLVED_DROPIN, NM_MDNS_DROPIN, SSHD_DROPIN, STATE_FILE) if os.path.lexists(p)]
+    if mine:
+        raise Refused("Simple Manager already has settings of its own here, so it won't take over another app's")
+    for p in FFGUI.values():
+        if os.path.islink(p):
+            raise Refused(f"{p} is a link, so it was left alone")
+    old = {k: read_file(p) for k, p in FFGUI.items()}
+    if old["state"] is None:
+        raise Refused("Fedora Firewall GUI's record of what it set (/etc/firewall-gui/hardening.json) is missing")
+    try:
+        st = json.loads(old["state"])
+    except ValueError:
+        raise Refused("Fedora Firewall GUI's record of what it set couldn't be read")
+    dns = st.get("dns") if isinstance(st, dict) else None
+    crypto = st.get("crypto") if isinstance(st, dict) else None
+    if not isinstance(dns, dict) or not isinstance(crypto, dict):
+        raise Refused("Fedora Firewall GUI's record of what it set couldn't be read")
+    level = dns.get("level", "off")
+    names = dns.get("local_names", False)
+    clevel = crypto.get("level", "off")
+    prev = crypto.get("previous_policy") or "DEFAULT"
+    if level not in LEVELS or clevel not in LEVELS or not isinstance(names, bool) or not POLICY_NAME.match(str(prev)):
+        raise Refused("Fedora Firewall GUI's record of what it set has values Simple Manager doesn't know")
+    pw_off = crypto.get("ssh_password_auth_disabled") is True
+    # What each file must say: that app's own tables for what it recorded
+    want = {
+        "resolved": dns_settings(level, names),
+        "nm": {"connection.mdns": "0"} if names else {},
+        "sshd": dict(ssh_directives(clevel, pw_off)) if crypto.get("ssh_applied") else {},
+    }
+    problems = []
+    for k in ("resolved", "nm", "sshd"):
+        content = old[k]
+        if content is not None and not content.startswith(FFGUI_BANNER):
+            problems.append(f"{FFGUI[k]} wasn't written by Fedora Firewall GUI")
+            continue
+        got = parse_dropin(content)
+        if got != want[k]:
+            diff = sorted(set(got.items()) ^ set(want[k].items()))
+            problems.append(f"{FFGUI[k]} differs from what Fedora Firewall GUI sets: " + ", ".join(f"{a}={b}" for a, b in diff)[:300])
+    policy = current_crypto_policy()
+    if clevel != "off" and policy != CRYPTO_POLICY[clevel]:
+        problems.append(f"the crypto policy is {policy or 'unknown'}, not {CRYPTO_POLICY[clevel]} as Fedora Firewall GUI set it")
+    if problems:
+        raise Refused("nothing was taken over: " + "; ".join(problems))
+
+    saved = snapshot(list(FFGUI.values()) + [RESOLVED_DROPIN, NM_MDNS_DROPIN, SSHD_DROPIN, STATE_FILE])
+    was = resolved_running()
+    before = resolved_props()
+    try:
+        if want["resolved"]:
+            write_file(RESOLVED_DROPIN, dns_body(want["resolved"]))
+        if want["nm"]:
+            write_file(NM_MDNS_DROPIN, BANNER + "[connection]\nconnection.mdns=0\n")
+        if want["sshd"]:
+            write_file(SSHD_DROPIN, BANNER + "".join(f"{k} {v}\n" for k, v in ssh_directives(clevel, pw_off)), 0o600)
+        state = {
+            "dns": {"level": level, "local_names": names},
+            "crypto": {"level": clevel, "previous_policy": prev, "ssh_applied": bool(want["sshd"]),
+                       "ssh_password_auth_disabled": pw_off and bool(want["sshd"]),
+                       "ssh_skipped_reason": NO_KEY if want["sshd"] and not pw_off and clevel in ("balanced", "strict") else None},
+            "adopted_from": "firewall-gui",
+        }
+        write_state(state)
+        for p in FFGUI.values():
+            remove_file(p)
+        try:
+            os.rmdir(os.path.dirname(FFGUI["state"]))
+        except OSError:
+            pass
+        check_sshd()
+        reload_nm()
+        restart_resolved(was)
+        after = resolved_props()
+        if before != after:
+            raise Refused(f"systemd-resolved's settings came out different ({before} before, {after} after)")
+    except BaseException:
+        quietly(lambda: restore(saved), reload_nm, lambda: restart_resolved(was))
+        raise
+    reload_sshd()
+    return {"adopted": state, "removed": [FFGUI[k] for k in present], "resolved": after}
+
+
+VERBS = {"version": None, "nft-state": None, "dns-level": LEVELS, "local-names": ("on", "off"), "crypto-level": LEVELS, "adopt-firewall-gui": None}
+
 def main(argv):
-    if len(argv) != 2:
-        return fail("usage: simple-manager-helper VERB")
-    verb = argv[1]
+    verb = argv[1] if len(argv) > 1 else None
+    if verb not in VERBS:
+        return fail("usage: simple-manager-helper " + " | ".join(VERBS))
+    choices = VERBS[verb]
+    # The whole trust boundary: a verb, and for some an id from a fixed list, checked before anything else
+    if len(argv) != (3 if choices else 2) or (choices and argv[2] not in choices):
+        return fail("unexpected arguments")
     if verb == "version":
         return emit({"protocol": PROTOCOL_VERSION})
     if os.geteuid() != 0:
         return fail("this verb runs through pkexec")
-    if verb == "nft-state":
-        return emit({"protocol": PROTOCOL_VERSION, **nft_state()})
-    return fail("unknown verb")
+    os.umask(0o022)
+    try:
+        if verb == "nft-state":
+            return emit({"protocol": PROTOCOL_VERSION, **nft_state()})
+        if verb == "dns-level":
+            return emit({"protocol": PROTOCOL_VERSION, **dns_level(argv[2])})
+        if verb == "local-names":
+            return emit({"protocol": PROTOCOL_VERSION, **local_names(argv[2] == "on")})
+        if verb == "crypto-level":
+            return emit({"protocol": PROTOCOL_VERSION, **crypto_level(argv[2])})
+        return emit({"protocol": PROTOCOL_VERSION, **adopt_firewall_gui()})
+    except Refused as e:
+        return fail(text(str(e), 1000))
+    except OSError as e:
+        return fail(text(f"a file couldn't be written: {e}", 300))
 
 
 def emit(obj):

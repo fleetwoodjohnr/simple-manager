@@ -211,7 +211,6 @@ def firewall_summary(_params, done):
 
 
 RESOLVED_DROPINS = "/etc/systemd/resolved.conf.d"
-FIREWALL_GUI_STATE = "/etc/firewall-gui/hardening.json"
 
 
 def _address(family, raw):
@@ -228,8 +227,8 @@ def _address(family, raw):
 def dns_status(_params, done):
     """Which DNS servers this computer uses and how, read without a password: systemd-resolved's settings, globally and
     for each network interface (its D-Bus properties; resolved isn't started to read them, and is null when it isn't
-    running), each active NetworkManager connection's own DNS settings, the drop-in files that set resolved's options,
-    and Fedora Firewall GUI's DNS level where it set one (its state file is world-readable)."""
+    running), each active NetworkManager connection's own DNS settings, and the drop-in files that set
+    resolved's options. The protection level is read by main (hardening.ts)."""
     import socket
 
     from gi.repository import Gio
@@ -237,18 +236,11 @@ def dns_status(_params, done):
 
     from firewall_gui.data.dns_levels import DNS_PROVIDERS
 
-    out = {"resolved": None, "connections": None, "dropins": [], "firewall_gui": None,
+    out = {"resolved": None, "connections": None, "dropins": [],
            "providers": [{"id": p.id, "label": p.label, "detail": p.detail, "ipv4": list(p.ipv4), "ipv6": list(p.ipv6), "name": p.dot_hostname} for p in DNS_PROVIDERS]}
     try:
         out["dropins"] = sorted(f for f in os.listdir(RESOLVED_DROPINS) if f.endswith(".conf"))[:20]
     except OSError:
-        pass
-    try:
-        with open(FIREWALL_GUI_STATE, encoding="utf-8") as f:
-            dns = json.load(f).get("dns", {})
-        level = dns.get("level")
-        out["firewall_gui"] = {"level": level if level in ("off", "basic", "balanced", "strict") else None, "local_names": dns.get("local_names") is True}
-    except (OSError, ValueError, AttributeError):
         pass
 
     bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)

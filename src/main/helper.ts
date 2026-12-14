@@ -2,8 +2,16 @@
 import { run, systemTool } from './exec'
 import { HELPER_PATH } from './platform/detect'
 
-export const HELPER_PROTOCOL = 1
-export type HelperVerb = 'nft-state'
+export const HELPER_PROTOCOL = 2
+export type HelperVerb = 'nft-state' | 'dns-level' | 'local-names' | 'crypto-level' | 'adopt-firewall-gui'
+/** The only arguments each verb takes; the helper checks them again. */
+const ARGS: Record<HelperVerb, readonly string[] | null> = {
+  'nft-state': null,
+  'dns-level': ['off', 'basic', 'balanced', 'strict'],
+  'local-names': ['on', 'off'],
+  'crypto-level': ['off', 'basic', 'balanced', 'strict'],
+  'adopt-firewall-gui': null
+}
 
 export type HelperResult = { ok: true; value: Record<string, unknown> } | { ok: false; cancelled: boolean; message: string }
 
@@ -26,10 +34,13 @@ export function parseHelperOutput(code: number | null, stdout: string): HelperRe
 }
 
 /** Runs one verb as root. The caller has already checked that this install may (install.privileged). */
-export async function runHelper(verb: HelperVerb): Promise<HelperResult> {
+export async function runHelper(verb: HelperVerb, arg?: string): Promise<HelperResult> {
+  const allowed = ARGS[verb]
+  if (allowed === undefined || (allowed ? !arg || !allowed.includes(arg) : arg !== undefined)) return { ok: false, cancelled: false, message: 'That isn’t something the administrator helper does.' }
   const pkexec = systemTool('pkexec')
   if (!pkexec) return { ok: false, cancelled: false, message: 'pkexec (polkit) is not installed.' }
   // Two minutes: the user is typing a password.
-  const r = await run(pkexec, [HELPER_PATH, verb], { timeoutMs: 120_000, maxBytes: 1024 * 1024 })
+  // Three minutes: the user is typing a password, then services restart
+  const r = await run(pkexec, [HELPER_PATH, verb, ...(arg ? [arg] : [])], { timeoutMs: 180_000, maxBytes: 1024 * 1024 })
   return parseHelperOutput(r.code, r.stdout)
 }

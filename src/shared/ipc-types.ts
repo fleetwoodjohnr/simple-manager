@@ -219,14 +219,45 @@ export interface DnsStatus {
   connections: { name: string; uuid: string | null; device: string; type: string; ipv4?: string[]; ipv6?: string[]; ignoreAuto?: boolean; dot?: string }[] | null
   /** Files in /etc/systemd/resolved.conf.d. */
   dropins: string[]
-  /** Fedora Firewall GUI's DNS level, where it set one. */
-  firewallGui: { level: string | null; localNames: boolean } | null
+  /** The DNS protection level in /etc (Security Center), and whether Fedora Firewall GUI's files still set it. */
+  level: { dns: HardeningLevel; localNames: boolean; byFirewallGui: boolean } | null
+  /** Fedora Firewall GUI is still installed: it sets networks' DNS again when its own settings change. */
+  firewallGuiInstalled: boolean
   /** Fedora Firewall GUI's provider presets. name: the server name DNS over TLS checks; "" for none. */
   providers: { id: string; label: string; detail: string; ipv4: string[]; ipv6: string[]; name: string }[]
   /** Why this copy can't change DNS; null when it can. */
   unavailable: string | null
   /** Changes made from any page, for keep and undo. */
   changes: SecurityChange[]
+}
+
+export type HardeningLevel = 'off' | 'basic' | 'balanced' | 'strict'
+export interface HardeningLevels {
+  dns: HardeningLevel
+  localNames: boolean
+  crypto: HardeningLevel
+  sshPasswordsOff: boolean
+  /** Why part of a level wasn't applied (no SSH key, so password logins stayed on). */
+  sshNote: string | null
+  /** The crypto policy "off" goes back to. */
+  previousPolicy: string | null
+}
+export interface HardeningStatus {
+  /** Simple Manager's own levels; null until it has set any or taken over Fedora Firewall GUI's. */
+  own: (HardeningLevels & { adopted: boolean }) | null
+  /** Fedora Firewall GUI's levels, while its files are here. */
+  firewallGui: HardeningLevels | null
+  /** Whether Fedora Firewall GUI itself is still installed (it pins networks' DNS again when its levels change). */
+  firewallGuiInstalled: boolean
+  /** The system's crypto policy now. */
+  policy: string | null
+  unavailable: string | null
+  changes: SecurityChange[]
+}
+export interface HardeningChange {
+  what: 'dns' | 'crypto' | 'local-names'
+  level?: HardeningLevel
+  on?: boolean
 }
 
 export type PrivacyName = 'camera' | 'microphone' | 'location' | 'recent-files' | 'app-usage'
@@ -667,6 +698,9 @@ export interface SimpleManagerApi {
   dnsStatus(): Promise<Checked<DnsStatus>>
   dnsSetProvider(choice: DnsChoice): Promise<SecurityOutcome>
   securityDownloadKev(): Promise<Checked<KevStatus>>
+  hardeningStatus(): Promise<HardeningStatus>
+  hardeningSet(change: HardeningChange): Promise<SecurityOutcome>
+  hardeningAdopt(): Promise<SecurityOutcome>
   privacyStatus(): Promise<PrivacyStatus>
   privacySet(change: { name: PrivacyName; on: boolean }): Promise<SecurityOutcome>
   /** Asks for the administrator password, then reads the nftables ruleset (installed rpm/deb only). */

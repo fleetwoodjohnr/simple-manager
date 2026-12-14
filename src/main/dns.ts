@@ -3,6 +3,7 @@
 import type { Checked, DnsChoice, DnsLink, DnsSettings, DnsStatus, SecurityOutcome } from '../shared/ipc-types'
 import * as activity from './activity'
 import * as changes from './changes'
+import * as hardening from './hardening'
 import { localSession } from './firewall'
 import { detect } from './platform/detect'
 import { call } from './sidecar'
@@ -16,7 +17,6 @@ export function toDnsStatus(raw: unknown): DnsStatus {
   const r = (raw ?? {}) as Record<string, unknown>
   const res = r.resolved && typeof r.resolved === 'object' ? (r.resolved as Record<string, unknown>) : null
   const link = (l: Record<string, unknown>): DnsLink => ({ name: str(l.name), servers: strs(l.servers), current: typeof l.current === 'string' ? l.current : null, domains: strs(l.domains), defaultRoute: l.default_route === true, ...settings(l) })
-  const fg = r.firewall_gui && typeof r.firewall_gui === 'object' ? (r.firewall_gui as Record<string, unknown>) : null
   return {
     resolved: res && {
       mode: str(res.mode),
@@ -32,7 +32,8 @@ export function toDnsStatus(raw: unknown): DnsStatus {
           .map((c) => ({ name: str(c.name, 200), uuid: typeof c.uuid === 'string' && changes.UUID.test(c.uuid) ? c.uuid : null, device: str(c.device), type: str(c.type), ...(Array.isArray(c.ipv4) ? { ipv4: strs(c.ipv4), ipv6: strs(c.ipv6), ignoreAuto: c.ignore_auto === true, dot: str(c.dot) } : {}) }))
       : null,
     dropins: strs(r.dropins),
-    firewallGui: fg && { level: typeof fg.level === 'string' ? fg.level : null, localNames: fg.local_names === true },
+    level: null,
+    firewallGuiInstalled: false,
     providers: Array.isArray(r.providers)
       ? (r.providers as Record<string, unknown>[])
           .filter((p) => p && /^[a-z0-9-]{1,32}$/.test(str(p.id)))
@@ -47,7 +48,9 @@ export async function status(): Promise<Checked<DnsStatus>> {
   try {
     const info = await detect()
     if (info.os.family !== 'linux') return { ok: false, message: 'Reading DNS settings is available on Linux only, so far.' }
-    return { ok: true, value: { ...toDnsStatus(await call('dns.status', {}, 20_000)), unavailable: info.install.privileged ? null : info.install.reason, changes: await changes.list() } }
+    const [d, h] = await Promise.all([call('dns.status', {}, 20_000), hardening.status()])
+    const l = h.firewallGui ?? h.own
+    return { ok: true, value: { ...toDnsStatus(d), level: l && { dns: l.dns, localNames: l.localNames, byFirewallGui: !!h.firewallGui }, firewallGuiInstalled: h.firewallGuiInstalled, unavailable: info.install.privileged ? null : info.install.reason, changes: h.changes } }
   } catch (e) {
     return { ok: false, message: (e as Error).message }
   }

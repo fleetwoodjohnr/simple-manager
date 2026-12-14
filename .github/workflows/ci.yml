@@ -147,6 +147,10 @@ jobs:
         if: runner.os == 'Linux' && runner.arch == 'X64'
         timeout-minutes: 20
         run: scripts/test-firewall-container.sh
+      - name: DNS, crypto-policy and SSH levels, and taking over Fedora Firewall GUI's settings, with systemd in a container
+        if: runner.os == 'Linux' && runner.arch == 'X64'
+        timeout-minutes: 20
+        run: scripts/test-hardening-container.sh
       - name: Removing system packages through PackageKit, as a user with a password, in Fedora and Debian containers
         if: runner.os == 'Linux' && runner.arch == 'X64'
         timeout-minutes: 45

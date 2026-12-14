@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import type { DnsChoice, NetworkZone, PrivacyName, SimpleManagerApi, ZoneChange } from '../shared/ipc-types'
+import type { DnsChoice, HardeningChange, NetworkZone, PrivacyName, SimpleManagerApi, ZoneChange } from '../shared/ipc-types'
 
 const api: SimpleManagerApi = {
   platform: process.platform,
@@ -15,6 +15,9 @@ const api: SimpleManagerApi = {
   dnsStatus: () => ipcRenderer.invoke('dns:status'),
   dnsSetProvider: (choice: DnsChoice) => ipcRenderer.invoke('dns:setProvider', choice),
   securityDownloadKev: () => ipcRenderer.invoke('security:downloadKev'),
+  hardeningStatus: () => ipcRenderer.invoke('hardening:status'),
+  hardeningSet: (change: HardeningChange) => ipcRenderer.invoke('hardening:set', change),
+  hardeningAdopt: () => ipcRenderer.invoke('hardening:adopt'),
   privacyStatus: () => ipcRenderer.invoke('privacy:status'),
   privacySet: (change: { name: PrivacyName; on: boolean }) => ipcRenderer.invoke('privacy:set', change),
   securityReport: () => ipcRenderer.invoke('security:report'),

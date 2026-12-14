@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { AlertTriangle, Lightbulb, Loader2, RefreshCw, ShieldAlert } from 'lucide-react'
-import type { SecurityFinding, SecurityReport, Severity } from '../../shared/ipc-types'
-import { Btn, Card, Modal, PageHeader, StatusChip, cx } from '../ui'
+import type { HardeningChange, HardeningLevel, HardeningStatus, SecurityFinding, SecurityReport, Severity } from '../../shared/ipc-types'
+import { Btn, Card, Modal, PageHeader, Segmented, StatusChip, cx } from '../ui'
 import { go, updateSettings, useApp } from '../app/store'
 import { useChanges } from './changes'
 
@@ -36,6 +36,8 @@ export function SecurityPage() {
   const [busy, setBusy] = useState(false)
   const ignored = useApp((s) => s.settings.ignoredFindings)
   const [review, setReview] = useState<SecurityFinding | null>(null)
+  const [hardening, setHardening] = useState<HardeningStatus | null>(null)
+  const [step, setStep] = useState<HardeningChange | 'adopt' | null>(null)
   const [fetching, setFetching] = useState<string | null>(null)
   async function downloadKev() {
     setFetching('Downloading…')
@@ -47,8 +49,9 @@ export function SecurityPage() {
     setBusy(true)
     setError(null)
     try {
-      const r = await window.simpleManager.securityReport()
+      const [r, h] = await Promise.all([window.simpleManager.securityReport(), window.simpleManager.hardeningStatus().catch(() => null)])
       setReport(r)
+      setHardening(h)
       return r
     } catch (e) {
       setError(`Couldn’t run the checks: ${(e as Error).message}`)
@@ -58,7 +61,7 @@ export function SecurityPage() {
   }
   useEffect(() => void load(), [])
 
-  const { working, act, view, list } = useChanges({ changes: report?.changes ?? [], load, busy, settled: () => setReview(null) })
+  const { working, act, view, list } = useChanges({ changes: report?.changes ?? [], load, busy, settled: () => (setReview(null), setStep(null)) })
 
   const ignore = (key: string, on: boolean) => void updateSettings({ ignoredFindings: on ? [...ignored.filter((k) => k !== key), key] : ignored.filter((k) => k !== key) })
   const shown = report?.findings.filter((f) => !ignored.includes(f.key)) ?? []
@@ -144,6 +147,7 @@ export function SecurityPage() {
               )}
             </Card>
           )}
+          {hardening && (hardening.own || hardening.firewallGui || !hardening.unavailable) && <HardeningCard h={hardening} choose={setStep} />}
           {report.drives && report.drives.length > 0 && (
             <Card title="Encryption" className="mb-3">
               <p className="mb-2 text-[12.5px] text-text-2">How each drive’s partitions are protected if the computer is lost or stolen: an encrypted one can’t be read without its passphrase or key.</p>
@@ -213,7 +217,134 @@ export function SecurityPage() {
           </dl>
         )}
       </Modal>
+      <HardeningReview step={step} h={hardening} working={working} close={() => setStep(null)} act={act} />
     </>
+  )
+}
+
+const LEVELS: { value: HardeningLevel; label: string }[] = [
+  { value: 'off', label: 'Off' },
+  { value: 'basic', label: 'Basic' },
+  { value: 'balanced', label: 'Balanced' },
+  { value: 'strict', label: 'Strict' }
+]
+// From Fedora Firewall GUI's level descriptions (data/dns_levels.py, encryption_levels.py), shortened
+const DNS: Record<HardeningLevel, [string, string]> = {
+  off: ['Fedora’s default: lookups go out unencrypted to the servers each network gives, and nothing checks the answers.', 'Nothing.'],
+  basic: ['Lookups are encrypted (DNS over TLS) when the server allows it, answers are checked (DNSSEC) when the domain is signed, and answers are cached.', 'Nothing: where a network can’t do either, lookups work as before.'],
+  balanced: ['Basic, plus this computer stops asking for and answering bare names on the local network (LLMNR and multicast DNS), a common way to trick computers on shared Wi-Fi.', 'Reaching other computers by a bare name or a .local name stops working, unless “Local network names” is on.'],
+  strict: ['Lookups must be encrypted and answers verified, or there is no answer.', 'Lookups fail on networks whose servers don’t offer DNS over TLS (choose a provider that does on the Network page), and on hotel and café sign-in pages; a few sites with broken DNSSEC fail too.']
+}
+const CRYPTO: Record<HardeningLevel, [string, string]> = {
+  off: ['The system crypto policy goes back to what it was before the first change, and the SSH server settings written for these levels are removed.', 'Nothing.'],
+  basic: ['Keeps the DEFAULT crypto policy. The SSH server refuses root logins and empty passwords, turns off X11 forwarding and allows three password tries.', 'Only logging in over SSH as root.'],
+  balanced: ['Crypto policy DEFAULT:NO-SHA1: SHA-1 signatures are refused everywhere. SSH as Basic with a 30-second login window, and password logins off if an SSH key is set up here (otherwise they stay on, so you can’t be locked out).', 'Servers still using SHA-1 certificates fail to connect.'],
+  strict: ['Crypto policy FUTURE: TLS 1.2 or later with forward-secret ciphers only, and RSA keys of 3072 bits or more. SSH limited to modern ciphers.', 'Older websites, VPN servers, mail servers, printers and SSH to older computers stop connecting.']
+}
+const NAMES = 'Names ending in .local (printers, other computers) are looked up, on the networks NetworkManager allows it for; this computer’s own name is never announced.'
+const label = (l: HardeningLevel) => LEVELS.find((x) => x.value === l)!.label
+
+function HardeningCard({ h, choose }: { h: HardeningStatus; choose: (c: HardeningChange | 'adopt') => void }) {
+  const ff = h.firewallGui
+  const now = h.own ?? ff ?? { dns: 'off' as const, localNames: false, crypto: 'off' as const, sshNote: null }
+  const locked = !!ff || !!h.unavailable
+  return (
+    <Card title="DNS protection, encryption and SSH" className="mb-3">
+      {ff ? (
+        <div role="note" className="mb-3 flex flex-wrap items-center gap-3 rounded-lg border border-[var(--st-warn)] p-2.5 text-[12.5px]">
+          <p className="min-w-0 flex-1">
+            Fedora Firewall GUI set these. Take them over to change them here: Simple Manager keeps the same settings under its own files, so nothing changes in effect.
+            {h.firewallGuiInstalled && ' Its administrator helper is still installed; uninstall Fedora Firewall GUI too.'}
+          </p>
+          {!h.unavailable && (
+            <Btn variant="primary" onClick={() => choose('adopt')}>
+              Take them over…
+            </Btn>
+          )}
+        </div>
+      ) : (
+        h.own?.adopted && <p className="mb-2 text-[12.5px] text-text-2">Taken over from Fedora Firewall GUI.</p>
+      )}
+      {h.unavailable && <p className="mb-2 text-[12.5px] text-text-2">{h.unavailable}</p>}
+      <dl className="grid grid-cols-[max-content_1fr] items-center gap-x-4 gap-y-3 text-[12.5px]">
+        <dt className="text-text-3">DNS protection</dt>
+        <dd>
+          {locked ? label(now.dns) : <Segmented label="DNS protection" value={now.dns} options={LEVELS} onChange={(v) => v !== now.dns && choose({ what: 'dns', level: v })} />}
+          <span className="block text-text-2">{DNS[now.dns][0]}</span>
+        </dd>
+        <dt className="text-text-3">Local network names</dt>
+        <dd>
+          {locked ? (now.localNames ? 'On' : 'Off') : <Segmented label="Local network names" value={now.localNames ? 'on' : 'off'} options={[{ value: 'off', label: 'Off' }, { value: 'on', label: 'On' }]} onChange={(v) => v === 'on' !== now.localNames && choose({ what: 'local-names', on: v === 'on' })} />}
+          {now.localNames && <span className="block text-text-2">{NAMES}</span>}
+        </dd>
+        <dt className="text-text-3">Encryption and SSH</dt>
+        <dd>
+          {locked ? label(now.crypto) : <Segmented label="Encryption and SSH" value={now.crypto} options={LEVELS} onChange={(v) => v !== now.crypto && choose({ what: 'crypto', level: v })} />}
+          <span className="block text-text-2">
+            {CRYPTO[now.crypto][0]}
+            {h.policy && ` Crypto policy now: ${h.policy}.`}
+          </span>
+          {now.sshNote && <span className="block text-text-3">{now.sshNote}</span>}
+        </dd>
+      </dl>
+    </Card>
+  )
+}
+
+function HardeningReview({ step, h, working, close, act }: { step: HardeningChange | 'adopt' | null; h: HardeningStatus | null; working: boolean; close: () => void; act: ReturnType<typeof useChanges>['act'] }) {
+  const adopt = step === 'adopt'
+  const c = adopt ? null : step
+  const [does, breaks] = !c ? ['', ''] : c.what === 'dns' ? DNS[c.level!] : c.what === 'crypto' ? CRYPTO[c.level!] : c.on ? [NAMES, 'Nothing.'] : ['Names ending in .local are no longer looked up at the Balanced and Strict levels.', 'Reaching printers and other computers by a .local name.']
+  const ff = h?.firewallGui
+  const title = adopt ? 'Take over Fedora Firewall GUI’s settings' : c?.what === 'dns' ? `DNS protection: ${label(c.level!)}` : c?.what === 'crypto' ? `Encryption and SSH: ${label(c.level!)}` : `Local network names: ${c?.on ? 'On' : 'Off'}`
+  const run = () => (adopt ? act(window.simpleManager.hardeningAdopt(), () => 'Done: Simple Manager has Fedora Firewall GUI’s settings now, unchanged. Its files were removed.') : c && act(window.simpleManager.hardeningSet(c), (r) => (r ? `Done: ${r.label}.${r.note ? ` ${r.note}` : ''}` : 'Nothing needed changing.')))
+  return (
+    <Modal
+      open={!!step}
+      onOpenChange={(o) => !o && !working && close()}
+      title={title}
+      footer={
+        <>
+          <Btn disabled={working} onClick={close}>
+            Cancel
+          </Btn>
+          <Btn variant="primary" disabled={working} onClick={() => void run()}>
+            {working && <Loader2 className="size-3.5 animate-spin" />}
+            {working ? 'Changing…' : adopt ? 'Take over' : 'Change'}
+          </Btn>
+        </>
+      }
+    >
+      <dl aria-label="What this does" className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-2 text-[12.5px]">
+        {adopt && ff ? (
+          <>
+            <dt className="text-text-3">What changes</dt>
+            <dd className="leading-relaxed">
+              Nothing in effect. DNS protection stays {label(ff.dns)}
+              {ff.localNames ? ' with local network names on' : ''}, and encryption and SSH stay {label(ff.crypto)}. Simple Manager writes the same settings under its own file names and removes Fedora Firewall GUI’s, then checks that systemd-resolved reports the same settings; if anything differs, it puts everything back.
+            </dd>
+            <dt className="text-text-3">Refused if</dt>
+            <dd className="leading-relaxed">One of its files was edited by hand, or the crypto policy was changed since. Then nothing changes.</dd>
+            <dt className="text-text-3">Afterwards</dt>
+            <dd className="leading-relaxed">Change the levels here; “Off” puts back the crypto policy from before Fedora Firewall GUI ({ff.previousPolicy ?? 'DEFAULT'}). Networks it set to use a DNS provider keep it: change those on the Network page.</dd>
+          </>
+        ) : (
+          <>
+            <dt className="text-text-3">What changes</dt>
+            <dd className="leading-relaxed">{does}</dd>
+            <dt className="text-text-3">May stop working</dt>
+            <dd className="leading-relaxed">{breaks}</dd>
+            <dt className="text-text-3">Undo</dt>
+            <dd className="leading-relaxed">
+              From “Changes made here” on this page.{c?.what === 'dns' && c.level === 'strict' ? ' It also reverts by itself after 60 seconds unless you keep it, in case lookups stop working.' : ''}
+              {c?.what === 'crypto' ? ' Programs pick up a new crypto policy when they start, so restart when convenient.' : ''}
+            </dd>
+          </>
+        )}
+        <dt className="text-text-3">Password</dt>
+        <dd className="leading-relaxed">Needs administrator rights: your system asks for an administrator password. These settings apply to everyone on this computer.</dd>
+      </dl>
+    </Modal>
   )
 }
 

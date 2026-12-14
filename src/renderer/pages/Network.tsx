@@ -115,9 +115,9 @@ export function NetworkPage() {
                 {r.fallback.length > 0 && <Item name="When no network has servers">{r.fallback.join(', ')}</Item>}
                 <Item name="Settings from">
                   {d.dropins.length ? d.dropins.map((f) => `/etc/systemd/resolved.conf.d/${f}`).join(', ') : '/etc/systemd/resolved.conf and the defaults'}
-                  {d.firewallGui?.level && (
+                  {d.level && (
                     <span className="block text-text-2">
-                      Fedora Firewall GUI’s “{d.firewallGui.level}” DNS level{d.firewallGui.localNames ? ', with local network names on' : ''}. Simple Manager leaves its files alone; change them there.
+                      {d.level.byFirewallGui ? 'Fedora Firewall GUI’s' : 'The'} “{d.level.dns}” DNS protection level{d.level.localNames ? ', with local network names on' : ''}. {d.level.byFirewallGui ? 'Take it over in the Security Center to change it here.' : 'Change it in the Security Center.'}
                     </span>
                   )}
                 </Item>
@@ -215,7 +215,7 @@ export function NetworkPage() {
         <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-2 text-[12.5px]">
           <Item name="What changes">{chosen && chosen.ipv4.length + chosen.ipv6.length === 0 ? `This computer asks the servers “${review?.name}” offers again.` : `This computer asks ${chosen ? chosen.label.split(' — ')[0] : 'the provider you choose'} instead of the servers “${review?.name}” offers, now and whenever it joins this network. The provider sees every name looked up.`}</Item>
           <Item name="Undo">It goes back by itself after 60 seconds unless you keep it, in case lookups stop working. Later, Restore under “Changes made here”. Only at the computer: from a remote session it couldn’t undo itself.</Item>
-          {d?.firewallGui && <Item name="Fedora Firewall GUI">It’s set up here too. If it chose this network’s servers, it sets them again the next time you change its DNS provider or level.</Item>}
+          {d?.firewallGuiInstalled && <Item name="Fedora Firewall GUI">It’s set up here too. If it chose this network’s servers, it sets them again the next time you change its DNS provider or level.</Item>}
           <Item name="Password">{NM_ADMIN}</Item>
         </dl>
       </Modal>
