@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { execFileSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { launch, quit, stubSaveDialog, tempDir } from './helpers'
 
@@ -213,7 +213,7 @@ test('security center: read-only checks with every finding explained, ignore and
   // something was checked, and what wasn't is said, so "no findings" is never read as "secure"
   expect(r.checked.length, seen).toBeGreaterThan(0)
   await expect(checked.getByRole('list', { name: 'Not checked yet' })).toContainText('Accounts (administrators, guest, automatic login)')
-  expect(r.notChecked).toContain('known vulnerable software (security updates for system packages are marked in Updates)')
+  expect(r.notChecked.some((c) => c.startsWith('known vulnerable software that has no update waiting')), seen).toBe(true)
   if (process.platform === 'linux') {
     const info = await page.evaluate(() => window.simpleManager.systemInfo())
     if (info.firewall.backend === 'firewalld' && info.firewall.running) expect(r.checked).toContain('firewall zones, open services and SSH (Fedora Firewall GUI’s rules)')
@@ -244,6 +244,30 @@ test('security center: read-only checks with every finding explained, ignore and
     await expect(list.getByRole('listitem')).toHaveCount(r.findings.length)
   } else await expect(page.getByRole('status')).toContainText('No findings')
   if (shots) await page.screenshot({ path: path.join(shots, 'security.png') })
+  await quit(app)
+})
+
+test('security center: updates waiting checked against a downloaded copy of CISA’s list (no download here)', async () => {
+  const userData = tempDir('sm-profile-')
+  mkdirSync(userData, { recursive: true })
+  writeFileSync(path.join(userData, 'kev.json'), JSON.stringify({ version: '2026.12.11', released: '2026-12-11T20:18:40.565Z', fetchedAt: Date.now(), entries: { 'CVE-2026-53655': { name: 'node-tar File Smuggling', added: '2026-12-10' } } }))
+  const { app, page } = await launch({ userData })
+  await nav(page, 'Security Center').click()
+  await expect(page.getByRole('region', { name: 'What was checked' })).toBeVisible({ timeout: 60_000 })
+  const r = await page.evaluate(() => window.simpleManager.securityReport())
+  const info = await page.evaluate(() => window.simpleManager.systemInfo())
+  const seen = JSON.stringify({ exploited: r.exploited, checked: r.checked, problems: r.problems })
+  if (info.packageManagers.some((t) => t.id === 'dnf5')) {
+    expect(r.exploited, seen).toEqual({ catalog: { version: '2026.12.11', released: '2026-12-11T20:18:40.565Z', fetchedAt: expect.any(Number) } })
+    // this machine's real dnf5 lists, read from its cache: checked, or why not
+    expect(r.checked.some((c) => c.startsWith('Updates waiting against CISA’s list of exploited vulnerabilities (Dec 11, 2026)')) || r.problems.some((p) => p.includes('dnf5')), seen).toBe(true)
+    const card = page.getByRole('region', { name: 'Vulnerabilities attackers are using' })
+    await expect(card).toContainText('version 2026.12.11')
+    await expect(card.getByRole('button', { name: 'Download it again' })).toBeVisible()
+  } else {
+    expect(r.exploited, seen).toBeNull()
+    await expect(page.getByRole('region', { name: 'Vulnerabilities attackers are using' })).toHaveCount(0)
+  }
   await quit(app)
 })
 

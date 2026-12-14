@@ -36,6 +36,13 @@ export function SecurityPage() {
   const [busy, setBusy] = useState(false)
   const ignored = useApp((s) => s.settings.ignoredFindings)
   const [review, setReview] = useState<SecurityFinding | null>(null)
+  const [fetching, setFetching] = useState<string | null>(null)
+  async function downloadKev() {
+    setFetching('Downloading…')
+    const r = await window.simpleManager.securityDownloadKev().catch((e: Error) => ({ ok: false as const, message: e.message }))
+    setFetching(r.ok ? null : r.message)
+    if (r.ok) await load()
+  }
   async function load() {
     setBusy(true)
     setError(null)
@@ -118,6 +125,25 @@ export function SecurityPage() {
             <h3 className="mt-3 text-[12.5px] font-semibold text-text-2">Not checked yet</h3>
             <Items label="Not checked yet" items={report.notChecked} />
           </Card>
+          {report.exploited && (
+            <Card title="Vulnerabilities attackers are using" className="mb-3">
+              <p className="mb-2 text-[12.5px] text-text-2">
+                CISA, the US cybersecurity agency, lists vulnerabilities it has seen used in attacks. Simple Manager checks the security updates waiting for this computer against it. Downloading the list (about 2 MB from cisa.gov) sends nothing about this computer: the check is made here. It covers only flaws with an update waiting.
+              </p>
+              <div className="flex flex-wrap items-center gap-3 text-[12.5px]">
+                <span>{report.exploited.catalog ? `List of ${new Date(report.exploited.catalog.released).toLocaleDateString(undefined, { timeZone: 'UTC' })} (version ${report.exploited.catalog.version}), downloaded ${new Date(report.exploited.catalog.fetchedAt).toLocaleString()}.` : 'Not downloaded yet.'}</span>
+                <Btn size="sm" disabled={fetching === 'Downloading…'} onClick={() => void downloadKev()}>
+                  {fetching === 'Downloading…' && <Loader2 className="size-3.5 animate-spin" />}
+                  {report.exploited.catalog ? 'Download it again' : 'Download CISA’s list'}
+                </Btn>
+              </div>
+              {fetching && fetching !== 'Downloading…' && (
+                <p role="alert" className="mt-2 text-[12.5px]">
+                  {fetching}
+                </p>
+              )}
+            </Card>
+          )}
           {report.drives && report.drives.length > 0 && (
             <Card title="Encryption" className="mb-3">
               <p className="mb-2 text-[12.5px] text-text-2">How each drive’s partitions are protected if the computer is lost or stolen: an encrypted one can’t be read without its passphrase or key.</p>

@@ -617,7 +617,17 @@ export interface SecurityReport {
   changes: SecurityChange[]
   /** Every drive and how its partitions are protected (lsblk); null where that isn't read. */
   drives: Drive[] | null
+  /** CISA's list of exploited vulnerabilities, where updates can be matched against it (dnf5): the copy downloaded, or
+   * null for none yet. Null altogether where it isn't used. */
+  exploited: { catalog: KevStatus | null } | null
   checkedAt: number
+}
+
+export interface KevStatus {
+  version: string
+  /** ISO date CISA released it. */
+  released: string
+  fetchedAt: number
 }
 
 export interface Drive {
@@ -655,6 +665,7 @@ export interface SimpleManagerApi {
   firewallNetworkZone(change: NetworkZone): Promise<SecurityOutcome>
   dnsStatus(): Promise<Checked<DnsStatus>>
   dnsSetProvider(choice: DnsChoice): Promise<SecurityOutcome>
+  securityDownloadKev(): Promise<Checked<KevStatus>>
   privacyStatus(): Promise<PrivacyStatus>
   privacySet(change: { name: PrivacyName; on: boolean }): Promise<SecurityOutcome>
   /** Asks for the administrator password, then reads the nftables ruleset (installed rpm/deb only). */

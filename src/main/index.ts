@@ -11,6 +11,7 @@ import { checkForUpdates, installIfRequested, scheduleUpdateCheck } from './upda
 import * as changes from './changes'
 import * as dns from './dns'
 import * as privacy from './privacy'
+import * as kev from './kev'
 import * as firewall from './firewall'
 import * as security from './security'
 import * as apps from './apps'
@@ -145,6 +146,7 @@ function registerIpc() {
   handle('firewall:networkZone', (_e, c: unknown) => firewall.networkZone(c))
   handle('dns:status', () => dns.status())
   handle('dns:setProvider', (_e, c: unknown) => dns.setProvider(c))
+  handle('security:downloadKev', () => kev.download())
   handle('privacy:status', () => privacy.status())
   handle('privacy:set', (_e, c: unknown) => privacy.set(c))
   handle('security:report', () => security.report())

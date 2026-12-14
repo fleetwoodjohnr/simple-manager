@@ -4,11 +4,12 @@
 // undone, and one that could cut a connection into this computer reverts by itself unless kept.
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
-import type { Drive, SecurityFinding, SecurityFix, SecurityOutcome, SecurityReport, Severity, SystemInfo } from '../shared/ipc-types'
+import type { Drive, KevStatus, SecurityFinding, SecurityFix, SecurityOutcome, SecurityReport, Severity, SystemInfo } from '../shared/ipc-types'
 import { firewallFinding, macFinding, secureBootFinding } from '../shared/status'
 import * as activity from './activity'
 import * as changes from './changes'
 import { runTool } from './exec'
+import * as kev from './kev'
 import { detect } from './platform/detect'
 import { call } from './sidecar'
 
@@ -203,6 +204,18 @@ export const ADVICE: Record<string, Advice> = {
     admin: 'No.',
     restart: 'No.',
     reversible: 'Yes.'
+  },
+  exploited: {
+    source: 'CISA’s catalog of Known Exploited Vulnerabilities (the copy you downloaded), matched against the CVEs your distribution’s security advisories name.',
+    why: 'These updates fix vulnerabilities that CISA has seen attackers use, not just ones that could be used.',
+    risk: 'Until they’re installed, this computer is open to attacks already in use.',
+    recommended: 'Install these updates now (Updates).',
+    benefit: 'Closes holes that are being attacked.',
+    compatibility: 'As with any update; some need a restart.',
+    performance: 'None.',
+    admin: 'Yes: installing system updates asks for an administrator password.',
+    restart: 'Some do (the kernel, for instance): Updates says which.',
+    reversible: 'Older versions can usually be put back with your package manager, but that brings the hole back.'
   },
   'auto-updates-off': {
     source: OWN,
@@ -473,10 +486,32 @@ function detected(info: SystemInfo, firewalld: boolean): Part {
   return p
 }
 
+const day = (iso: string) => new Date(iso).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' })
+
+/** The security updates waiting, against CISA's list of exploited vulnerabilities, if you downloaded it. */
+async function exploited(): Promise<{ part: Part; catalog: KevStatus | null }> {
+  const p = part()
+  const c = await kev.cached()
+  if (!c) return { part: { ...p, notChecked: ['whether updates waiting fix vulnerabilities attackers are using (download CISA’s list below)'] }, catalog: null }
+  const catalog = { version: c.version, released: c.released, fetchedAt: c.fetchedAt }
+  const adv = await kev.waiting()
+  if (!adv) return { part: { ...p, problems: ['The security updates waiting couldn’t be read from dnf5’s cached lists, so they weren’t checked against CISA’s list. Checking for updates (Updates) refreshes those lists.'] }, catalog }
+  const hits = adv.map((a) => ({ ...a, known: a.cves.filter((x) => c.entries[x]) })).filter((a) => a.known.length)
+  const unnamed = adv.filter((a) => !a.cves.length).length
+  const n = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`
+  p.checked.push(`Updates waiting against CISA’s list of exploited vulnerabilities (${day(c.released)}): ${adv.length ? `${n(adv.length, 'security advisory', 'security advisories')}${unnamed ? `, ${unnamed} naming no CVE, so not matched` : ''}` : 'no security updates waiting'}`)
+  if (Date.now() - c.fetchedAt > 7 * 86_400_000) p.problems.push(`CISA’s list was downloaded on ${day(new Date(c.fetchedAt).toISOString())}; download it again for vulnerabilities added since.`)
+  if (hits.length) {
+    const detail = hits.map((a) => `${a.title || a.id}: ${a.known.map((x) => `${x}${c.entries[x].name ? ` (${c.entries[x].name})` : ''}`).join(', ')}`).join('; ')
+    p.findings.push(finding('exploited', 'critical', `${n(hits.length, 'update waiting fixes', 'updates waiting fix')} vulnerabilities attackers are using`, detail.slice(0, 2000), `Read from dnf5’s security advisories (cached lists) and CISA’s list of ${day(c.released)}, version ${c.version}.`))
+  }
+  return { part: p, catalog }
+}
+
 const ALWAYS_LATER = [
   'accounts (administrators, guest, automatic login)',
   'which listening programs other computers can reach: the Firewall page lists them, but they aren’t judged here yet',
-  'known vulnerable software (security updates for system packages are marked in Updates)',
+  'known vulnerable software that has no update waiting, or that isn’t a system package (Flatpaks, GitHub apps); checking it would mean sending your list of software to an outside service',
   'DNS encryption, DNS leaks and VPN',
   'startup entries and browser extensions'
 ]
@@ -503,8 +538,10 @@ export async function report(): Promise<SecurityReport> {
     parts.push(p)
   } else if (info.os.family === 'linux') parts.push({ ...part(), notChecked: ['which services the firewall lets in, and whether the SSH server can be reached (read through firewalld only so far)'] })
   if (info.os.family === 'linux') parts.push(await linuxChecks(info))
+  const exploitedList = info.packageManagers.some((t) => t.id === 'dnf5') ? await exploited() : null
+  if (exploitedList) parts.push(exploitedList.part)
   const findings = parts.flatMap((p) => p.findings).sort((a, b) => SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity) || a.title.localeCompare(b.title))
   const strs = (k: 'checked' | 'notChecked' | 'problems') => parts.flatMap((p) => p[k])
   for (const f of findings) f.fix = fixFor(f.key, info)
-  return { findings, checked: strs('checked'), notChecked: [...strs('notChecked'), ...OS_LATER[info.os.family], ...ALWAYS_LATER], problems: strs('problems'), changes: await changes.list(), drives: info.os.family === 'linux' ? await drives() : null, checkedAt: Date.now() }
+  return { findings, checked: strs('checked'), notChecked: [...strs('notChecked'), ...OS_LATER[info.os.family], ...ALWAYS_LATER], problems: strs('problems'), changes: await changes.list(), drives: info.os.family === 'linux' ? await drives() : null, exploited: exploitedList && { catalog: exploitedList.catalog }, checkedAt: Date.now() }
 }
