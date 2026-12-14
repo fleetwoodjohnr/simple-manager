@@ -543,7 +543,7 @@ VERBS = {"version": None, "nft-state": None, "dns-level": LEVELS, "local-names":
 def main(argv):
     verb = argv[1] if len(argv) > 1 else None
     if verb not in VERBS:
-        return fail("usage: simple-manager-helper " + " | ".join(VERBS))
+        return fail("unknown verb; usage: simple-manager-helper " + " | ".join(VERBS))
     choices = VERBS[verb]
     # The whole trust boundary: a verb, and for some an id from a fixed list, checked before anything else
     if len(argv) != (3 if choices else 2) or (choices and argv[2] not in choices):
