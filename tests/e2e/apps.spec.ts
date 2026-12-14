@@ -11,7 +11,7 @@ test('applications lists what is installed, on every system', async () => {
   const { app, page } = await launch()
   await page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: /^Applications/ }).click()
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Applications')
-  await page.getByRole('radio', { name: 'Everything' }).click()
+  await page.getByRole('radio', { name: 'Everything' }).click({ timeout: 120_000 }) // shown once the scan is done: slow on Windows runners
   // sm-native ran: a CI runner or a desktop always has something installed
   await expect(page.getByRole('list', { name: 'Installed apps' }).getByRole('button').first()).toBeVisible({ timeout: 120_000 })
   await expect(page.getByRole('alert')).toHaveCount(0)

@@ -4,7 +4,7 @@
 //  - a small, fixed environment, so the user's aliases, LD_PRELOAD or PYTHONPATH can't change what runs;
 //  - every call has a timeout.
 import { execFile } from 'node:child_process'
-import { existsSync, statSync } from 'node:fs'
+import { existsSync, lstatSync, statSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
@@ -34,6 +34,13 @@ function inDirs(name: string, dirs: string[]): string | null {
       const p = path.join(d, name + e)
       try {
         if (existsSync(p) && statSync(p).isFile()) return p
+      } catch {
+        /* unreadable: skip */
+      }
+      // An app execution alias (WindowsApps\winget.exe) points into a folder only Windows may read, so following it
+      // fails: its own entry is the evidence. WindowsApps is the system's per-user folder for these aliases.
+      try {
+        if (isWin && path.basename(d) === 'WindowsApps' && lstatSync(p, { throwIfNoEntry: false })?.isDirectory() === false) return p
       } catch {
         /* unreadable: skip */
       }
