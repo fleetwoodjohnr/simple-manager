@@ -1,0 +1,446 @@
+// Storage & Cleanup (spec §19). What uses the space (a scan of your home folder in a worker thread: storage-scan.ts), and
+// cleanup in the spec's four classes, conservative by design (docs/CLEANUP_SAFETY.md):
+//  - Verified safe: only Simple Manager's own leftover downloads;
+//  - Regenerable: known caches, and folders their program tagged as caches (CACHEDIR.TAG). Rebuilt when needed;
+//  - Requires review: old downloads and installer files in Downloads, duplicate copies, the Trash;
+//  - Protected: everything else, never suggested.
+// Nothing is deleted outright: items go to the Trash (restorable from Files until it is emptied), each checked again
+// just before. Emptying the Trash is the one irreversible step, asked for separately. Every run is kept in a manifest.
+import { shell } from 'electron'
+import { promises as fs, type Stats } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import type { Worker } from 'node:worker_threads'
+import type { CleanupItem, CleanupRun, DirView, DupGroupView, StorageStatus } from '../shared/ipc-types'
+import * as activity from './activity'
+import { downloads as ownDownloads } from './github'
+import { type DupGroup, type ScanResult, sameBytes } from './storage-scan'
+import createWorker from './storage-worker?nodeWorker'
+import { atomicWrite, readJson, userFile } from './store'
+
+const home = () => os.homedir()
+const dataHome = () => process.env.XDG_DATA_HOME || path.join(home(), '.local', 'share')
+const trashDir = () => path.join(dataHome(), 'Trash')
+
+// ---------- Drives and history ----------
+
+const REAL_FS = new Set(['ext2', 'ext3', 'ext4', 'xfs', 'btrfs', 'f2fs', 'vfat', 'exfat', 'ntfs', 'ntfs3', 'fuseblk', 'zfs', 'bcachefs', 'jfs', 'reiserfs', 'hfsplus', 'apfs'])
+
+export function realMounts(mounts: string): { mount: string; type: string }[] {
+  return mounts
+    .split('\n')
+    .map((l) => l.split(' '))
+    .filter((f) => f.length > 3 && REAL_FS.has(f[2]))
+    .map((f) => ({ mount: f[1].replace(/\\040/g, ' '), type: f[2] }))
+}
+
+async function drives(): Promise<StorageStatus['drives']> {
+  const list = process.platform === 'linux' ? realMounts(await fs.readFile('/proc/self/mounts', 'utf8').catch(() => '')) : [{ mount: process.platform === 'win32' ? path.parse(process.env.SystemRoot || 'C:\\').root : '/', type: '' }]
+  const seen = new Set<string>()
+  const out: StorageStatus['drives'] = []
+  for (const m of list) {
+    const s = await fs.statfs(m.mount).catch(() => null)
+    if (!s || !s.blocks) continue
+    const key = `${s.type}:${s.blocks}:${s.bfree}`
+    if (seen.has(key)) continue // btrfs subvolumes of one filesystem
+    seen.add(key)
+    out.push({ mount: m.mount, type: m.type, total: s.blocks * s.bsize, free: s.bavail * s.bsize })
+  }
+  return out
+}
+
+const HISTORY = () => userFile('storage-history.json')
+/** One reading a day of each drive's used space, kept for 400 days. */
+async function history(now: StorageStatus['drives']): Promise<StorageStatus['history']> {
+  const day = new Date().toISOString().slice(0, 10)
+  const raw = await readJson<unknown>(HISTORY(), [])
+  const list = (Array.isArray(raw) ? raw : []).filter((h): h is StorageStatus['history'][number] => typeof h?.day === 'string' && typeof h.used === 'object' && h.used !== null)
+  if (list.at(-1)?.day !== day && now.length) {
+    list.push({ day, used: Object.fromEntries(now.map((d) => [d.mount, d.total - d.free])) })
+    await atomicWrite(HISTORY(), JSON.stringify(list.slice(-400)))
+  }
+  return list.slice(-400)
+}
+
+// ---------- Scanning ----------
+
+let last: ScanResult | null = null
+let running: { worker: Worker; progress: { done: number; of: number }; kind: 'scan' | 'dups' } | null = null
+
+function inWorker<T>(data: unknown, kind: 'scan' | 'dups'): Promise<T> {
+  if (running) return Promise.reject(new Error('A scan is already running.'))
+  return new Promise<T>((resolve, reject) => {
+    const worker = createWorker({ workerData: data })
+    running = { worker, progress: { done: 0, of: 0 }, kind }
+    const finish = () => {
+      running = null
+      void worker.terminate()
+    }
+    worker.on('message', (m: { type: string; done?: number; of?: number; result?: T; message?: string }) => {
+      if (m.type === 'progress' && running) running.progress = { done: m.done ?? 0, of: m.of ?? 0 }
+      else if (m.type === 'done') (finish(), resolve(m.result as T))
+      else if (m.type === 'error') (finish(), reject(new Error(m.message)))
+    })
+    worker.on('error', (e) => (finish(), reject(e)))
+    worker.on('exit', (code) => running?.worker === worker && (finish(), reject(new Error(`The scan stopped (${code}).`))))
+  })
+}
+
+export const progress = () => (running ? { kind: running.kind, ...running.progress } : null)
+export function stop(): void {
+  running?.worker.postMessage('stop')
+}
+
+export async function scanHome(): Promise<{ ok: true } | { ok: false; message: string }> {
+  try {
+    last = await inWorker<ScanResult>({ job: 'scan', root: home() }, 'scan')
+    activity.record('storage', 'Scan your home folder', 'info', `${last.totals.files} files, ${last.totals.dirs} folders`)
+    return { ok: true }
+  } catch (e) {
+    return { ok: false, message: (e as Error).message }
+  }
+}
+
+/** A folder's contents from the last scan: its subfolders and biggest files, for the treemap and the folder list. */
+export function dir(rel: unknown): DirView | null {
+  if (!last || typeof rel !== 'string' || !(rel in last.dirs)) return null
+  const n = last.dirs[rel]
+  const kids = n.dirs.map((name) => {
+    const r = rel ? path.join(rel, name) : name
+    const c = last!.dirs[r]
+    return { name, rel: r, size: c.size, alloc: c.alloc, files: c.files, folder: true }
+  })
+  const files = n.top.map((f) => ({ name: f.name, rel: null, size: f.size, alloc: f.alloc, files: 1, folder: false }))
+  const shown = files.reduce((a, f) => a + f.alloc, 0)
+  const rest = n.ownAlloc - shown
+  return {
+    rel,
+    path: rel ? path.join(last.root, rel) : last.root,
+    size: n.size,
+    alloc: n.alloc,
+    files: n.files,
+    items: [...kids, ...files, ...(rest > 0 ? [{ name: 'Smaller files', rel: null, size: rest, alloc: rest, files: 0, folder: false }] : [])]
+      .filter((i) => i.alloc > 0)
+      .sort((a, b) => b.alloc - a.alloc)
+  }
+}
+
+// ---------- Cleanup ----------
+
+interface Known {
+  key: string
+  rel: string
+  name: string
+  what: string
+  performance: string
+  functionality: string
+  /** Processes whose running makes cleaning unsafe (they hold the cache open). */
+  app?: { name: string; process: RegExp }
+}
+const SHADERS = { performance: 'Games and 3D apps may stutter briefly the first time they draw things again, while the shaders are compiled again.', functionality: 'None.' }
+const DOWNLOADED = (tool: string) => ({ performance: `${tool} downloads what it needs again, the next time it needs it.`, functionality: 'None; installed programs and projects keep working.' })
+export const KNOWN: Known[] = [
+  { key: 'thumbnails', rel: '.cache/thumbnails', name: 'Thumbnails', what: 'Small previews of your pictures, videos and documents.', performance: 'Files and the file chooser show previews a little more slowly until they’re made again.', functionality: 'None.' },
+  { key: 'mesa', rel: '.cache/mesa_shader_cache', name: 'Graphics shader cache (Mesa)', what: 'Graphics programs compiled for your graphics chip.', ...SHADERS },
+  { key: 'mesa-db', rel: '.cache/mesa_shader_cache_db', name: 'Graphics shader cache (Mesa, database)', what: 'Graphics programs compiled for your graphics chip.', ...SHADERS },
+  { key: 'nvidia', rel: '.cache/nvidia', name: 'Graphics shader cache (NVIDIA)', what: 'Graphics programs compiled for your graphics chip.', ...SHADERS },
+  { key: 'pip', rel: '.cache/pip', name: 'pip’s download cache', what: 'Python packages pip downloaded.', ...DOWNLOADED('pip') },
+  { key: 'npm', rel: '.npm/_cacache', name: 'npm’s download cache', what: 'JavaScript packages npm downloaded.', ...DOWNLOADED('npm') },
+  { key: 'yarn', rel: '.cache/yarn', name: 'Yarn’s download cache', what: 'JavaScript packages Yarn downloaded.', ...DOWNLOADED('Yarn') },
+  { key: 'cargo', rel: '.cargo/registry/cache', name: 'Cargo’s download cache', what: 'Rust crates cargo downloaded (their unpacked source stays).', ...DOWNLOADED('cargo') },
+  { key: 'go', rel: '.cache/go-build', name: 'Go’s build cache', what: 'Compiled Go packages.', performance: 'The next Go build takes longer.', functionality: 'None.' }
+]
+/** Browser caches, per profile: [folder pattern under home, browser, its processes]. */
+const BROWSERS: [RegExp, string, RegExp][] = [
+  [/^(\.var\/app\/org\.mozilla\.firefox\/)?\.?cache\/mozilla\/firefox\/[^/]+\/cache2$/, 'Firefox', /^(firefox|firefox-bin|GeckoMain)$/],
+  [/^(\.var\/app\/com\.google\.Chrome\/)?\.?cache\/google-chrome\/[^/]+\/(Cache|Code Cache|GPUCache)$/, 'Google Chrome', /^(chrome|google-chrome)$/],
+  [/^(\.var\/app\/org\.chromium\.Chromium\/)?\.?cache\/chromium\/[^/]+\/(Cache|Code Cache|GPUCache)$/, 'Chromium', /^(chromium|chromium-browser)$/],
+  [/^(\.var\/app\/com\.brave\.Browser\/)?\.?cache\/BraveSoftware\/Brave-Browser\/[^/]+\/(Cache|Code Cache|GPUCache)$/, 'Brave', /^(brave|brave-browser)$/],
+  [/^(\.var\/app\/com\.microsoft\.Edge\/)?\.?cache\/microsoft-edge\/[^/]+\/(Cache|Code Cache|GPUCache)$/, 'Microsoft Edge', /^msedge$/]
+]
+const INSTALLER = /\.(rpm|deb|iso|exe|msi|dmg|pkg|flatpakref|run)$/i
+const OLD_DAYS = 90
+const INSIGHTS: [string, string[]][] = [
+  ['Virtual machines', ['.local/share/gnome-boxes/images', '.var/app/org.gnome.Boxes/data/gnome-boxes/images', '.local/share/libvirt/images', 'VirtualBox VMs']],
+  ['Containers (Podman, Toolbx, Distrobox)', ['.local/share/containers/storage']],
+  ['Flatpak apps installed for you', ['.local/share/flatpak']],
+  ['Development tools', ['.rustup', '.cargo', '.npm', '.local/share/pnpm', 'go', '.m2', '.gradle', '.local/share/virtualenvs', '.pyenv', '.nvm']],
+  ['Steam games', ['.local/share/Steam', '.var/app/com.valvesoftware.Steam']]
+]
+
+async function processNames(): Promise<Set<string>> {
+  const names = new Set<string>()
+  if (process.platform !== 'linux') return names
+  for (const p of (await fs.readdir('/proc').catch(() => [] as string[])).filter((p) => /^\d+$/.test(p))) {
+    const c = await fs.readFile(`/proc/${p}/comm`, 'utf8').catch(() => null)
+    if (c) names.add(c.trim())
+  }
+  return names
+}
+
+/** Your Downloads folder, or null when it isn't a real folder strictly inside home (xdg-user-dirs turns a folder off by
+ * pointing it at home itself: its contents would then be your whole home). */
+async function downloadsDir(): Promise<string | null> {
+  const conf = await fs.readFile(path.join(process.env.XDG_CONFIG_HOME || path.join(home(), '.config'), 'user-dirs.dirs'), 'utf8').catch(() => '')
+  const m = conf.match(/^XDG_DOWNLOAD_DIR="([^"\n]*)"/m)
+  const d = path.resolve(m ? m[1].replace(/^\$HOME/, home()) : path.join(home(), 'Downloads'))
+  return (await safePath(d)) === null && (await fs.lstat(d)).isDirectory() ? d : null
+}
+
+const rel = (p: string) => path.relative(home(), p)
+/** What identifies a file as the one you reviewed: device, inode, size and time changed. */
+const stampOf = (st: Stats) => `${st.dev}:${st.ino}:${st.size}:${st.mtimeMs}`
+const space = (st: Stats) => (process.platform === 'win32' ? st.size : st.blocks * 512)
+
+/** Folders whose program marked them a cache (CACHEDIR.TAG) are offered only in your own folders, never inside app data
+ * (a hidden folder on the way: container image layers and installed tools carry the tag too), and never a Python
+ * environment, which may hold packages installed by hand. */
+export const taggedOk = (r: string) => !path.dirname(r).split('/').some((p) => p.startsWith('.') || p === 'node_modules') && !/^\.?venv$/.test(path.basename(r))
+
+/** The cleanup list, worked out now from the last scan and the files as they are. Paths are never taken from the page.
+ * Linux only for now: the caches it knows are where Linux programs keep them. */
+export async function items(): Promise<CleanupItem[]> {
+  if (process.platform !== 'linux') return []
+  const out: CleanupItem[] = []
+  const procs = await processNames()
+  // Verified safe: Simple Manager's own downloads left behind (closed between download and install). Any it still
+  // uses are under 15 minutes old.
+  const own = ownDownloads()
+  for (const f of await fs.readdir(own).catch(() => [] as string[])) {
+    const p = path.join(own, f)
+    const st = await fs.lstat(p).catch(() => null)
+    if (!st?.isFile() || Date.now() - st.mtimeMs < 24 * 3600_000) continue
+    out.push({ id: `own:${f}`, class: 'safe', name: f, path: p, bytes: space(st), found: 'A file Simple Manager downloaded for an install or update and didn’t remove (it was closed before it could).', why: 'Simple Manager deletes its downloads once they’re installed or after 15 minutes unused; this one is over a day old, so nothing uses it.', performance: 'None.', functionality: 'None. It’s downloaded again if ever needed.', recovery: 'Moved to the Trash.', blockedBy: null, stamp: stampOf(st) })
+  }
+  if (!last) return out
+  const found: CleanupItem[] = []
+  for (const k of KNOWN) {
+    const b = last.dirs[k.rel]?.alloc
+    if (b) found.push({ id: `cache:${k.key}`, class: 'regenerable', name: k.name, path: path.join(home(), k.rel), bytes: b, found: k.what, why: 'A cache: the program that made it makes it again when it needs it.', performance: k.performance, functionality: k.functionality, recovery: 'Moved to the Trash; the program starts a new one.', blockedBy: null, stamp: null })
+  }
+  const tagged: [string, number][] = []
+  for (const [r, n] of Object.entries(last.dirs)) {
+    if (n.cacheTag && r && taggedOk(r)) tagged.push([r, n.alloc])
+    const browser = BROWSERS.find(([re]) => re.test(r))
+    if (!browser) continue
+    const open = [...procs].some((p) => browser[2].test(p))
+    found.push({ id: `browser:${r}`, class: 'regenerable', name: `${browser[1]} cache (${path.basename(r)})`, path: path.join(home(), r), bytes: n.alloc, found: `Copies of web pages and files ${browser[1]} downloaded, kept to load sites faster.`, why: 'A cache: the browser fills it again as you browse. Your bookmarks, passwords, history and sign-ins are kept elsewhere and aren’t touched.', performance: 'Sites you visit load a little more slowly the first time again.', functionality: 'None.', recovery: 'Moved to the Trash; the browser starts a new one.', blockedBy: open ? `${browser[1]} is open: close it first, so it isn’t using the cache while it’s moved.` : null, stamp: null })
+  }
+  // The outermost tagged folders, not overlapping anything listed already.
+  const near = (a: string, b: string) => a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`)
+  for (const [r, b] of tagged) {
+    if (found.some((o) => near(rel(o.path), r)) || tagged.some(([t]) => t !== r && r.startsWith(`${t}/`))) continue
+    found.push({ id: `tag:${r}`, class: 'regenerable', name: r, path: path.join(home(), r), bytes: b, found: 'A folder its program marked as a cache (CACHEDIR.TAG), such as a project’s build output.', why: 'The program that made it declares it can be made again.', performance: 'The next build in that project takes longer.', functionality: 'Programs built into this folder stop working until you build them again.', recovery: 'Moved to the Trash.', blockedBy: null, stamp: null })
+  }
+  // The scan may be older than the last cleanup: list only folders still there.
+  const there = await Promise.all(found.map((o) => fs.lstat(o.path).then((st) => st.isDirectory(), () => false)))
+  out.push(...found.filter((_, i) => there[i]))
+  // Requires review: in Downloads (its top level), installers, and anything not changed for 90 days. A folder's age is
+  // the newest change anywhere inside it, from the scan; folders the scan left out (under 1 MB) aren't listed.
+  const dl = await downloadsDir().catch(() => null)
+  for (const f of dl ? await fs.readdir(dl).catch(() => [] as string[]) : []) {
+    const p = path.join(dl!, f)
+    const st = await fs.lstat(p).catch(() => null)
+    if (!st || !(st.isFile() || st.isDirectory())) continue
+    const node = st.isDirectory() ? last.dirs[rel(p)] : null
+    if (st.isDirectory() && !node) continue
+    const b = node ? node.alloc : space(st)
+    const changed = node ? node.newest : st.mtimeMs
+    const installer = st.isFile() && INSTALLER.test(f)
+    const days = Math.floor((Date.now() - changed) / 86400_000)
+    if (!b || (!installer && days < OLD_DAYS)) continue
+    out.push({
+      id: `download:${f}`,
+      class: 'review',
+      name: f,
+      path: p,
+      bytes: b,
+      found: installer ? 'An installer or disk image in your Downloads folder.' : `In your Downloads folder; ${node ? 'nothing in it has' : 'it hasn’t'} changed for ${days} days.`,
+      why: installer ? 'Once installed, an installer is usually not needed; you may still want it to install again elsewhere.' : 'Old downloads are often forgotten, but only you know whether you still need it.',
+      performance: 'None.',
+      functionality: 'None, unless you still use it.',
+      recovery: 'Moved to the Trash: restore it from Files until you empty the Trash.',
+      blockedBy: null,
+      stamp: node ? null : stampOf(st)
+    })
+  }
+  return out.sort((a, b) => b.bytes - a.bytes)
+}
+
+/** Inside home, no symbolic link on the way, and the path is its own real path. null: safe. */
+async function safePath(p: string): Promise<string | null> {
+  const r = path.relative(home(), p)
+  if (!r || r.startsWith('..') || path.isAbsolute(r)) return 'It isn’t inside your home folder.'
+  let cur = home()
+  for (const part of r.split(path.sep)) {
+    cur = path.join(cur, part)
+    const st = await fs.lstat(cur).catch(() => null)
+    if (!st) return 'It’s no longer there.'
+    if (st.isSymbolicLink()) return 'A symbolic link is on its path, so it’s left alone.'
+  }
+  // Home itself may sit behind a link (/home -> /var/home on Fedora Atomic): compare with its real path.
+  const real = await fs.realpath(home()).catch(() => null)
+  return real && (await fs.realpath(p).catch(() => null)) === path.join(real, r) ? null : 'Its real location differs, so it’s left alone.'
+}
+
+const RUNS = () => userFile('cleanup-history.json')
+async function runs(): Promise<CleanupRun[]> {
+  const raw = await readJson<unknown>(RUNS(), [])
+  return Array.isArray(raw) ? (raw as CleanupRun[]).filter((r) => typeof r?.at === 'number' && Array.isArray(r.items)) : []
+}
+async function keepRun(run: CleanupRun) {
+  await atomicWrite(RUNS(), JSON.stringify([run, ...(await runs())].slice(0, 50), null, 2))
+}
+
+/** Moves the chosen items to the Trash. The list is worked out again; a file must still be the one you reviewed
+ * (its stamp: device, inode, size, time) and is checked once more just before it's moved. Folders get the path checks:
+ * inside home, no symbolic link on the way, real path unchanged. Moving frees no space until the Trash is emptied. */
+export async function clean(req: unknown): Promise<{ ok: true; run: CleanupRun } | { ok: false; message: string }> {
+  const list = (Array.isArray(req) ? req : []).filter((x): x is { id: string; stamp: string | null } => typeof x?.id === 'string').slice(0, 500)
+  if (!list.length) return { ok: false, message: 'Nothing was chosen.' }
+  const now = await items()
+  const run: CleanupRun = { at: Date.now(), items: [] }
+  for (const want of list) {
+    const it = now.find((i) => i.id === want.id)
+    const done = (ok: boolean, message: string | null) => run.items.push({ name: it?.name ?? want.id, path: it?.path ?? '', class: it?.class ?? 'review', bytes: ok ? (it?.bytes ?? 0) : 0, ok, message })
+    if (!it) {
+      done(false, 'No longer offered (it changed or went since the list was made).')
+      continue
+    }
+    const unsafe = it.blockedBy ?? (it.stamp !== null && it.stamp !== want.stamp ? 'It changed since you reviewed it, so it’s left alone.' : await safePath(it.path))
+    if (unsafe) {
+      done(false, unsafe)
+      continue
+    }
+    if (it.stamp !== null && (await fs.lstat(it.path).then(stampOf, () => null)) !== it.stamp) {
+      done(false, 'It changed just now, so it’s left alone.')
+      continue
+    }
+    try {
+      await shell.trashItem(it.path)
+      done(true, null)
+    } catch (e) {
+      done(false, (e as Error).message)
+    }
+  }
+  await keepRun(run)
+  const moved = run.items.filter((i) => i.ok)
+  activity.record('storage', 'Clean up', moved.length === run.items.length ? 'ok' : moved.length ? 'info' : 'failed', `${moved.length} of ${run.items.length} moved to the Trash (the space comes back when the Trash is emptied): ${run.items.map((i) => `${i.name}${i.ok ? '' : ` (not moved: ${i.message})`}`).join('; ')}`.slice(0, 2000))
+  return { ok: true, run }
+}
+
+// ---------- Trash ----------
+
+/** Space a folder uses, links not followed; null past 50,000 entries (too slow to count here). */
+async function sizeOf(p: string, budget = { n: 50_000 }): Promise<number | null> {
+  if (--budget.n < 0) return null
+  const st = await fs.lstat(p).catch(() => null)
+  if (!st) return 0
+  if (!st.isDirectory()) return st.blocks * 512 || st.size
+  let total = 0
+  for (const e of await fs.readdir(p).catch(() => [] as string[])) {
+    const b = await sizeOf(path.join(p, e), budget)
+    if (b === null) return null
+    total += b
+  }
+  return total
+}
+
+async function trashSize(): Promise<StorageStatus['trash']> {
+  if (process.platform !== 'linux') return null
+  const files = path.join(trashDir(), 'files')
+  const names = await fs.readdir(files).catch(() => null)
+  return names === null ? { items: 0, bytes: 0 } : { items: names.length, bytes: await sizeOf(files) }
+}
+
+/** Deletes without following links or entering another filesystem (left in place, with the folders holding it). */
+async function removeTree(p: string, dev: number, skipped: string[]): Promise<void> {
+  const st = await fs.lstat(p)
+  if (!st.isDirectory()) return fs.unlink(p)
+  if (st.dev !== dev) return void skipped.push(p)
+  const before = skipped.length
+  for (const e of await fs.readdir(p)) await removeTree(path.join(p, e), dev, skipped)
+  if (skipped.length === before) await fs.rmdir(p)
+}
+
+/** Empties your Trash in your home folder: permanent. Trash on other drives is left alone. */
+export async function emptyTrash(expectItems: unknown): Promise<{ ok: true; freed: number | null } | { ok: false; message: string }> {
+  const t = await trashSize()
+  if (!t) return { ok: false, message: 'Empty the Trash from your file manager here.' }
+  if (typeof expectItems !== 'number' || t.items !== expectItems) return { ok: false, message: 'The Trash changed since you reviewed it. Look again before emptying it.' }
+  const unsafe = await safePath(trashDir())
+  if (unsafe) return { ok: false, message: unsafe }
+  const dev = (await fs.lstat(trashDir())).dev
+  const skipped: string[] = []
+  try {
+    for (const sub of ['files', 'info', 'expunged']) for (const e of await fs.readdir(path.join(trashDir(), sub)).catch(() => [] as string[])) await removeTree(path.join(trashDir(), sub, e), dev, skipped)
+    await fs.rm(path.join(trashDir(), 'directorysizes'), { force: true })
+  } catch (e) {
+    activity.record('storage', 'Empty the Trash', 'failed', (e as Error).message)
+    return { ok: false, message: (e as Error).message }
+  }
+  activity.record('storage', 'Empty the Trash', 'ok', `${t.items} items${t.bytes ? `, about ${Math.round(t.bytes / 1e6)} MB` : ''}${skipped.length ? `; left alone (another filesystem): ${skipped.join(', ')}` : ''}`)
+  return { ok: true, freed: t.bytes }
+}
+
+// ---------- Duplicates ----------
+
+let dupGroups: DupGroup[] = []
+
+export async function findDuplicates(): Promise<{ ok: true; groups: DupGroupView[] } | { ok: false; message: string }> {
+  if (!last) return { ok: false, message: 'Scan your home folder first.' }
+  try {
+    dupGroups = await inWorker<DupGroup[]>({ job: 'dups', files: last.dupCandidates }, 'dups')
+  } catch (e) {
+    return { ok: false, message: (e as Error).message }
+  }
+  return { ok: true, groups: dupGroups.slice(0, 200).map((g) => ({ size: g.size, files: g.files.map((f) => ({ path: f.path, mtime: f.mtime })) })) }
+}
+
+/** Moves one copy to the Trash after checking, byte for byte, that the copy you keep is still the same. */
+export async function trashCopy(req: unknown): Promise<{ ok: true } | { ok: false; message: string }> {
+  const r = req as { path?: unknown; keep?: unknown }
+  if (typeof r?.path !== 'string' || typeof r.keep !== 'string' || r.path === r.keep) return { ok: false, message: 'Choose a copy to keep and one to move.' }
+  const g = dupGroups.find((x) => x.files.some((f) => f.path === r.path) && x.files.some((f) => f.path === r.keep))
+  if (!g) return { ok: false, message: 'Those aren’t copies found by the last search.' }
+  for (const p of [r.path, r.keep]) {
+    const unsafe = await safePath(p)
+    if (unsafe) return { ok: false, message: unsafe }
+    const f = g.files.find((x) => x.path === p)!
+    const st = await fs.lstat(p).catch(() => null)
+    if (!st || st.ino !== f.ino || st.dev !== f.dev || st.mtimeMs !== f.mtime || st.size !== g.size) return { ok: false, message: `${path.basename(p)} changed since the search. Search again.` }
+  }
+  if (!(await sameBytes(r.path, r.keep))) return { ok: false, message: 'They’re no longer identical. Search again.' }
+  try {
+    await shell.trashItem(r.path)
+  } catch (e) {
+    return { ok: false, message: (e as Error).message }
+  }
+  g.files = g.files.filter((f) => f.path !== r.path)
+  await keepRun({ at: Date.now(), items: [{ name: path.basename(r.path), path: r.path, class: 'review', bytes: g.size, ok: true, message: `A copy of ${r.keep}` }] })
+  activity.record('storage', 'Move a duplicate to the Trash', 'ok', `${r.path} (identical to ${r.keep})`)
+  return { ok: true }
+}
+
+// ---------- The page ----------
+
+export async function status(): Promise<StorageStatus> {
+  const d = await drives()
+  const insights = last
+    ? INSIGHTS.map(([name, rels]) => ({ name, bytes: rels.reduce((a, r) => a + (last!.dirs[r]?.alloc ?? 0), 0), where: rels.filter((r) => last!.dirs[r]?.alloc).map((r) => path.join(home(), r)) })).filter((i) => i.bytes > 0)
+    : []
+  return {
+    drives: d,
+    history: await history(d),
+    home: home(),
+    scan: last
+      ? { at: last.at, totals: last.totals, skipped: { mounts: last.skipped.mounts.slice(0, 20), unreadable: last.skipped.unreadable, symlinks: last.skipped.symlinks }, types: Object.entries(last.types).map(([name, t]) => ({ name, ...t })).sort((a, b) => b.size - a.size), largest: last.largest.slice(0, 50) }
+      : null,
+    insights,
+    trash: await trashSize(),
+    runs: (await runs()).slice(0, 10),
+    snapshots: process.platform === 'linux' ? await fs.access('/.snapshots').then(() => true, () => false) : false,
+    cleanupHere: process.platform === 'linux',
+    progress: progress()
+  }
+}

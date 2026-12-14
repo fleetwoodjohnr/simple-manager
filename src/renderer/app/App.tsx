@@ -14,6 +14,7 @@ import { NetworkPage } from '../pages/Network'
 import { HardwarePage } from '../pages/Hardware'
 import { PerformancePage } from '../pages/Performance'
 import { StartupPage } from '../pages/Startup'
+import { StoragePage } from '../pages/Storage'
 import { PrivacyPage } from '../pages/Privacy'
 import { SettingsPage } from '../pages/Settings'
 import { NotAvailable } from '../pages/NotAvailable'
@@ -115,6 +116,7 @@ function Page({ id }: { id: string }) {
   if (id === 'hardware') return <HardwarePage />
   if (id === 'performance') return <PerformancePage />
   if (id === 'startup') return <StartupPage />
+  if (id === 'storage') return <StoragePage />
   if (id === 'activity') return <ActivityPage />
   if (id === 'settings') return <SettingsPage />
   return <Overview />

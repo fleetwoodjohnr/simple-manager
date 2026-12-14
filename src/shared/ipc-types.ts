@@ -296,6 +296,70 @@ export interface StartupStatus {
   notChecked: string[]
 }
 
+/** Spec §19's classes; Protected (everything else) is never listed. */
+export type CleanupClass = 'safe' | 'regenerable' | 'review'
+
+export interface CleanupItem {
+  id: string
+  class: CleanupClass
+  name: string
+  path: string
+  /** Space it uses on the drive. */
+  bytes: number
+  found: string
+  why: string
+  performance: string
+  functionality: string
+  recovery: string
+  /** Why it can't be moved right now (its program is open). */
+  blockedBy: string | null
+  /** A file's identity as reviewed (device, inode, size, time), sent back so a changed file is refused. null: a folder. */
+  stamp: string | null
+}
+
+export interface CleanupRun {
+  at: number
+  items: { name: string; path: string; class: CleanupClass; bytes: number; ok: boolean; message: string | null }[]
+}
+
+export interface DirView {
+  rel: string
+  path: string
+  size: number
+  alloc: number
+  files: number
+  /** Subfolders (rel set) and the biggest files, then the rest as one "Smaller items" entry. */
+  items: { name: string; rel: string | null; size: number; alloc: number; files: number; folder: boolean }[]
+}
+
+export interface DupGroupView {
+  size: number
+  files: { path: string; mtime: number }[]
+}
+
+export interface StorageStatus {
+  drives: { mount: string; type: string; total: number; free: number }[]
+  /** One reading a day: used bytes per mount. */
+  history: { day: string; used: Record<string, number> }[]
+  home: string
+  scan: {
+    at: number
+    totals: { files: number; dirs: number; size: number; alloc: number; sparse: number; hardLinked: number }
+    skipped: { mounts: string[]; unreadable: number; symlinks: number }
+    types: { name: string; size: number; files: number }[]
+    largest: { path: string; size: number; alloc: number; mtime: number }[]
+  } | null
+  insights: { name: string; bytes: number; where: string[] }[]
+  /** Your Trash in your home folder; null where it isn't checked (Windows, macOS). bytes null: too many items to count. */
+  trash: { items: number; bytes: number | null } | null
+  runs: CleanupRun[]
+  /** A /.snapshots folder (snapper): space held by snapshots isn't measured. */
+  snapshots: boolean
+  /** Cleanup suggestions are made on Linux only for now. */
+  cleanupHere: boolean
+  progress: { kind: 'scan' | 'dups'; done: number; of: number } | null
+}
+
 export type Outcome = 'ok' | 'failed' | 'cancelled' | 'info'
 
 /** A read that can fail with a reason worth showing. */
@@ -902,6 +966,19 @@ export interface SimpleManagerApi {
   /** Turns off a login app (Hidden=true in your autostart folder) or disables a service of yours (systemctl --user). */
   startupTurnOff(item: { kind: 'login' | 'user-unit'; id: string }): Promise<SecurityOutcome>
   privacySet(change: { name: PrivacyName; on: boolean }): Promise<SecurityOutcome>
+  storageStatus(): Promise<StorageStatus>
+  /** Scans your home folder in a worker thread (read-only); resolves when done. */
+  storageScan(): Promise<{ ok: true } | { ok: false; message: string }>
+  storageStop(): Promise<void>
+  storageDir(rel: string): Promise<DirView | null>
+  storageItems(): Promise<CleanupItem[]>
+  /** Moves the chosen items to the Trash, each checked again first. */
+  storageClean(items: { id: string; stamp: string | null }[]): Promise<{ ok: true; run: CleanupRun } | { ok: false; message: string }>
+  /** Permanent: expectItems is the count you reviewed, refused if the Trash changed. */
+  storageEmptyTrash(expectItems: number): Promise<{ ok: true; freed: number | null } | { ok: false; message: string }>
+  storageDuplicates(): Promise<{ ok: true; groups: DupGroupView[] } | { ok: false; message: string }>
+  /** Moves one copy to the Trash after a byte-for-byte check against the copy you keep. */
+  storageTrashCopy(req: { path: string; keep: string }): Promise<{ ok: true } | { ok: false; message: string }>
   /** Asks for the administrator password, then reads the nftables ruleset (installed rpm/deb only). */
   firewallCheckNft(): Promise<Checked<NftState>>
   /** The Security Center's checks: read-only, a few seconds. */

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { launch, quit, stubSaveDialog, tempDir } from './helpers'
 
@@ -151,8 +151,8 @@ test('network: DNS for one network from a preset, reviewed, kept and restored (s
 
 test('sections that are not built say so and have no controls', async () => {
   const { app, page } = await launch()
-  await page.getByRole('button', { name: /Storage & Cleanup/ }).click()
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Storage & Cleanup')
+  await page.getByRole('button', { name: /Desktop & Customization/ }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Desktop & Customization')
   await expect(page.getByText('Not available yet.')).toBeVisible()
   await expect(page.locator('main').getByRole('button')).toHaveCount(0)
   await quit(app)
@@ -334,6 +334,61 @@ test('startup: a login app of yours turned off after review, then restored (thro
   await page.getByRole('button', { name: 'Restore: Turn off a login app: Test notes' }).click()
   await expect(page.getByRole('status', { name: 'Result' })).toContainText('Restored', { timeout: 30_000 })
   expect(readFileSync(entry, 'utf8')).toBe(text)
+  await quit(app)
+})
+
+test('storage: home scanned, a cache and an installer moved to the Trash after review, the Trash emptied (throwaway home)', async () => {
+  test.skip(process.platform !== 'linux', 'cleanup suggestions are made on Linux only')
+  const home = tempDir('sm-home-')
+  const put = (rel: string, mb: number) => {
+    mkdirSync(path.dirname(path.join(home, rel)), { recursive: true })
+    writeFileSync(path.join(home, rel), Buffer.alloc(mb * 1_000_000, 1))
+  }
+  put('Documents/thesis.pdf', 3)
+  put('.cache/thumbnails/large/a.png', 2)
+  put('Downloads/setup.rpm', 4)
+  put('Downloads/notes.txt', 1)
+  mkdirSync(path.join(home, '.config'), { recursive: true })
+  writeFileSync(path.join(home, '.config', 'user-dirs.dirs'), 'XDG_DOWNLOAD_DIR="$HOME/Downloads"\n')
+  const env = { HOME: home, XDG_CONFIG_HOME: path.join(home, '.config'), XDG_DATA_HOME: path.join(home, '.local/share'), XDG_CACHE_HOME: path.join(home, '.cache') }
+  const { app, page } = await launch({ env })
+  await nav(page, 'Storage & Cleanup').click()
+  const homeCard = page.getByRole('region', { name: 'Your home folder' })
+  await homeCard.getByRole('button', { name: 'Scan' }).click()
+  await expect(page.getByRole('img', { name: /What uses the space in/ })).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByRole('list', { name: `In ${home}` })).toContainText('Documents/')
+  const cleanup = page.getByRole('region', { name: 'Cleanup' })
+  await expect(cleanup.getByRole('region', { name: 'Regenerable' })).toContainText('Thumbnails')
+  await expect(cleanup.getByRole('region', { name: 'Requires your review' })).toContainText('setup.rpm')
+  await expect(cleanup).not.toContainText('thesis.pdf')
+  await expect(cleanup).not.toContainText('notes.txt') // new, not an installer
+  const axe = await new AxeBuilder({ page }).setLegacyMode(true).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
+  expect(axe.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([])
+  if (shots) {
+    await page.screenshot({ path: path.join(shots, 'storage.png') })
+    await page.locator('main').evaluate((m) => m.scrollTo(0, m.scrollHeight))
+    await page.screenshot({ path: path.join(shots, 'storage-end.png') })
+  }
+  await cleanup.getByRole('checkbox', { name: /Thumbnails/ }).check()
+  await cleanup.getByRole('checkbox', { name: /setup\.rpm/ }).check()
+  await cleanup.getByRole('button', { name: 'Move 2 to the Trash…' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Move 2 to the Trash?' })
+  await expect(dialog).toContainText('setup.rpm')
+  expect(existsSync(path.join(home, 'Downloads/setup.rpm'))).toBe(true) // reviewing changes nothing
+  await dialog.getByRole('button', { name: 'Move to the Trash' }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'moved to the Trash' })).toContainText('2 moved to the Trash', { timeout: 30_000 })
+  expect(existsSync(path.join(home, 'Downloads/setup.rpm'))).toBe(false)
+  expect(existsSync(path.join(home, '.cache/thumbnails'))).toBe(false)
+  expect(readdirSync(path.join(home, '.local/share/Trash/files')).sort()).toEqual(['setup.rpm', 'thumbnails'])
+  const trash = page.getByRole('region', { name: 'Trash' })
+  await expect(trash).toContainText('2 items')
+  await trash.getByRole('button', { name: 'Empty the Trash…' }).click()
+  await page.getByRole('dialog', { name: 'Empty the Trash?' }).getByRole('button', { name: 'Empty the Trash' }).click()
+  await expect(trash).toContainText('is empty', { timeout: 30_000 })
+  expect(readdirSync(path.join(home, '.local/share/Trash/files'))).toEqual([])
+  expect(existsSync(path.join(home, 'Documents/thesis.pdf'))).toBe(true)
+  expect(existsSync(path.join(home, 'Downloads/notes.txt'))).toBe(true)
+  await expect(page.getByRole('list', { name: 'Cleanup history' })).toContainText('2 of 2 moved to the Trash')
   await quit(app)
 })
 

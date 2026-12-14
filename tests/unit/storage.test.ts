@@ -1,0 +1,191 @@
+// The cleanup rules (docs/CLEANUP_SAFETY.md) against a throwaway home: what is offered, what never is, and the checks
+// made again before anything is moved.
+import { spawn } from 'node:child_process'
+import { EventEmitter } from 'node:events'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { CACHEDIR_SIGNATURE } from '../../src/main/storage-scan'
+
+const home = mkdtempSync(path.join(os.tmpdir(), 'sm-storage-'))
+process.env.HOME = home
+process.env.XDG_CONFIG_HOME = path.join(home, '.config')
+process.env.XDG_DATA_HOME = path.join(home, '.local/share')
+const trash = path.join(home, '.local/share/Trash')
+const big = (rel: string, mb = 2, fill = 1) => {
+  mkdirSync(path.dirname(path.join(home, rel)), { recursive: true })
+  writeFileSync(path.join(home, rel), Buffer.alloc(mb * 1_000_000, fill))
+}
+const tag = (rel: string) => {
+  mkdirSync(path.join(home, rel), { recursive: true })
+  writeFileSync(path.join(home, rel, 'CACHEDIR.TAG'), `${CACHEDIR_SIGNATURE}\n`)
+}
+const age = (rel: string, days: number) => {
+  const t = new Date(Date.now() - days * 86400_000)
+  utimesSync(path.join(home, rel), t, t)
+}
+const userDirs = (download: string) => {
+  mkdirSync(process.env.XDG_CONFIG_HOME!, { recursive: true })
+  writeFileSync(path.join(process.env.XDG_CONFIG_HOME!, 'user-dirs.dirs'), `XDG_DOWNLOAD_DIR="${download}"\n`)
+}
+
+vi.mock('electron', () => ({
+  // Like gio's trash: a rename into the Trash in home
+  shell: {
+    trashItem: async (p: string) => {
+      mkdirSync(path.join(trash, 'files'), { recursive: true })
+      mkdirSync(path.join(trash, 'info'), { recursive: true })
+      const name = `${path.basename(p)}.${Math.random().toString(36).slice(2, 6)}`
+      renameSync(p, path.join(trash, 'files', name))
+      writeFileSync(path.join(trash, 'info', `${name}.trashinfo`), `[Trash Info]\nPath=${p}\n`)
+    }
+  }
+}))
+vi.mock('../../src/main/github', () => ({ downloads: () => path.join(process.env.XDG_CONFIG_HOME!, 'simple-manager/downloads') }))
+const files = new Map<string, string>()
+vi.mock('../../src/main/store', () => ({
+  userFile: (n: string) => `/mem/${n}`,
+  readJson: async (f: string, fallback: unknown) => (files.has(f) ? JSON.parse(files.get(f)!) : fallback),
+  atomicWrite: async (f: string, d: string) => void files.set(f, d)
+}))
+vi.mock('../../src/main/activity', () => ({ record: () => {} }))
+// The worker, run in this thread
+vi.mock('../../src/main/storage-worker?nodeWorker', async () => {
+  const { scan, duplicates } = await import('../../src/main/storage-scan')
+  return {
+    default: ({ workerData }: { workerData: { job: string; root: string; files: never } }) => {
+      const w = Object.assign(new EventEmitter(), { terminate: async () => 0, postMessage: () => {} })
+      void (workerData.job === 'scan' ? scan(workerData.root) : duplicates(workerData.files)).then((result) => w.emit('message', { type: 'done', result }))
+      return w
+    }
+  }
+})
+const storage = await import('../../src/main/storage')
+
+// A program named like a browser, so its cache counts as in use
+const bin = mkdtempSync(path.join(os.tmpdir(), 'sm-bin-'))
+copyFileSync('/bin/sleep', path.join(bin, 'firefox'))
+const firefox = spawn(path.join(bin, 'firefox'), ['60'], { stdio: 'ignore' })
+afterAll(() => {
+  firefox.kill()
+  rmSync(home, { recursive: true, force: true })
+  rmSync(bin, { recursive: true, force: true })
+})
+
+beforeAll(async () => {
+  big('Documents/thesis.pdf') // your own file: never offered
+  age('Documents/thesis.pdf', 400)
+  big('old-at-home.bin')
+  age('old-at-home.bin', 400)
+  big('.cache/thumbnails/large/a.png')
+  big('.cache/mozilla/firefox/abc.default/cache2/entries/x')
+  tag('project/app/target')
+  big('project/app/target/debug/app')
+  tag('project/app/target/debug/incremental') // inside a tagged folder: the outer one is offered
+  big('project/app/target/debug/incremental/x')
+  tag('project/app/.venv') // a Python environment: never
+  big('project/app/.venv/lib/x.so')
+  tag('.local/share/containers/storage/overlay/abc/diff/var/cache/fontconfig') // a container image layer: never
+  big('.local/share/containers/storage/overlay/abc/diff/var/cache/fontconfig/x')
+  tag('.local/share/Trash/files/target') // already in the Trash: never
+  big('.local/share/Trash/files/target/x')
+  mkdirSync(path.join(trash, 'info'), { recursive: true })
+  writeFileSync(path.join(trash, 'info', 'target.trashinfo'), '[Trash Info]\n')
+  big('Downloads/old.zip')
+  age('Downloads/old.zip', 200)
+  big('Downloads/new.zip')
+  big('Downloads/setup.rpm')
+  big('Downloads/old folder/recent.txt') // an old folder with something changed inside: not old
+  age('Downloads/old folder', 300)
+  symlinkSync(path.join(home, 'Documents'), path.join(home, 'Downloads', 'docs-link'))
+  big('.config/simple-manager/downloads/left-behind.AppImage')
+  age('.config/simple-manager/downloads/left-behind.AppImage', 3)
+  userDirs('$HOME/Downloads')
+  expect(await storage.scanHome()).toEqual({ ok: true })
+})
+
+const names = async () => (await storage.items()).map((i) => `${i.class} ${i.name}`).sort()
+
+describe('the cleanup list', () => {
+  it('offers only what the rules allow', async () => {
+    expect(await names()).toEqual(
+      [
+        'regenerable Firefox cache (cache2)',
+        'regenerable Thumbnails',
+        'regenerable project/app/target',
+        'review old.zip',
+        'review setup.rpm',
+        'safe left-behind.AppImage'
+      ].sort()
+    )
+  })
+  it('Downloads pointed at home (turned off) offers nothing from home', async () => {
+    userDirs('$HOME/')
+    expect((await names()).filter((n) => n.startsWith('review'))).toEqual([])
+    userDirs('$HOME/Downloads')
+  })
+  it('an open browser blocks its cache', async () => {
+    const ff = (await storage.items()).find((i) => i.name.startsWith('Firefox'))!
+    expect(ff.blockedBy).toMatch(/Firefox is open/)
+    const r = await storage.clean([{ id: ff.id, stamp: null }])
+    expect(r.ok && r.run.items[0]).toMatchObject({ ok: false, message: ff.blockedBy })
+    expect(existsSync(ff.path)).toBe(true)
+  })
+})
+
+describe('moving to the Trash', () => {
+  it('a file changed since review is refused; unchanged, it moves', async () => {
+    const zip = (await storage.items()).find((i) => i.name === 'old.zip')!
+    expect(zip.stamp).toBeTruthy()
+    age('Downloads/old.zip', 199)
+    let r = await storage.clean([{ id: zip.id, stamp: zip.stamp }])
+    expect(r.ok && r.run.items[0]).toMatchObject({ ok: false, message: expect.stringMatching(/changed/) })
+    expect(existsSync(zip.path)).toBe(true)
+    const again = (await storage.items()).find((i) => i.name === 'old.zip')!
+    r = await storage.clean([{ id: again.id, stamp: again.stamp }])
+    expect(r.ok && r.run.items[0]).toMatchObject({ ok: true, name: 'old.zip' })
+    expect(existsSync(zip.path)).toBe(false)
+  })
+  it('a symbolic link put on the way since the scan is refused', async () => {
+    const target = (await storage.items()).find((i) => i.name === 'project/app/target')!
+    renameSync(path.join(home, 'project/app'), path.join(home, 'elsewhere'))
+    symlinkSync(path.join(home, 'elsewhere'), path.join(home, 'project/app'))
+    const r = await storage.clean([{ id: target.id, stamp: null }])
+    expect(r.ok && r.run.items[0]).toMatchObject({ ok: false, message: expect.stringMatching(/symbolic link/) })
+    expect(existsSync(path.join(home, 'elsewhere/target/debug/app'))).toBe(true)
+  })
+  it('ids the page makes up are refused', async () => {
+    const r = await storage.clean([{ id: 'download:../Documents/thesis.pdf', stamp: null }])
+    expect(r.ok && r.run.items[0].ok).toBe(false)
+    expect(existsSync(path.join(home, 'Documents/thesis.pdf'))).toBe(true)
+  })
+})
+
+describe('emptying the Trash', () => {
+  it('only after reviewing the current count; nothing outside the Trash goes', async () => {
+    const s = await storage.status()
+    expect(s.trash!.items).toBeGreaterThan(0)
+    expect(await storage.emptyTrash(s.trash!.items + 1)).toMatchObject({ ok: false })
+    expect(await storage.emptyTrash(s.trash!.items)).toMatchObject({ ok: true })
+    expect((await storage.status()).trash).toEqual({ items: 0, bytes: 0 })
+    expect(existsSync(path.join(home, 'Documents/thesis.pdf'))).toBe(true)
+  })
+})
+
+describe('duplicates', () => {
+  it('a copy moves only while still byte-for-byte the same as the one kept', async () => {
+    for (const n of ['a', 'b', 'c']) big(`Pictures/${n}.jpg`, 2, 7)
+    await storage.scanHome()
+    const d = await storage.findDuplicates()
+    const pics = d.ok ? d.groups.find((g) => g.files.some((f) => f.path.endsWith('a.jpg')))! : null
+    expect(pics?.files.map((f) => path.basename(f.path)).sort()).toEqual(['a.jpg', 'b.jpg', 'c.jpg'])
+    const [a, b, c] = ['a', 'b', 'c'].map((n) => path.join(home, 'Pictures', `${n}.jpg`))
+    expect(await storage.trashCopy({ path: a, keep: path.join(home, 'Documents/thesis.pdf') })).toMatchObject({ ok: false })
+    expect(await storage.trashCopy({ path: c, keep: a })).toEqual({ ok: true })
+    expect(existsSync(c)).toBe(false)
+    big('Pictures/b.jpg', 2, 8) // the one to keep changed since the search
+    expect(await storage.trashCopy({ path: a, keep: b })).toMatchObject({ ok: false, message: expect.stringMatching(/changed/) })
+    expect(existsSync(a)).toBe(true)
+  })
+})

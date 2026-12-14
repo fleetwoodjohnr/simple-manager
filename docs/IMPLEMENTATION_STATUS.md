@@ -2,7 +2,7 @@
 
 The persistent checklist for the milestones in the plan. ✅ = built and verified by the tests named; 🟡 = built, not verified on that platform; ⬜ = not built yet. Nothing is ticked without a test or a recorded manual check.
 
-Last updated: 2026-12-14, version 0.5.0 (M6 in progress).
+Last updated: 2026-12-14, version 0.6.0.
 
 ## M0 — Foundation ✅
 
@@ -133,7 +133,24 @@ Moved to later: changing UFW and nftables rules; the Windows Defender Firewall a
   - **Taking over Fedora Firewall GUI's settings**: while its files are in `/etc`, the levels are shown read-only with *Take them over…*. The helper keeps the same settings under Simple Manager's names and removes that app's files only if they are exactly what it wrote; nothing changes in effect.
   - Tests: Fedora Firewall GUI's own helper sets balanced DNS, local names and the balanced policy in a Fedora container with systemd-resolved, NetworkManager and sshd; after the take-over resolved's D-Bus settings, `sshd -T`, the crypto policy and NetworkManager's settings are the same, its files are gone, and Simple Manager's levels work (strict DNS in effect, local names off, *Off* restores DEFAULT, strict without an SSH key keeps passwords on, eight level changes in a row keep resolved running). An edited file is refused with nothing changed; a failing `sshd -t` puts everything back (`scripts/test-hardening-container.sh`, local and CI). Helper verbs on a temporary `/etc` (Python), main's refusals, verbs, undo and timer (`tests/unit/hardening.test.ts`), the review and take-over in the UI with stand-in handlers (e2e).
 - ⬜ Not yet: the firewall services Fedora Firewall GUI's encryption levels also closed (they stay as firewalld has them; change them on the Firewall page), trusting a network for `.local` names from Simple Manager, custom DNS servers. Also encryption beyond status (key slots, TPM enrolment, recovery keys; BitLocker and FileVault), privacy beyond GNOME's switches (browsers, online accounts, per-app permission changes), and vulnerability data beyond waiting updates (OSV would need the software list sent out: only as an opt-in later).
-## M6 — Storage, Performance, Hardware, Startup (in progress)
+## M6 — Storage, Performance, Hardware, Startup ✅
+
+- ✅ **Storage & Cleanup** (spec §19). How it stays safe, item by item: [CLEANUP_SAFETY.md](CLEANUP_SAFETY.md).
+  - Drives: free and used space on each filesystem (btrfs subvolumes counted once), and one reading a day kept for 400 days, shown as the change over about 30 days.
+  - Your home folder, scanned in a worker thread (read-only): `lstat` only, so links are never followed; other filesystems mounted inside aren't entered; hard links are counted once; the size is the space used on the drive, so sparse files count what they use. A treemap (squarified, drawn as SVG) and a list of each folder's contents, with a breadcrumb to go up. Also space by type, the largest files, and *Worth knowing* (virtual machines, containers, Flatpak apps, development tools, Steam), with where each is, never offered for removal. Compression, reflinks and snapshots are said not to be measured. Measured here: 1,023,000 files in 128,000 folders, 33 s, a 5 MB result (folders under 1 MB folded into their parent).
+  - Cleanup in the spec's classes:
+    - *Verified safe*: Simple Manager's own leftover downloads.
+    - *Regenerable*: thumbnails, shader caches, pip/npm/Yarn/Cargo/Go caches, browser caches (refused while the browser is open), and `CACHEDIR.TAG` folders in your own folders.
+    - *Requires your review*: installers, and anything in Downloads unchanged for 90 days (a folder's age is the newest change inside it).
+    - *Protected*: everything else, never listed.
+  - Each item shows what it is, where, its size, why, what it does to speed and to programs, and how to get it back. Nothing is preselected. Chosen items are moved to the Trash (`shell.trashItem`), never deleted. Before the move, the list is worked out again; a file must still be the one reviewed (device, inode, size, time), checked again just before the move; every item must be inside home, with no symbolic link on the way and its real path unchanged. Every run is kept in a manifest shown as *Cleanup history*, and in Activity. Emptying the Trash is separate, permanent, said so, and refused if the Trash changed since you looked.
+  - Duplicate files (1 MB and more, your own folders): same size, then the first and last 64 KB, then SHA-256; hard links aren't copies. You choose the copy to move. It must still be the file found, and is compared byte for byte with the one kept first.
+  - Tests:
+    - the scanner (unit): sizes, hard links, link loops, sparse files, cache tags, small folders folded in, and a tmpfs mounted inside in a private mount namespace;
+    - the rules in a throwaway home (unit): exactly what is offered; Downloads pointed at home offers nothing; tagged folders in container layers, the Trash and `.venv` are never offered; nested tags give the outermost only; an open browser is refused; a changed file is refused; a symbolic link put on the way is refused; made-up ids are refused; the Trash is emptied only at the reviewed count; a duplicate is refused once the kept copy changes;
+    - the page (e2e): scan, review, move a cache and an installer, empty the Trash, axe — in a throwaway home, also against the packaged app (the worker loads from the asar).
+  - Windows and macOS: drives, scan, treemap and duplicates; no cleanup list (the caches it knows are Linux ones), no Trash card.
+  - Not yet: system caches (`dnf clean`, the journal), scheduled cleanup (Automation, M8).
 
 - ✅ **Hardware** (spec §22, Linux, read-only, no password). Drive health from udisks2's SMART data (`hardware.drives` in the sidecar): NVMe life used, spare blocks against the maker's threshold, data errors, critical warnings, temperature against the maker's limits, data written, unsafe power-offs; SATA failure prediction, bad sectors, health values past their limits now or before, the last self-test. One verdict per drive (healthy, needs attention, failing, not reported) with the reasons in words. udisks2 keeps this for every user, so the plan's `smartctl` helper verb isn't needed: nothing new runs as root and it works in the AppImage too. Refreshing the data or starting a self-test asks udisks2 for a password, so neither is done; the data's age is shown. TRIM support (lsblk) and whether anything uses it (fstrim.timer, discard mounts), and the space on each drive's filesystems. Battery: health against its design capacity, charge cycles, charge or discharge rate, time left, the driver's charge limit (read only; none on this laptop). Temperatures (hwmon), processor (cores, threads, top speed, AMD-V/VT-x and whether KVM can use it), memory and swap, graphics (lspci, VRAM), firmware and boot mode, TPM, displays (their EDID name), network adapters, USB devices, sound, Bluetooth. udisks2's object paths and the kernel's serial files carry serial numbers: none are read or returned.
   - Tests: the verdicts and units (kelvin, raw hours) from udisks2-shaped data, battery maths for charge- and energy-reporting drivers, cpuinfo, EDID names, lsblk's tree (`tests/unit/hardware.test.ts`); the sidecar's drive record without serials (Python); the page against this laptop's real drives and on every CI system, axe (e2e).
@@ -163,7 +180,7 @@ Written: README, CHANGELOG, CONTRIBUTING, SECURITY, ARCHITECTURE, IMPLEMENTATION
 Written with the feature they describe, so they document real behaviour:
 - ✅ APPLICATION_UPDATE_PROVIDERS, CUSTOM_GITHUB_APPLICATIONS (M4; grow with each provider)
 - ✅ SECURITY_AUDIT_RULES (M5)
-- ⬜ CLEANUP_SAFETY (M6)
+- ✅ [CLEANUP_SAFETY](CLEANUP_SAFETY.md)
 - ⬜ RECOVERY_AND_ROLLBACK (M8)
 
 ## Not verified / known limits

@@ -14,6 +14,7 @@ import * as privacy from './privacy'
 import * as hardware from './hardware'
 import * as performance from './performance'
 import * as startup from './startup'
+import * as storage from './storage'
 import * as kev from './kev'
 import * as hardening from './hardening'
 import * as firewall from './firewall'
@@ -167,6 +168,15 @@ function registerIpc() {
   handle('power:set', (_e, p: unknown) => performance.setPowerProfile(p))
   handle('startup:status', async () => ({ ...(await startup.status()), changes: (await changes.list()).filter((c) => /^(autostart|user-unit):/.test(c.key)) }))
   handle('startup:turn-off', (_e, item: unknown) => startup.turnOff(item))
+  handle('storage:status', () => storage.status())
+  handle('storage:scan', () => storage.scanHome())
+  handle('storage:stop', () => storage.stop())
+  handle('storage:dir', (_e, rel: unknown) => storage.dir(rel))
+  handle('storage:items', () => storage.items())
+  handle('storage:clean', (_e, req: unknown) => storage.clean(req))
+  handle('storage:empty-trash', (_e, n: unknown) => storage.emptyTrash(n))
+  handle('storage:duplicates', () => storage.findDuplicates())
+  handle('storage:trash-copy', (_e, req: unknown) => storage.trashCopy(req))
   handle('security:report', () => security.report())
   handle('security:fix', (_e, key: unknown) => (typeof key === 'string' ? security.fix(key) : { ok: false as const, cancelled: false, message: 'No finding given.' }))
   handle('changes:keep', (_e, id: unknown) => (typeof id === 'string' ? changes.keep(id) : undefined))

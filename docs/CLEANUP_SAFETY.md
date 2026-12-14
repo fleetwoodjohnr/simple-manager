@@ -1,0 +1,113 @@
+# Cleanup safety
+
+Storage & Cleanup is the only part of Simple Manager that removes your files, so it is built to be conservative.
+This document describes what it does and how that is tested. The code is in `src/main/storage.ts` (the rules) and
+`src/main/storage-scan.ts` (the scanner); the tests are `tests/unit/storage.test.ts`,
+`tests/unit/storage-scan.test.ts` and the `storage:` test in `tests/e2e/smoke.spec.ts`.
+
+## Nothing is deleted outright
+
+- Every cleanup moves items to the Trash with Electron's `shell.trashItem`, the desktop's own Trash. You can restore
+  them from Files until the Trash is emptied.
+- Moving something to the Trash frees no space. The page, the result message and the activity log all say so:
+  "moved to the Trash", never "freed".
+- Emptying the Trash is the one permanent step. It is a separate button with its own confirmation. It is refused if
+  the Trash holds a different number of items from the one you were shown. It empties only the Trash in your home
+  folder, not the Trash on other drives. It deletes without following symbolic links and without entering another
+  filesystem mounted inside the Trash.
+- Every cleanup is recorded in a manifest (`cleanup-history.json`, the last 50 runs, shown as Cleanup history) and in
+  the activity log. Each entry records what was chosen, its path, its class, its size, and whether it was moved or why
+  it wasn't.
+
+## The four classes (spec §19)
+
+| Class | What is in it | Why it is safe |
+|---|---|---|
+| Verified safe | Only Simple Manager's own leftover downloads (`<userData>/downloads`) older than a day. | Simple Manager deletes these itself after installing, or after 15 minutes unused. A leftover means it was closed in between. |
+| Regenerable | A fixed list of caches: thumbnails, Mesa and NVIDIA shader caches, and the download caches of pip, npm, Yarn and Cargo, plus Go's build cache. Also browser caches (Firefox `cache2`; Chrome, Chromium, Brave and Edge `Cache`, `Code Cache` and `GPUCache`), and folders their program marked as a cache with a valid `CACHEDIR.TAG`. | Their programs make them again when needed. Each item says what it costs: slower first loads, or a slower next build. |
+| Requires review | Files in the top level of your Downloads folder that are installers or disk images (`.rpm .deb .iso .exe .msi .dmg .pkg .flatpakref .run`), or that haven't changed for 90 days. | Never chosen for you. Only you know whether you still need them. |
+| Protected | Everything else: documents, settings, app data, keyrings, the system. | Never listed. |
+
+Each item shows what it is, its location, its size, why it is suggested, what it does to speed and to programs, and how
+to get it back. Nothing is preselected.
+
+### What is never offered, on purpose
+
+- **A Downloads folder that isn't a real folder inside home.** xdg-user-dirs turns a folder off by pointing it at home
+  itself (`XDG_DOWNLOAD_DIR="$HOME/"`). Taking its contents as "downloads" would offer your whole home folder. A
+  Downloads folder that is home, outside home, or reached through a symbolic link offers nothing.
+- **Tagged folders inside hidden folders.** `CACHEDIR.TAG` also appears inside container image layers
+  (`~/.local/share/containers/storage/overlay/…`), in tools that uv installed (`~/.local/share/uv/tools/…`), and in
+  the Trash. A tagged folder is offered only if no folder on its way is hidden or `node_modules`. Only the outermost
+  tagged folder is offered, never one inside another.
+- **Python environments** (`.venv`, `venv`), even when tagged: they may hold packages installed by hand.
+- **A browser's cache while the browser is open.** It is listed, but marked as in use, with the box disabled; a
+  request to move it is refused.
+- **Old folders in Downloads, judged by the folder's own date.** A folder's date only changes when entries are added
+  to it or removed. The scan keeps the newest change anywhere inside each folder, and that is the age shown.
+- **Virtual machines, containers, Flatpak apps, development tools and Steam games.** These are shown under "Worth
+  knowing" with their sizes, but never offered: remove them with the program that made them.
+- **Everything on Windows and macOS for now.** The caches listed are where Linux programs keep them, so other systems
+  get the scan, the treemap and the duplicate finder, but no cleanup list.
+
+## Checked again before anything moves
+
+The page sends only item ids, plus, for files, the identity you reviewed. It never sends paths. For each request,
+`clean()`:
+
+1. Works the list out again from the files as they are now. An id that is no longer offered is refused ("No longer
+   offered"). An id the page makes up matches nothing.
+2. Refuses an item whose program is open.
+3. For a file, compares its identity as reviewed (device, inode, size and modification time) with the file now, and
+   once more immediately before moving it. Any difference is refused ("It changed since you reviewed it").
+4. For any item, file or folder, checks its path:
+   - it is strictly inside your home folder;
+   - no part of the path, from home down, is a symbolic link (checked with `lstat` at each step);
+   - its real path equals home's real path joined with the item's place (home may itself sit behind a link, as on
+     Fedora Atomic).
+
+   Folders get these path checks, but not the identity check: a cache folder's contents change all the time, and
+   that is expected.
+
+A symbolic link swapped in on the way after the scan is caught by step 4. The unit tests rename a project folder,
+put a link in its place, and check that the move is refused and the target untouched.
+
+## The scanner
+
+- It runs in a worker thread, so the window stays responsive. It only reads.
+- It uses `lstat` only: symbolic links are counted as links and never followed, so loops are impossible.
+- It stays on the filesystem it started on. Another drive mounted inside home is listed as "not entered". This is
+  tested with a tmpfs in a private mount namespace.
+- A file with several hard links is counted once, by device and inode.
+- Sizes are space used on the drive (`blocks × 512`). A sparse disk image counts what it uses, not what it claims, and
+  the difference is shown.
+- Space shared through btrfs or ZFS compression, reflinks or snapshots isn't measured (only the filesystem's own tools,
+  run as root, can measure it). The page says so, and notes a `/.snapshots` folder when there is one.
+- Folders using under 1 MB aren't kept in the result; their space is in their parent's total. On a home folder with a
+  million files in 128,000 folders, this cut the result from 54 MB to 5 MB. Measured on the development machine: 33
+  seconds.
+
+## Duplicate files
+
+- It compares files of 1 MB and more in your own folders. Hidden folders, which hold app data and the Trash, are left
+  out.
+- Files must match in size, then in a hash of their first and last 64 KB, then in a full SHA-256. Hard links to one
+  file aren't copies and are left out.
+- Nothing is removed by itself. You choose a copy and see which one is kept. Before the move:
+  - both files must still be the ones found (same device, inode, size and time);
+  - both must pass the path checks above;
+  - both are compared byte for byte.
+
+  If anything differs, nothing moves.
+
+## Storage history
+
+One reading a day of each drive's used space is kept (`storage-history.json`, 400 days). The page shows the change
+over about 30 days.
+
+## Not done
+
+- No automatic or scheduled cleanup.
+- No cleaning of system caches (`dnf clean`, journal vacuuming), which would need administrator rights. Those belong
+  with the package managers in Updates.
+- No Windows or macOS cleanup list yet.
