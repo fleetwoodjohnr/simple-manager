@@ -5,7 +5,10 @@ the automatic revert 60 seconds later, which runs while nobody may be at the scr
   server:  Fedora's editions other than Workstation and KDE. Reading zone settings needs a password, so it is skipped.
   desktop: Workstation and KDE. Reading is free. (Their rule that lets the wheel group change the firewall without a
            password needs a local, active logind session, which the container doesn't have, so the fix still asks.)
-Run by scripts/test-firewall-container.sh, never on the host.   Usage: firewall-polkit-check.py <user password> server|desktop"""
+With "changes": the Firewall page's changes instead, in a sidecar of their own, so no earlier prompt is kept: one
+prompt for a change (its zone and service reads are free), none more for its undo or panic mode within a few minutes.
+Run by scripts/test-firewall-container.sh, never on the host.
+Usage: firewall-polkit-check.py <user password> server|desktop [changes]"""
 import os
 import sys
 import time
@@ -29,6 +32,15 @@ def ports(*where):
 
 expected = {(): both, ("--permanent",): both}  # what ports() can't read: see there
 
+if sys.argv[3:] == ["changes"]:
+    answer["password"] = password
+    r = ask("firewall.change", zone="public", op="add", port="990/tcp")
+    check("a Firewall page change asks once (runtime and permanent)", r.get("result") == {"changed": True, "partial": False} and answer["prompts"] == 1, (r, answer))
+    answer["password"] = ""  # a prompt from here on would go unanswered
+    done = [ask("firewall.change", zone="public", op="remove", port="990/tcp"), ask("firewall.panic", on=True), ask("firewall.panic", on=False)]
+    check("its undo, and panic mode on and off, ask for none", all(x.get("result", {}).get("changed") is True for x in done) and answer["prompts"] == 1, (done, answer))
+    finish(f"firewall page polkit check ({policy} policy)")
+    sys.exit(0)
 
 r = ask("security.firewall")
 ids = [f["id"] for f in r.get("result", {}).get("findings", [])]

@@ -171,7 +171,9 @@ export async function page(): Promise<FirewallPage> {
         () => []
       )
     : []
-  return { details: fw, listening: listen, events, changes: await changes.list(), unavailable: d ? await mayChange() : null, allServices: services }
+  // Panic mode also ends when firewalld or the computer restarts: its record would only mislead
+  if (d && !d.panicMode) await changes.forget((u) => u.kind === 'panic')
+  return { details: fw, listening: listen, events, changes: await changes.list(), unavailable: d ? await mayChange(false) : null, allServices: services }
 }
 
 export async function details(): Promise<Checked<FirewallDetails> | null> {
@@ -213,8 +215,8 @@ const refuse = (message: string): SecurityOutcome => ({ ok: false, cancelled: fa
 
 /** Changes go to firewalld only where it is the running firewall (spec §14: another manager's settings aren't
  * touched), and only from an installed package (docs/PRIVILEGE_MODEL.md, rule 2). */
-async function mayChange(): Promise<string | null> {
-  const info = await detect(true)
+async function mayChange(refresh = true): Promise<string | null> {
+  const info = await detect(refresh)
   if (info.firewall.backend !== 'firewalld' || info.firewall.running !== true) return 'firewalld isn’t this computer’s running firewall, so Simple Manager doesn’t change it.'
   return info.install.privileged ? null : info.install.reason
 }
@@ -254,8 +256,9 @@ async function localSession(): Promise<boolean | null> {
   return v === 'no' ? true : v === 'yes' ? false : null
 }
 
-/** Panic mode drops every packet, in and out. Turned on only from a session at the computer: a remote session would
- * be cut off with no way to turn it off again, and a timer wouldn't help. Runtime only: a restart ends it. */
+/** Panic mode drops every packet, in and out. Turned on only from a session at the computer, and it turns itself off
+ * after 60 s unless kept: screen sharing into the desktop's own session counts as local, and would be cut off. The
+ * revert reaches firewalld over the system bus, a local socket the firewall doesn't filter. Runtime only. */
 export async function panic(on: unknown): Promise<SecurityOutcome> {
   if (typeof on !== 'boolean') return refuse('On or off.')
   const why = await mayChange()
@@ -274,7 +277,7 @@ export async function panic(on: unknown): Promise<SecurityOutcome> {
   }
   if (on) {
     if (!res.changed) return { ok: true, value: null }
-    const c = await changes.record({ module: 'firewall', key: 'panic', title: 'All network traffic blocked', label }, { kind: 'panic' })
+    const c = await changes.record({ module: 'firewall', key: 'panic', title: 'All network traffic blocked', label }, { kind: 'panic' }, 60)
     activity.record('firewall', label, 'ok', 'Every packet in and out is dropped until it’s turned off, firewalld restarts or the computer restarts.')
     return { ok: true, value: c }
   }

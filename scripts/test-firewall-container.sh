@@ -87,7 +87,7 @@ podman run --rm --cap-add NET_ADMIN --cap-add NET_RAW --network private -v "$PWD
   expectp firewall.panic "{\"on\":\"yes\"}" "d[\"error\"][\"code\"] == \"bad-request\""
   echo "firewall container test (as root) passed"
   useradd -m -G wheel tester && echo "tester:pw-for-the-test" | chpasswd 2> /dev/null
-  as_tester() { setpriv --reuid=tester --regid=tester --init-groups env HOME=/home/tester python3 -I /src/scripts/firewall-polkit-check.py pw-for-the-test "$1"; }
+  as_tester() { setpriv --reuid=tester --regid=tester --init-groups env HOME=/home/tester python3 -I /src/scripts/firewall-polkit-check.py pw-for-the-test "$@"; }
   a=/usr/share/polkit-1/actions/org.fedoraproject.FirewallD1
   [ "$(readlink $a.policy)" = org.fedoraproject.FirewallD1.server.policy.choice ]  # the container is not Workstation
   # as root: the fix by tester, and its undo, left the zone as it was
@@ -97,9 +97,13 @@ podman run --rm --cap-add NET_ADMIN --cap-add NET_RAW --network private -v "$PWD
   }
   as_tester server
   restored
+  as_tester server changes
+  restored
   ln -sf $a.desktop.policy.choice $a.policy
   pkill -x polkitd; /usr/lib/polkit-1/polkitd --no-debug > /dev/null 2>&1 & sleep 2
   same "interface still in the zone after the reloads" "firewall-cmd --get-zone-of-interface=$dev" "public"
   as_tester desktop
+  restored
+  as_tester desktop changes
   restored
 '

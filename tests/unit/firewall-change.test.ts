@@ -86,7 +86,7 @@ describe('firewall changes', () => {
     expect(sent()).toEqual([])
     state.remote = 'no'
     expect(await firewall.panic('yes')).toMatchObject({ ok: false })
-    expect(await firewall.panic(true)).toMatchObject({ ok: true, value: { label: 'Turn on panic mode', revertAt: null } })
+    expect(await firewall.panic(true)).toMatchObject({ ok: true, value: { label: 'Turn on panic mode', revertAt: Date.now() + 60_000 } })
     expect(await changes.list()).toHaveLength(1)
     // Off is never refused for being remote: it only gives connections back
     state.remote = 'yes'

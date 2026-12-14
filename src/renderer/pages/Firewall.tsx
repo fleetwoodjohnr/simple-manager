@@ -370,7 +370,7 @@ export function FirewallPage() {
           <dt className="text-text-3">Undo</dt>
           <dd className="leading-relaxed">
             {review?.kind === 'panic'
-              ? 'Turn it off here. It also ends when firewalld or the computer restarts. Only at the computer: from a remote session it would cut you off.'
+              ? 'It turns itself off after 60 seconds unless you keep it, in case it cut you off while sharing this screen. Later, turn it off here; it also ends when firewalld or the computer restarts. Not from a remote login session: it would cut you off.'
               : review?.kind === 'remove'
                 ? 'It reverts by itself after 60 seconds unless you keep it, in case it cuts a connection you’re using. Later, Restore under “Changes made here”.'
                 : 'Restore under “Changes made here”.'}

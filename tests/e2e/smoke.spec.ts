@@ -259,7 +259,7 @@ test('firewall: stop allowing a service, allow a port, panic mode, each reviewed
       g.sm.calls.push(`panic ${on}`)
       g.sm.panic = on
       if (!on) return (g.sm.changes = g.sm.changes.filter((c) => c.key !== 'panic')), { ok: true, value: null }
-      const change = { id: 'p', key: 'panic', title: 'All network traffic blocked', label: 'Turn on panic mode', at: Date.now(), revertAt: null }
+      const change = { id: 'p', key: 'panic', title: 'All network traffic blocked', label: 'Turn on panic mode', at: Date.now(), revertAt: Date.now() + 60_000 }
       g.sm.changes.unshift(change)
       return { ok: true, value: change }
     })
@@ -310,12 +310,14 @@ test('firewall: stop allowing a service, allow a port, panic mode, each reviewed
   // Panic mode: reviewed, on, then off
   await page.getByRole('button', { name: 'Block all traffic…' }).click()
   dialog = page.getByRole('dialog', { name: 'Block all network traffic' })
-  await expect(dialog).toContainText('Only at the computer')
+  await expect(dialog).toContainText('It turns itself off after 60 seconds unless you keep it')
   await dialog.getByRole('button', { name: 'Block all traffic' }).click()
   await expect(page.getByRole('region', { name: 'Status' })).toContainText('On: all traffic blocked')
+  await expect(banner).toContainText('Turn on panic mode is done.')
   if (shots) await page.screenshot({ path: path.join(shots, 'firewall-changes.png') })
   await page.getByRole('button', { name: 'Turn off' }).click()
   await expect(page.getByRole('status', { name: 'Result' })).toHaveText('Panic mode is off: network traffic flows again.')
+  await expect(banner).toHaveCount(0)
   expect(await calls()).toEqual(['remove public ssh', 'keep c1', 'add public 8443/tcp', 'undo c3', 'panic true', 'panic false'])
   await quit(app)
 })

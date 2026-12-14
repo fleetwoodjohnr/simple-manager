@@ -124,7 +124,7 @@ async function undo_(id: string, auto: boolean): Promise<SecurityOutcome> {
       else await call('firewall.panic', { on: false }, 180_000)
     }
   } catch (e) {
-    // Not undone: the change stays, and can still be undone from the list. Only narrowing changes revert by
+    // Not undone: the change stays, and can still be undone from the list. Only closing changes revert by
     // themselves, so a failed revert leaves the more closed state.
     activity.record(c.module, action, outcome(e), `${auto ? 'Not kept in time, but reverting it failed: ' : ''}${(e as Error).message}`)
     return failed(e)
