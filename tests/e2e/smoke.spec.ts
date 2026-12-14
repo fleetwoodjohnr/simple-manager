@@ -213,6 +213,79 @@ test('hardware: read-only on every system; each drive udisks2 reports has a heal
   await quit(app)
 })
 
+test('performance: live figures, advice with its evidence, processes; Simple Manager itself can’t be ended (read-only)', async () => {
+  const { app, page } = await launch()
+  await nav(page, 'Performance').click()
+  const cpu = page.getByRole('region', { name: 'Processor' })
+  await expect(cpu.getByRole('img', { name: /^Processor use: now \d+%/ })).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByRole('region', { name: 'Memory' })).toContainText(/of \d/)
+  await expect(page.getByRole('region', { name: 'Worth looking at' })).toContainText(/Checked: /, { timeout: 30_000 })
+  const s = await page.evaluate(() => window.simpleManager.perfSample())
+  expect(s.cpu.cores.length).toBeGreaterThan(0)
+  const procs = page.getByRole('table', { name: 'Processes' })
+  if (process.platform === 'linux') {
+    await expect(procs.getByRole('row').nth(1)).toBeVisible()
+    // The app's own main process: details, and no way to end it
+    await page.getByRole('radio', { name: 'Everyone’s' }).click()
+    const pid = await app.evaluate(() => process.pid)
+    await page.getByRole('textbox', { name: 'Find a process' }).fill(String(pid))
+    await procs.getByRole('button').first().click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toContainText('This is Simple Manager itself.')
+    await expect(dialog.getByRole('button', { name: /End process|Lower priority/ })).toHaveCount(0)
+    await expect(dialog).toContainText('Program file')
+    await dialog.getByRole('button', { name: 'Close' }).last().click()
+  } else await expect(page.getByRole('region', { name: 'Processes' })).toContainText('Linux only')
+  const axe = await new AxeBuilder({ page }).setLegacyMode(true).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
+  expect(axe.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([])
+  if (shots) await page.screenshot({ path: path.join(shots, 'performance.png') })
+  await quit(app)
+})
+
+test('performance: a process of yours ended after review; the power profile switched (stand-in profiles: the system’s is never touched)', async () => {
+  test.skip(process.platform !== 'linux', 'processes are read on Linux only')
+  // A sleep this test starts, whose shell exits at once: an ordinary program of yours, not Simple Manager's child.
+  const pid = Number(execFileSync('/bin/sh', ['-c', 'sleep 300 >/dev/null 2>&1 & echo $!'], { encoding: 'utf8' }).trim())
+  const { app, page } = await launch()
+  try {
+    await app.evaluate(({ ipcMain }) => {
+      const state = { active: 'balanced', sets: [] as string[] }
+      ;(globalThis as Record<string, unknown>).smPower = state
+      for (const c of ['power:profiles', 'power:set']) ipcMain.removeHandler(c)
+      ipcMain.handle('power:profiles', () => ({ active: state.active, available: ['power-saver', 'balanced', 'performance'], degraded: null }))
+      ipcMain.handle('power:set', (_e, p: string) => (state.sets.push(p), (state.active = p), { ok: true, value: null }))
+    })
+    await nav(page, 'Performance').click()
+    const power = page.getByRole('radiogroup', { name: 'Power profile' })
+    await expect(power.getByRole('radio', { name: 'Balanced' })).toHaveAttribute('aria-checked', 'true')
+    await power.getByRole('radio', { name: 'Power saver' }).click()
+    await expect(power.getByRole('radio', { name: 'Power saver' })).toHaveAttribute('aria-checked', 'true')
+    await power.getByRole('radio', { name: 'Power saver' }).click() // already on: nothing sent
+    expect(await app.evaluate(() => ((globalThis as Record<string, unknown>).smPower as { sets: string[] }).sets)).toEqual(['power-saver'])
+
+    await page.getByRole('textbox', { name: 'Find a process' }).fill(String(pid))
+    const procs = page.getByRole('table', { name: 'Processes' })
+    await procs.getByRole('button', { name: 'sleep' }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByRole('button', { name: 'End process…' }).click()
+    await expect(dialog).toContainText('work you haven’t saved may be lost')
+    expect(readFileSync(`/proc/${pid}/stat`, 'utf8')).toContain('(sleep)') // reviewing ends nothing
+    await dialog.getByRole('button', { name: 'Ask it to close' }).click()
+    await expect(dialog.getByRole('status')).toHaveText('sleep has closed.', { timeout: 10_000 })
+    if (shots) await page.screenshot({ path: path.join(shots, 'performance-end.png') })
+    await dialog.getByRole('button', { name: 'Close' }).last().click()
+    const log = await page.evaluate(() => window.simpleManager.activityList())
+    expect(log.some((e) => e.action === 'End a process' && e.outcome === 'ok' && e.detail?.includes(`(${pid})`))).toBe(true)
+  } finally {
+    try {
+      process.kill(pid, 'SIGKILL')
+    } catch {
+      /* already ended */
+    }
+    await quit(app)
+  }
+})
+
 test('privacy: a switch turned off after review, then restored', async () => {
   test.skip(!process.env.SM_PRIVATE_DESKTOP, 'changes GNOME settings: scripts/test-desktop-settings.sh runs it on a private session bus with a throwaway home')
   const gs = (...a: string[]) => execFileSync('gsettings', a, { encoding: 'utf8' }).trim()

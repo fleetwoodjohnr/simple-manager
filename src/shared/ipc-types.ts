@@ -192,6 +192,65 @@ export interface HardwareStatus {
   notChecked: string[]
 }
 
+/** One reading of the live figures. Rates are null on the first reading (they need two). */
+export interface PerfSample {
+  at: number
+  uptimeSec: number
+  cpu: { percent: number | null; cores: (number | null)[]; mhz: (number | null)[]; tempC: number | null; throttled: number | null }
+  memory: { total: number; available: number; swapTotal: number | null; swapFree: number | null }
+  /** The kernel's pressure figures: % of the last 10 s something waited for it. null where there are none. */
+  pressure: { cpu: number | null; memory: number | null; io: number | null } | null
+  load: number[] | null
+  gpu: { busy: number | null; tempC: number | null; vramUsed: number | null; vramTotal: number | null } | null
+  disks: { name: string; readBps: number | null; writeBps: number | null; busyPercent: number | null; latencyMs: number | null }[]
+  net: { name: string; rxBps: number | null; txBps: number | null }[]
+  battery: { percent: number; status: string; rateW: number | null } | null
+}
+
+export interface ProcessInfo {
+  pid: number
+  ppid: number
+  name: string
+  user: string | null
+  mine: boolean
+  /** % of the whole processor since the last list (null on the first). */
+  cpu: number | null
+  /** % of one core, averaged since it started. */
+  cpuLifetime: number
+  memory: number
+  threads: number
+  nice: number
+  /** Start time in clock ticks since boot: with the pid, names the process even after the pid is reused. */
+  start: number
+  startedAt: number
+  /** Why it can't be ended here, or null. */
+  protected: string | null
+}
+
+export interface ProcessDetail {
+  pid: number
+  exe: string | null
+  /** The program file was replaced or removed since it started (usually by an update). */
+  deleted: boolean
+  command: string | null
+  parent: string | null
+  package: string | null
+  connections: { protocol: string; state: string; local: string; remote: string }[]
+}
+
+export interface PowerProfiles {
+  active: string
+  available: ('power-saver' | 'balanced' | 'performance')[]
+  /** Why the system is holding performance back ("lap-detected", "high-operating-temperature"), or null. */
+  degraded: string | null
+}
+
+export interface PerfAdvice {
+  items: { key: string; level: 'warn' | 'info'; title: string; evidence: string; recommendation: string }[]
+  checked: string[]
+  notChecked: string[]
+}
+
 export type Outcome = 'ok' | 'failed' | 'cancelled' | 'info'
 
 /** A read that can fail with a reason worth showing. */
@@ -785,6 +844,15 @@ export interface SimpleManagerApi {
   privacyStatus(): Promise<PrivacyStatus>
   /** Hardware details and drive and battery health: read-only, no password. */
   hardwareStatus(): Promise<HardwareStatus>
+  perfSample(): Promise<PerfSample>
+  perfProcesses(): Promise<{ list: ProcessInfo[]; unavailable: string | null }>
+  perfProcessDetail(pid: number, start: number): Promise<ProcessDetail | { error: string }>
+  /** Asks one of your own processes to close (SIGTERM), after checking it's still the same process. */
+  perfEndProcess(pid: number, start: number): Promise<SecurityOutcome>
+  perfLowerPriority(pid: number, start: number): Promise<SecurityOutcome>
+  perfAdvice(): Promise<PerfAdvice>
+  powerProfiles(): Promise<PowerProfiles | null>
+  powerSetProfile(profile: string): Promise<SecurityOutcome>
   privacySet(change: { name: PrivacyName; on: boolean }): Promise<SecurityOutcome>
   /** Asks for the administrator password, then reads the nftables ruleset (installed rpm/deb only). */
   firewallCheckNft(): Promise<Checked<NftState>>

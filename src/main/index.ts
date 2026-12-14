@@ -12,6 +12,7 @@ import * as changes from './changes'
 import * as dns from './dns'
 import * as privacy from './privacy'
 import * as hardware from './hardware'
+import * as performance from './performance'
 import * as kev from './kev'
 import * as hardening from './hardening'
 import * as firewall from './firewall'
@@ -155,6 +156,14 @@ function registerIpc() {
   handle('privacy:status', () => privacy.status())
   handle('privacy:set', (_e, c: unknown) => privacy.set(c))
   handle('hardware:status', () => hardware.status())
+  handle('perf:sample', () => performance.sample())
+  handle('perf:processes', () => performance.processes())
+  handle('perf:detail', (_e, pid: unknown, start: unknown) => performance.detail(pid, start))
+  handle('perf:end', (_e, pid: unknown, start: unknown) => performance.end(pid, start))
+  handle('perf:lower', (_e, pid: unknown, start: unknown) => performance.lower(pid, start))
+  handle('perf:advice', () => performance.advice())
+  handle('power:profiles', () => performance.powerProfiles())
+  handle('power:set', (_e, p: unknown) => performance.setPowerProfile(p))
   handle('security:report', () => security.report())
   handle('security:fix', (_e, key: unknown) => (typeof key === 'string' ? security.fix(key) : { ok: false as const, cancelled: false, message: 'No finding given.' }))
   handle('changes:keep', (_e, id: unknown) => (typeof id === 'string' ? changes.keep(id) : undefined))

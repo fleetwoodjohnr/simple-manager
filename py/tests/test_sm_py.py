@@ -279,6 +279,63 @@ class HardwareTests(unittest.TestCase):
         self.assertIsNone(sm_py.drive_health(drive, {**nvme, "SmartUpdated": 0}, None, attrs)["smart"])
 
 
+FAKE_PPD = r"""
+import sys
+from gi.repository import Gio, GLib
+XML = '<node><interface name="org.freedesktop.UPower.PowerProfiles"><property name="ActiveProfile" type="s" access="readwrite"/>' \
+      '<property name="Profiles" type="aa{sv}" access="read"/><property name="PerformanceDegraded" type="s" access="read"/></interface></node>'
+state = {"active": "balanced"}
+def get(conn, sender, path, iface, prop):
+    if prop == "ActiveProfile": return GLib.Variant("s", state["active"])
+    if prop == "PerformanceDegraded": return GLib.Variant("s", "")
+    return GLib.Variant("aa{sv}", [{"Profile": GLib.Variant("s", p), "Driver": GLib.Variant("s", "fake")} for p in ("power-saver", "balanced")])
+def set_(conn, sender, path, iface, prop, value):
+    state["active"] = value.unpack()
+    print("set", state["active"], flush=True)
+    return True
+def acquired(conn, name):
+    conn.register_object("/org/freedesktop/UPower/PowerProfiles", Gio.DBusNodeInfo.new_for_xml(XML).interfaces[0], None, get, set_)
+bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+acquired(bus, None)
+Gio.bus_own_name_on_connection(bus, "org.freedesktop.UPower.PowerProfiles", 0, lambda *a: print("ready", flush=True), None)
+GLib.MainLoop().run()
+"""
+
+
+class PowerProfileTests(unittest.TestCase):
+    def test_switches_through_the_service_on_a_private_bus(self):
+        """A stand-in power-profiles service on a private bus given to the sidecar as its system bus: the real
+        profile is never touched."""
+        import shutil
+
+        if not shutil.which("dbus-daemon"):
+            self.skipTest("dbus-daemon not installed")
+        daemon = subprocess.Popen(["dbus-daemon", "--session", "--nofork", "--print-address=1"], stdout=subprocess.PIPE, text=True)
+        try:
+            env = {**os.environ, "DBUS_SYSTEM_BUS_ADDRESS": daemon.stdout.readline().strip()}
+            fake = subprocess.Popen([sys.executable, "-c", FAKE_PPD], env=env, stdout=subprocess.PIPE, text=True)
+            try:
+                self.assertEqual(fake.stdout.readline().strip(), "ready")
+                lines = "".join(json.dumps(r) + "\n" for r in [
+                    {"id": 1, "method": "power.profiles"}, {"id": 2, "method": "power.set", "params": {"profile": "performance"}},
+                    {"id": 3, "method": "power.set", "params": {"profile": "power-saver"}}, {"id": 4, "method": "power.profiles"}])
+                out = subprocess.run([sys.executable, "-I", os.path.join(PY, "sm_py.py")], input=lines, capture_output=True, text=True, timeout=30, env=env)
+                r = {x["id"]: x for x in map(json.loads, out.stdout.splitlines())}
+                self.assertEqual(r[1]["result"], {"active": "balanced", "profiles": ["power-saver", "balanced"], "degraded": ""})
+                self.assertEqual(r[2]["error"]["code"], "bad-request")  # not offered here
+                self.assertEqual(r[3]["result"], {"active": "power-saver"})
+                self.assertEqual(r[4]["result"]["active"], "power-saver")
+                self.assertEqual(fake.stdout.readline().strip(), "set power-saver")
+            finally:
+                fake.kill()
+                fake.wait()
+                fake.stdout.close()
+        finally:
+            daemon.kill()
+            daemon.wait()
+            daemon.stdout.close()
+
+
 class NetworkDnsTests(unittest.TestCase):
     def test_a_failure_after_saving_still_returns_what_it_was(self):
         """Applying to the interface fails after the save: the answer says so and carries the old settings, so main

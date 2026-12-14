@@ -8,7 +8,8 @@ Protocol: one JSON object per line. Request {"id": n, "method": "...", "params":
 or {"id": n, "error": {"code": "...", "message": "..."}}. `hello` returns PROTOCOL; the main process refuses a sidecar
 whose protocol differs from its own. Methods only read, except `packages.remove`, which asks PackageKit (and through
 it the user's administrator password) to remove what the user reviewed (packagekit.py), and `flatpak.change` /
-`flatpak.reset`, which write the user's own Flatpak overrides and can only take permissions away (flatpak_perms.py).
+`flatpak.reset`, which write the user's own Flatpak overrides and can only take permissions away (flatpak_perms.py),
+and `power.set`, which asks the power-profiles service to switch profile.
 """
 import os
 
@@ -1058,6 +1059,65 @@ def hardware_drives(_params, done):
                 pass
         drives.append({"device": devices.get(path, "")[:64], **drive_health(drive, nvme, ata, attrs)})
     done({"drives": drives, "error": None})
+
+
+# power-profiles-daemon's interface, and the older name it still answers to (tuned-ppd answers to both).
+POWER_PROFILES = (("org.freedesktop.UPower.PowerProfiles", "/org/freedesktop/UPower/PowerProfiles"), ("net.hadess.PowerProfiles", "/net/hadess/PowerProfiles"))
+PROFILES = ("power-saver", "balanced", "performance")
+
+
+def _power(bus, flags):
+    """The first power-profiles service that answers: (name, path, properties), or None."""
+    for name, path in POWER_PROFILES:
+        try:
+            r = bus.call_sync(name, path, "org.freedesktop.DBus.Properties", "GetAll", GLib.Variant("(s)", (name,)), GLib.VariantType("(a{sv})"), flags, 5000, None)
+            return name, path, r.unpack()[0]
+        except GLib.Error:
+            continue
+    return None
+
+
+@method("power.profiles")
+def power_profiles(_params, done):
+    """The power profiles the system offers and the active one; null when no power-profiles service runs (it isn't
+    started to ask)."""
+    from gi.repository import Gio
+
+    found = _power(Gio.bus_get_sync(Gio.BusType.SYSTEM, None), Gio.DBusCallFlags.NO_AUTO_START)
+    if found is None:
+        return done(None)
+    p = found[2]
+    done({"active": str(p.get("ActiveProfile", ""))[:40], "profiles": [str(x.get("Profile", ""))[:40] for x in p.get("Profiles") or []][:10],
+          "degraded": str(p.get("PerformanceDegraded", ""))[:80]})
+
+
+@method("power.set")
+def power_set(params, done):
+    """Switches the profile through the service (its polkit action lets the person at the computer do it), then reads
+    it back."""
+    from gi.repository import Gio
+
+    profile = params.get("profile")
+    if profile not in PROFILES:
+        raise Error("bad-request", "no such profile")
+    bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+    found = _power(bus, Gio.DBusCallFlags.NO_AUTO_START)
+    if found is None:
+        raise Error("unavailable", "No power-profiles service is running.")
+    name, path, props = found
+    if profile not in [str(x.get("Profile", "")) for x in props.get("Profiles") or []]:
+        raise Error("bad-request", "This system doesn't offer that profile.")
+    try:
+        bus.call_sync(name, path, "org.freedesktop.DBus.Properties", "Set", GLib.Variant("(ssv)", (name, "ActiveProfile", GLib.Variant("s", profile))),
+                      None, Gio.DBusCallFlags.ALLOW_INTERACTIVE_AUTHORIZATION, 120000, None)
+    except GLib.Error as e:
+        if "NotAuthorized" in e.message or "AccessDenied" in e.message:
+            raise Error("cancelled", "Not allowed: the system didn't authorize the change.")
+        raise Error("failed", e.message[:300])
+    now = _power(bus, Gio.DBusCallFlags.NO_AUTO_START)
+    if now is None or str(now[2].get("ActiveProfile", "")) != profile:
+        raise Error("failed", "The power-profiles service didn't switch to it.")
+    done({"active": profile})
 
 
 def dispatch(line):
