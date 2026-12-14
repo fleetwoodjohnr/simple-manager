@@ -2,6 +2,7 @@
 // and the Firewall page's (§14). One list for both. A change that could cut a connection reverts by itself unless kept
 // in time, from this process: the sidecar that made it is still running, so firewalld's polkit keeps the password.
 import { randomUUID } from 'node:crypto'
+import { isIP } from 'node:net'
 import type { SecurityChange, SecurityOutcome } from '../shared/ipc-types'
 import * as activity from './activity'
 import { runTool } from './exec'
@@ -20,6 +21,21 @@ export const NAME = /^[A-Za-z0-9][A-Za-z0-9_.+-]{0,63}$/
 export const PORT = /^(\d{1,5})(?:-(\d{1,5}))?\/(tcp|udp|sctp|dccp)$/
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
+/** A NetworkManager connection's own DNS, as the sidecar's network.dns takes and returns it. */
+export interface NetworkDns {
+  ipv4: { servers: string[]; ignore_auto: boolean }
+  ipv6: { servers: string[]; ignore_auto: boolean }
+  dot: 'default' | 'no' | 'opportunistic' | 'yes'
+}
+const HOST = /^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$/
+/** "address" or "address#server-name", of the given IP version. */
+const server = (s: unknown, v: 4 | 6) => typeof s === 'string' && isIP(s.split('#')[0]) === v && (!s.includes('#') || HOST.test(s.slice(s.indexOf('#') + 1)))
+export function validDns(d: unknown): d is NetworkDns {
+  const x = d as NetworkDns
+  const fam = (f: NetworkDns['ipv4'] | undefined, v: 4 | 6) => !!f && Array.isArray(f.servers) && f.servers.length <= 8 && f.servers.every((s) => server(s, v)) && typeof f.ignore_auto === 'boolean'
+  return !!x && fam(x.ipv4, 4) && fam(x.ipv6, 6) && ['default', 'no', 'opportunistic', 'yes'].includes(x.dot)
+}
+
 export type Undo =
   /** A Security Center firewall fix: the sidecar's security.undo. */
   | { kind: 'firewall'; key: string; ports?: string[] }
@@ -30,6 +46,8 @@ export type Undo =
   | { kind: 'panic' }
   /** A network's zone, saved with its NetworkManager connection: undone by putting the old one back ("" = default). */
   | { kind: 'network-zone'; uuid: string; zone: string }
+  /** A network's own DNS, as it was: undone by setting it back. */
+  | { kind: 'network-dns'; uuid: string; dns: NetworkDns }
 
 interface Stored extends SecurityChange {
   undo: Undo
@@ -51,6 +69,8 @@ function validUndo(u: Undo | undefined): boolean {
       return typeof u.zone === 'string' && NAME.test(u.zone) && (u.op === 'add' || u.op === 'remove') && (typeof u.service === 'string' ? NAME.test(u.service) && u.port === undefined : typeof u.port === 'string' && PORT.test(u.port))
     case 'panic':
       return true
+    case 'network-dns':
+      return typeof u.uuid === 'string' && UUID.test(u.uuid) && validDns(u.dns)
     case 'network-zone':
       return typeof u.uuid === 'string' && UUID.test(u.uuid) && typeof u.zone === 'string' && (u.zone === '' || NAME.test(u.zone))
     default:
@@ -61,7 +81,7 @@ function valid(c: unknown): c is Stored {
   const o = c as Stored
   return (
     typeof o?.id === 'string' && typeof o.key === 'string' && typeof o.title === 'string' && typeof o.label === 'string' && typeof o.at === 'number' &&
-    (o.note === undefined || typeof o.note === 'string') && (o.module === undefined || o.module === 'security' || o.module === 'firewall') && validUndo(o.undo)
+    (o.note === undefined || typeof o.note === 'string') && (o.module === undefined || ['security', 'firewall', 'network'].includes(o.module)) && validUndo(o.undo)
   )
 }
 async function load(): Promise<Stored[]> {
@@ -127,6 +147,7 @@ async function undo_(id: string, auto: boolean): Promise<SecurityOutcome> {
       if (u.kind === 'firewall') await call('security.undo', { key: u.key, ...(u.ports ? { ports: u.ports } : {}) }, 180_000)
       else if (u.kind === 'zone') await call('firewall.change', { zone: u.zone, op: u.op === 'add' ? 'remove' : 'add', ...(u.service ? { service: u.service } : { port: u.port }) }, 180_000)
       else if (u.kind === 'network-zone') await call('network.zone', { uuid: u.uuid, zone: u.zone }, 180_000)
+      else if (u.kind === 'network-dns') await call('network.dns', { uuid: u.uuid, ...u.dns }, 180_000)
       else await call('firewall.panic', { on: false }, 180_000)
     }
   } catch (e) {

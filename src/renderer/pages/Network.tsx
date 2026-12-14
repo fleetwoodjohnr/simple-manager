@@ -1,8 +1,12 @@
 // Network & Internet → DNS (spec §15), read-only so far.
 import { useEffect, useState, type ReactNode } from 'react'
-import { RefreshCw } from 'lucide-react'
+import { Loader2, RefreshCw } from 'lucide-react'
 import type { Checked, DnsLink, DnsStatus } from '../../shared/ipc-types'
-import { Btn, Card, PageHeader, StatusChip, cx } from '../ui'
+import { Btn, Card, Modal, PageHeader, Segmented, StatusChip, cx } from '../ui'
+import { useChanges } from './changes'
+
+const NM_ADMIN = 'Needs administrator rights: your system asks for an administrator password, unless it already lets you change network settings (Fedora lets administrators at the computer do so without one).'
+const VPN = ['vpn', 'wireguard', 'tun']
 
 const DOT: Record<string, [Parameters<typeof StatusChip>[0]['status'], string, string]> = {
   yes: ['protected', 'Always', 'Lookups fail rather than go out unencrypted.'],
@@ -59,10 +63,15 @@ function Link({ l, global }: { l: DnsLink; global: NonNullable<DnsStatus['resolv
 export function NetworkPage() {
   const [dns, setDns] = useState<Checked<DnsStatus> | null>(null)
   const [busy, setBusy] = useState(false)
+  const [review, setReview] = useState<{ uuid: string; name: string } | null>(null)
+  const [provider, setProvider] = useState('')
+  const [always, setAlways] = useState<'tried' | 'always'>('tried')
   async function load() {
     setBusy(true)
     try {
-      setDns(await window.simpleManager.dnsStatus())
+      const s = await window.simpleManager.dnsStatus()
+      setDns(s)
+      return s.ok ? s.value : undefined
     } catch (e) {
       setDns({ ok: false, message: (e as Error).message })
     } finally {
@@ -72,6 +81,9 @@ export function NetworkPage() {
   useEffect(() => void load(), [])
   const d = dns?.ok ? dns.value : null
   const r = d?.resolved
+  const { working, act, view, list } = useChanges({ changes: d?.changes ?? [], load, busy, settled: () => setReview(null) })
+  const chosen = d?.providers.find((p) => p.id === provider)
+  const vpn = d?.connections?.find((c) => VPN.includes(c.type))
   return (
     <>
       <PageHeader
@@ -92,6 +104,7 @@ export function NetworkPage() {
       )}
       {d && (
         <>
+          {view}
           <Card title="DNS" className="mb-3">
             {r ? (
               <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-2 text-[12.5px]">
@@ -118,7 +131,12 @@ export function NetworkPage() {
             <Card title="Set for each network" className="mb-3">
               <ul aria-label="DNS set for each network" className="flex flex-col gap-2 text-[12.5px]">
                 {d.connections.map((c) => (
-                  <li key={c.device}>
+                  <li key={c.device} className="relative pr-32">
+                    {!d.unavailable && c.uuid && c.ipv4 !== undefined && !VPN.includes(c.type) && (
+                      <Btn size="sm" className="absolute right-0 top-0" aria-label={`Choose DNS for “${c.name}”…`} onClick={() => (setReview({ uuid: c.uuid!, name: c.name }), setProvider(''), setAlways('tried'))}>
+                        Choose DNS…
+                      </Btn>
+                    )}
                     <b className="font-medium">{c.name}</b> <span className="text-text-3">({TYPES[c.type] ?? c.type}, {c.device})</span>
                     <span className="block text-text-2">
                       {c.ipv4 === undefined
@@ -132,13 +150,75 @@ export function NetworkPage() {
               </ul>
             </Card>
           )}
+          {list}
+          {d.unavailable && <p className="mb-3 text-[12.5px] text-text-3">Simple Manager can’t change DNS from here. {d.unavailable}</p>}
           <Card title="Not here yet" className="mb-3">
             <p className="text-[12.5px] leading-relaxed text-text-2">
-              Choosing DNS providers and protection levels, for every network or one; DNS tests, benchmarks and leak checks; VPN DNS conflicts. DNS over HTTPS isn’t offered: systemd-resolved doesn’t support it (browsers can use their own). Encrypted DNS hides the names you look up from the network you’re on, not from the DNS provider, and doesn’t make you anonymous.
+              Protection levels for every network (systemd-resolved’s own settings); your own DNS servers, NextDNS and Google Public DNS; DNS tests, benchmarks and leak checks; VPN DNS conflicts. DNS over HTTPS isn’t offered: systemd-resolved doesn’t support it (browsers can use their own). Encrypted DNS hides the names you look up from the network you’re on, not from the DNS provider, and doesn’t make you anonymous.
             </p>
           </Card>
         </>
       )}
+      <Modal
+        open={!!review}
+        onOpenChange={(o) => !o && !working && setReview(null)}
+        title={review ? `Choose DNS for “${review.name}”` : ''}
+        description="Applied now, and saved with the network"
+        width={560}
+        footer={
+          <>
+            <Btn disabled={working} onClick={() => setReview(null)}>
+              Cancel
+            </Btn>
+            <Btn
+              variant="primary"
+              disabled={working || !chosen}
+              onClick={() => review && chosen && void act(window.simpleManager.dnsSetProvider({ uuid: review.uuid, provider: chosen.id, always: always === 'always' }), (c) => (c ? `Done: ${c.label}.${c.note ? ` ${c.note}` : ''}` : 'Nothing needed changing: it already uses that.'))}
+            >
+              {working && <Loader2 className="size-3.5 animate-spin" />}
+              {working ? 'Changing…' : 'Use it'}
+            </Btn>
+          </>
+        }
+      >
+        <fieldset className="mb-3">
+          <legend className="mb-1.5 text-[12px] font-medium text-text-2">Who answers lookups on this network</legend>
+          <div className="flex flex-col gap-1">
+            {d?.providers.map((p) => (
+              <label key={p.id} className="flex items-center gap-2 text-[13px]">
+                <input type="radio" name="provider" value={p.id} checked={provider === p.id} onChange={() => setProvider(p.id)} />
+                {p.label}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        {chosen && <p className="mb-3 whitespace-pre-line text-[12.5px] leading-relaxed text-text-2">{chosen.detail}</p>}
+        {chosen?.name && (
+          <div className="mb-3">
+            <Segmented
+              label="Encrypted"
+              value={always}
+              onChange={setAlways}
+              options={[
+                { value: 'tried', label: 'When the server supports it' },
+                { value: 'always', label: 'Always' }
+              ]}
+            />
+            <p className="mt-1 text-[12px] text-text-3">{always === 'always' ? 'Lookups fail rather than go out unencrypted, for instance on networks that block DNS over TLS.' : 'Falls back to unencrypted lookups without saying so.'}</p>
+          </div>
+        )}
+        {vpn && chosen && chosen.ipv4.length > 0 && (
+          <p role="note" className="mb-3 rounded-lg border border-[var(--st-warn)] p-2.5 text-[12.5px]">
+            A VPN (“{vpn.name}”) is connected. Servers chosen for this network can be asked instead of the VPN’s, so lookups would go around the tunnel. While on a VPN, the network’s own DNS is usually the right choice.
+          </p>
+        )}
+        <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-2 text-[12.5px]">
+          <Item name="What changes">{chosen && chosen.ipv4.length + chosen.ipv6.length === 0 ? `This computer asks the servers “${review?.name}” offers again.` : `This computer asks ${chosen ? chosen.label.split(' — ')[0] : 'the provider you choose'} instead of the servers “${review?.name}” offers, now and whenever it joins this network. The provider sees every name looked up.`}</Item>
+          <Item name="Undo">It goes back by itself after 60 seconds unless you keep it, in case lookups stop working. Later, Restore under “Changes made here”. Only at the computer: from a remote session it couldn’t undo itself.</Item>
+          {d?.firewallGui && <Item name="Fedora Firewall GUI">It’s set up here too. If it chose this network’s servers, it sets them again the next time you change its DNS provider or level.</Item>}
+          <Item name="Password">{NM_ADMIN}</Item>
+        </dl>
+      </Modal>
     </>
   )
 }

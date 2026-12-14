@@ -21,12 +21,12 @@ Legend: **✅ Implemented** (tested on that platform) · **🧪 Implemented, CI-
 | Activity history, CSV/JSON export | ✅ | 🧪 | 🧪 |
 | Self-update with signed release information | ✅ AppImage (real update 0.1.0 → 0.2.0 from GitHub) · deb/rpm through pkexec: 🧪 | 🧪 NSIS | 👁 opens the download page (no Developer ID) |
 | **Sections** | | | |
-| Security Center: read-only checks | ✅ firewalld zones and SSH (Fedora Firewall GUI's rules), SELinux/AppArmor, Secure Boot, LUKS, screen lock (GNOME), automatic updates (dnf, apt) | 🧪 firewall on/off only | 🧪 firewall on/off only |
+| Security Center: read-only checks | ✅ firewalld zones and SSH (Fedora Firewall GUI's rules), SELinux/AppArmor, Secure Boot, LUKS (and every drive's partitions: encrypted, unlocked, mounted), screen lock (GNOME), automatic updates (dnf, apt) | 🧪 firewall on/off only | 🧪 firewall on/off only |
 | Security Center: fixes | ✅ ports 1025–65535, Samba client, firewall logging (rpm/deb); GNOME blank delay and screen lock | ⬜ M5 | ⬜ M5 |
 | Firewall page: read-only | ✅ firewalld zones per connection; listening programs and whether other computers can reach them (`ss`, `ip`); refused connections in the last 24 h (journal, when logging is on and you may read it) 👁 | ⬜ M5 | ⬜ M5 |
 | Firewall page: changes | ✅ firewalld: allow or stop allowing a service or port in a zone, panic mode, a zone per network (NetworkManager) (rpm/deb) | ⬜ M5 | ⬜ M5 |
 | Network & Internet, DNS: read-only | ✅ systemd-resolved (servers per interface, DNS over TLS, DNSSEC, how /etc/resolv.conf uses it), NetworkManager's per-network DNS, Fedora Firewall GUI's DNS level 👁 | ⬜ M5 | ⬜ M5 |
-| Network & Internet, DNS: changes | ⬜ M5 (levels, providers, per-network DNS; DNS over HTTPS isn't offered: systemd-resolved doesn't support it) | ⬜ M5 | ⬜ M5 |
+| Network & Internet, DNS: changes | ✅ a provider for one network (Quad9, Cloudflare, Mullvad, AdGuard, or the network's own; NetworkManager, rpm/deb, at the computer); ⬜ levels, custom servers (DNS over HTTPS isn't offered: systemd-resolved doesn't support it) | ⬜ M5 | ⬜ M5 |
 | Privacy | ⬜ M5 | ⬜ M5 | ⬜ M5 |
 | Applications: inventory | ✅ (Fedora 45 host; Ubuntu, Debian, Fedora in CI) | 🧪 | 🧪 |
 | Applications: remove system packages | ✅ PackageKit (Fedora/dnf5 and Debian/apt in containers) | — | — |

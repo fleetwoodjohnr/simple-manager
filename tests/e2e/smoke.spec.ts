@@ -80,9 +80,71 @@ test('network: DNS as systemd-resolved and NetworkManager report it, read-only, 
   } else if (data.ok) await expect(dns).toContainText('systemd-resolved isn’t running')
   else await expect(dns).toContainText(data.message)
   if (process.platform !== 'linux') expect(data, seen).toMatchObject({ ok: false })
-  // reading changes nothing: no controls besides Check again
+  // reading changes nothing, and a development copy can't change DNS: no controls besides Check again
+  if (data.ok) expect(data.value.unavailable, seen).not.toBeNull()
   await expect(page.locator('main').getByRole('button')).toHaveText(['Check again'])
   if (shots) await page.screenshot({ path: path.join(shots, 'network-dns.png') })
+  await quit(app)
+})
+
+test('network: DNS for one network from a preset, reviewed, kept and restored (stand-in handlers: the system is never touched)', async () => {
+  const { app, page } = await launch()
+  await app.evaluate(({ ipcMain }) => {
+    type Change = { id: string; key: string; title: string; label: string; at: number; revertAt: number | null }
+    const g = globalThis as unknown as { sm: { calls: string[]; changes: Change[] } }
+    g.sm = { calls: [], changes: [] }
+    const link = { name: 'wlp3s0', servers: ['192.168.1.1'], current: '192.168.1.1', domains: [], defaultRoute: true, dot: '', dnssec: '', dnssecSupported: false, llmnr: '', mdns: '' }
+    for (const c of ['dns:status', 'dns:setProvider', 'changes:keep', 'changes:undo']) ipcMain.removeHandler(c)
+    ipcMain.handle('dns:status', () => ({
+      ok: true,
+      value: {
+        resolved: { mode: 'stub', servers: [], fallback: [], current: null, links: [link], dot: 'no', dnssec: 'allow-downgrade', dnssecSupported: false, llmnr: 'yes', mdns: 'no' },
+        connections: [
+          { name: 'Home Wi-Fi', uuid: '1733dc8a-d35e-4fd6-95e4-c5d9a8c36348', device: 'wlp3s0', type: '802-11-wireless', ipv4: [], ipv6: [], ignoreAuto: false, dot: '' },
+          { name: 'Work VPN', uuid: '2733dc8a-d35e-4fd6-95e4-c5d9a8c36348', device: 'tun0', type: 'vpn', ipv4: [], ipv6: [], ignoreAuto: false, dot: '' }
+        ],
+        dropins: [],
+        firewallGui: null,
+        providers: [
+          { id: 'automatic', label: 'Automatic — whatever the network gives you', detail: 'Keep using the network’s own.', ipv4: [], ipv6: [], name: '' },
+          { id: 'quad9', label: 'Quad9 — blocks known-malicious domains', detail: 'Run by a Swiss non-profit.', ipv4: ['9.9.9.9'], ipv6: ['2620:fe::fe'], name: 'dns.quad9.net' }
+        ],
+        unavailable: null,
+        changes: g.sm.changes
+      }
+    }))
+    ipcMain.handle('dns:setProvider', (_e, c: { uuid: string; provider: string; always: boolean }) => {
+      g.sm.calls.push(`${c.provider} ${c.always}`)
+      const change = { id: 'd', key: `dns:${c.uuid}`, title: 'Home Wi-Fi (wlp3s0)', label: 'Use Quad9 for DNS on “Home Wi-Fi”, always encrypted', at: Date.now(), revertAt: Date.now() + 60_000 }
+      g.sm.changes.unshift(change)
+      return { ok: true, value: change }
+    })
+    ipcMain.handle('changes:keep', (_e, id) => void (g.sm.calls.push(`keep ${id}`), g.sm.changes.forEach((c) => c.id === id && (c.revertAt = null))))
+    ipcMain.handle('changes:undo', (_e, id) => (g.sm.calls.push(`undo ${id}`), (g.sm.changes = g.sm.changes.filter((c) => c.id !== id)), { ok: true, value: null }))
+  })
+  await nav(page, 'Network & Internet').click()
+  await expect(page.getByRole('region', { name: 'On wlp3s0' })).toContainText('No')
+  // a VPN's own DNS isn't offered for changing
+  await expect(page.getByRole('button', { name: 'Choose DNS for “Work VPN”…' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Choose DNS for “Home Wi-Fi”…' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Choose DNS for “Home Wi-Fi”' })
+  await expect(dialog.getByRole('button', { name: 'Use it' })).toBeDisabled()
+  await dialog.getByLabel('Quad9 — blocks known-malicious domains').check()
+  await expect(dialog).toContainText('Run by a Swiss non-profit.')
+  await expect(dialog.getByRole('note')).toContainText('A VPN (“Work VPN”) is connected')
+  await dialog.getByRole('radio', { name: 'Always' }).click()
+  await expect(dialog).toContainText('Lookups fail rather than go out unencrypted')
+  await expect(dialog).toContainText('It goes back by itself after 60 seconds unless you keep it')
+  const r = await new AxeBuilder({ page }).setLegacyMode(true).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
+  expect(r.violations.map((v) => `choose DNS: ${v.id} — ${v.help}`)).toEqual([])
+  await dialog.getByRole('button', { name: 'Use it' }).click()
+  const banner = page.getByRole('group', { name: 'Keep this change?' })
+  await expect(banner).toContainText(/Use Quad9 for DNS on “Home Wi-Fi”, always encrypted is done\. It reverts by itself in (59|60) s/)
+  await banner.getByRole('button', { name: 'Keep' }).click()
+  await expect(banner).toHaveCount(0)
+  await page.getByRole('button', { name: 'Restore: Use Quad9 for DNS on “Home Wi-Fi”, always encrypted' }).click()
+  await expect(page.getByRole('status', { name: 'Result' })).toContainText('Restored what')
+  expect(await app.evaluate(() => (globalThis as unknown as { sm: { calls: string[] } }).sm.calls)).toEqual(['quad9 true', 'keep d', 'undo d'])
   await quit(app)
 })
 
@@ -113,7 +175,12 @@ test('security center: read-only checks with every finding explained, ignore and
     if (info.firewall.backend === 'firewalld' && info.firewall.running) expect(r.checked).toContain('firewall zones, open services and SSH (Fedora Firewall GUI’s rules)')
     // this machine's real disks, through /proc and /sys
     expect([...r.checked, ...r.notChecked].some((c) => c.startsWith('disk encryption')) || r.findings.some((f) => f.key.startsWith('disk-unencrypted'))).toBe(true)
-  }
+    // every drive, read with lsblk: each partition is shown with how it's protected
+    if (r.drives?.length) {
+      const card = page.getByRole('region', { name: 'Encryption' })
+      for (const d of r.drives) await expect(card.getByRole('list', { name: `Drive ${d.name}` }).getByRole('listitem')).toHaveCount(d.partitions.length)
+    }
+  } else expect(r.drives, seen).toBeNull()
   if (process.platform === 'win32') expect(r.notChecked, seen).toContain('BitLocker')
   if (process.platform === 'darwin') expect(r.notChecked, seen).toContain('FileVault')
   for (const f of r.findings) for (const v of Object.values(f)) expect(String(v).length, `${f.key}`).toBeGreaterThan(2)

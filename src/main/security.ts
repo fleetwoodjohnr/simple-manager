@@ -4,7 +4,7 @@
 // undone, and one that could cut a connection into this computer reverts by itself unless kept.
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
-import type { SecurityFinding, SecurityFix, SecurityOutcome, SecurityReport, Severity, SystemInfo } from '../shared/ipc-types'
+import type { Drive, SecurityFinding, SecurityFix, SecurityOutcome, SecurityReport, Severity, SystemInfo } from '../shared/ipc-types'
 import { firewallFinding, macFinding, secureBootFinding } from '../shared/status'
 import * as activity from './activity'
 import * as changes from './changes'
@@ -292,6 +292,42 @@ export async function fix(key: string): Promise<SecurityOutcome> {
   return { ok: true, value: change }
 }
 
+type Blk = { name?: unknown; type?: unknown; fstype?: unknown; fsver?: unknown; mountpoints?: unknown; size?: unknown; children?: Blk[] }
+
+/** lsblk's JSON (-J -o NAME,TYPE,FSTYPE,FSVER,MOUNTPOINTS,SIZE) as drives: each partition, encrypted or not, unlocked
+ * or not, and where it (or what it holds) is mounted. Loop, zram and optical devices aren't drives here. */
+export function toDrives(json: string): Drive[] | null {
+  let raw: { blockdevices?: Blk[] }
+  try {
+    raw = JSON.parse(json)
+  } catch {
+    return null
+  }
+  const s = (v: unknown) => (typeof v === 'string' ? v.slice(0, 200) : '')
+  const mounts = (b: Blk): string[] => [...(Array.isArray(b.mountpoints) ? b.mountpoints.filter((m): m is string => typeof m === 'string').map((m) => (m === '[SWAP]' ? 'swap' : m)) : []), ...(b.children ?? []).flatMap(mounts)]
+  const fsOf = (b: Blk): string | null => (b.fstype === 'crypto_LUKS' ? (b.children ?? []).map((c) => s(c.fstype)).find(Boolean) ?? null : s(b.fstype) || null)
+  const part = (b: Blk) => {
+    const at = [...new Set(mounts(b))]
+    return {
+      name: s(b.name),
+      size: s(b.size),
+      encryption: b.fstype === 'crypto_LUKS' ? `LUKS${b.fsver ? ` ${s(b.fsver)}` : ''}` : null,
+      unlocked: b.fstype === 'crypto_LUKS' && (b.children ?? []).some((c) => c.type === 'crypt'),
+      mounts: at,
+      fs: fsOf(b),
+      startup: at.length > 0 && at.every((m) => ['/boot', '/boot/efi', '/efi'].includes(m))
+    }
+  }
+  return (raw.blockdevices ?? [])
+    .filter((d) => d.type === 'disk' && !/^(zram|loop|sr)/.test(s(d.name)))
+    .map((d) => ({ name: s(d.name), size: s(d.size), partitions: (d.children?.length ? d.children.filter((c) => c.type === 'part' || c.type === 'crypt') : [d]).map(part) }))
+}
+
+async function drives(): Promise<Drive[] | null> {
+  const r = await runTool('lsblk', ['-J', '-o', 'NAME,TYPE,FSTYPE,FSVER,MOUNTPOINTS,SIZE'], { timeoutMs: 5000 })
+  return r?.code === 0 ? toDrives(r.stdout) : null
+}
+
 const UNREAD: Record<string, string> = {
   connections: 'NetworkManager: Wi-Fi and wired connections are treated as virtual, so findings about them may be missing',
   sshd: 'the SSH server’s state: whether it can be reached isn’t judged',
@@ -470,5 +506,5 @@ export async function report(): Promise<SecurityReport> {
   const findings = parts.flatMap((p) => p.findings).sort((a, b) => SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity) || a.title.localeCompare(b.title))
   const strs = (k: 'checked' | 'notChecked' | 'problems') => parts.flatMap((p) => p[k])
   for (const f of findings) f.fix = fixFor(f.key, info)
-  return { findings, checked: strs('checked'), notChecked: [...strs('notChecked'), ...OS_LATER[info.os.family], ...ALWAYS_LATER], problems: strs('problems'), changes: await changes.list(), checkedAt: Date.now() }
+  return { findings, checked: strs('checked'), notChecked: [...strs('notChecked'), ...OS_LATER[info.os.family], ...ALWAYS_LATER], problems: strs('problems'), changes: await changes.list(), drives: info.os.family === 'linux' ? await drives() : null, checkedAt: Date.now() }
 }

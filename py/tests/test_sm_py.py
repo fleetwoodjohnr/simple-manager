@@ -96,3 +96,47 @@ class SecurityFirewallTests(unittest.TestCase):
     def test_listed(self):
         hello, = ask('{"id":1,"method":"hello"}')
         self.assertIn("security.firewall", hello["result"]["methods"])
+
+
+class NetworkDnsTests(unittest.TestCase):
+    def test_a_failure_after_saving_still_returns_what_it_was(self):
+        """Applying to the interface fails after the save: the answer says so and carries the old settings, so main
+        records the change and reverts it."""
+        import sm_py
+        from gi.repository import GLib
+
+        old = GLib.Variant("a{sa{sv}}", {"connection": {"id": GLib.Variant("s", "Cafe")},
+                                         "ipv4": {"method": GLib.Variant("s", "auto"), "dns": GLib.Variant("au", [0x01010101])}})
+        seen = []
+
+        class FakeNM(sm_py._NM):
+            def __init__(self, done):
+                self.done = done
+
+            def call(self, path, iface, name, args, reply, then, interactive=False, fail=None):
+                seen.append(name)
+                answers = {"GetConnectionByUuid": GLib.Variant("(o)", ("/c/1",)), "GetSettings": GLib.Variant.new_tuple(old),
+                           "Update2": GLib.Variant("(a{sv})", ({},)), "GetDeviceByIpIface": GLib.Variant("(o)", ("/d/1",))}
+                if name in answers:
+                    return then(answers[name])
+                fail("not allowed") if fail else self.done(error=sm_py.Error("failed", "not allowed"))
+
+            def devices(self, uuid, then):
+                then(["wlp3s0"])
+
+        out = {}
+        real, sm_py._NM = sm_py._NM, FakeNM
+        try:
+            sm_py.network_dns({"uuid": "1733dc8a-d35e-4fd6-95e4-c5d9a8c36348", "dot": "yes",
+                               "ipv4": {"servers": ["9.9.9.9#dns.quad9.net"], "ignore_auto": True},
+                               "ipv6": {"servers": [], "ignore_auto": False}}, lambda result=None, error=None: out.update(result=result, error=error))
+        finally:
+            sm_py._NM = real
+        self.assertEqual(seen, ["GetConnectionByUuid", "GetSettings", "Update2", "GetDeviceByIpIface", "Reapply"])
+        self.assertIsNone(out["error"])
+        self.assertEqual(out["result"]["changed"], True)
+        self.assertEqual(out["result"]["partial"], True)
+        self.assertIn("not allowed", out["result"]["problem"])
+        # the deprecated dns (network byte order) read back as an address
+        self.assertEqual(out["result"]["previous"], {"ipv4": {"servers": ["1.1.1.1"], "ignore_auto": False},
+                                                      "ipv6": {"servers": [], "ignore_auto": False}, "dot": "default"})

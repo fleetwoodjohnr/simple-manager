@@ -17,6 +17,15 @@ vi.mock('../../src/main/sidecar', () => ({
     if (method === 'firewall.change' || method === 'firewall.panic') return { changed: true, partial: false }
     if (method === 'firewall.summary') return { default_zone: 'public', zones: {}, connections: [{ name: 'Home Wi-Fi', type: '802-11-wireless', uuid: WIFI, device: 'wlp3s0', zone: 'home' }] }
     if (method === 'network.zone') return { changed: true, partial: false, previous: 'home' }
+    if (method === 'dns.status')
+      return {
+        connections: [{ name: 'Home Wi-Fi', uuid: WIFI, device: 'wlp3s0', type: '802-11-wireless', ipv4: [], ipv6: [], ignore_auto: false, dot: '' }],
+        providers: [
+          { id: 'automatic', label: 'Automatic', detail: '', ipv4: [], ipv6: [], name: '' },
+          { id: 'quad9', label: 'Quad9 — blocks known-malicious domains', detail: '', ipv4: ['9.9.9.9'], ipv6: ['2620:fe::fe'], name: 'dns.quad9.net' }
+        ]
+      }
+    if (method === 'network.dns') return { changed: true, partial: false, previous: { ipv4: { servers: [], ignore_auto: false }, ipv6: { servers: [], ignore_auto: false }, dot: 'default' } }
     throw new Error(method)
   }
 }))
@@ -39,6 +48,7 @@ vi.mock('../../src/main/platform/detect', () => ({
 }))
 
 const firewall = await import('../../src/main/firewall')
+const dns = await import('../../src/main/dns')
 const changes = await import('../../src/main/changes')
 const sent = () => calls.filter(([m]) => m.startsWith('firewall.'))
 
@@ -95,6 +105,26 @@ describe('firewall changes', () => {
       ['network.zone', { uuid: WIFI, zone: 'home' }]
     ])
     expect(await changes.list()).toEqual([])
+  })
+
+  it('a network’s DNS from a preset, only at the computer, back after 60 s unless kept', async () => {
+    const dnsCalls = () => calls.filter(([m]) => m === 'network.dns')
+    for (const bad of [{ uuid: WIFI, provider: 'quad9' }, { uuid: 'x', provider: 'quad9', always: false }, { uuid: WIFI, provider: 'evil', always: false }])
+      expect(await dns.setProvider(bad)).toMatchObject({ ok: false })
+    state.remote = 'yes'
+    expect(await dns.setProvider({ uuid: WIFI, provider: 'quad9', always: true })).toMatchObject({ ok: false, message: expect.stringContaining('remote session') })
+    expect(dnsCalls()).toEqual([])
+    state.remote = 'no'
+    const r = await dns.setProvider({ uuid: WIFI, provider: 'quad9', always: true })
+    expect(r).toMatchObject({ ok: true, value: { label: 'Use Quad9 for DNS on “Home Wi-Fi”, always encrypted', revertAt: Date.now() + 60_000 } })
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(dnsCalls()).toEqual([
+      ['network.dns', { uuid: WIFI, ipv4: { servers: ['9.9.9.9#dns.quad9.net'], ignore_auto: true }, ipv6: { servers: ['2620:fe::fe#dns.quad9.net'], ignore_auto: true }, dot: 'yes' }],
+      ['network.dns', { uuid: WIFI, ipv4: { servers: [], ignore_auto: false }, ipv6: { servers: [], ignore_auto: false }, dot: 'default' }]
+    ])
+    // the network's own again: nothing pinned, encryption as resolved decides
+    await dns.setProvider({ uuid: WIFI, provider: 'automatic', always: true })
+    expect(dnsCalls().at(-1)).toEqual(['network.dns', { uuid: WIFI, ipv4: { servers: [], ignore_auto: false }, ipv6: { servers: [], ignore_auto: false }, dot: 'default' }])
   })
 
   it('panic mode turns on only from a session at the computer, and off forgets it', async () => {

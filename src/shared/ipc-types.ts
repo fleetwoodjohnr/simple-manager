@@ -216,11 +216,24 @@ export interface DnsStatus {
   /** null: systemd-resolved isn't running. mode: how /etc/resolv.conf uses it (stub, uplink, static, foreign, missing). */
   resolved: (DnsSettings & { mode: string; servers: string[]; fallback: string[]; current: string | null; links: DnsLink[] }) | null
   /** Each active NetworkManager connection's own DNS settings (none when they couldn't be read); null without NetworkManager. */
-  connections: { name: string; device: string; type: string; ipv4?: string[]; ipv6?: string[]; ignoreAuto?: boolean; dot?: string }[] | null
+  connections: { name: string; uuid: string | null; device: string; type: string; ipv4?: string[]; ipv6?: string[]; ignoreAuto?: boolean; dot?: string }[] | null
   /** Files in /etc/systemd/resolved.conf.d. */
   dropins: string[]
   /** Fedora Firewall GUI's DNS level, where it set one. */
   firewallGui: { level: string | null; localNames: boolean } | null
+  /** Fedora Firewall GUI's provider presets. name: the server name DNS over TLS checks; "" for none. */
+  providers: { id: string; label: string; detail: string; ipv4: string[]; ipv6: string[]; name: string }[]
+  /** Why this copy can't change DNS; null when it can. */
+  unavailable: string | null
+  /** Changes made from any page, for keep and undo. */
+  changes: SecurityChange[]
+}
+
+/** A provider for one network's DNS. always: DNS over TLS required rather than tried. */
+export interface DnsChoice {
+  uuid: string
+  provider: string
+  always: boolean
 }
 
 /** A network (a NetworkManager connection) put in a firewalld zone; "" for the default zone. */
@@ -584,7 +597,28 @@ export interface SecurityReport {
   problems: string[]
   /** Changes made here that can be undone, newest first. */
   changes: SecurityChange[]
+  /** Every drive and how its partitions are protected (lsblk); null where that isn't read. */
+  drives: Drive[] | null
   checkedAt: number
+}
+
+export interface Drive {
+  name: string
+  size: string
+  partitions: {
+    name: string
+    size: string
+    /** e.g. "LUKS 2"; null: not encrypted. */
+    encryption: string | null
+    /** For an encrypted partition: whether it is open (unlocked) now. */
+    unlocked: boolean
+    /** Where it, or what it holds, is mounted; "swap" for swap. */
+    mounts: string[]
+    /** Filesystem inside (or of the partition itself). */
+    fs: string | null
+    /** Mounted only at /boot, /boot/efi or /efi: the startup files, normally unencrypted. */
+    startup: boolean
+  }[]
 }
 
 export type SecurityOutcome = { ok: true; value: SecurityChange | null } | { ok: false; cancelled: boolean; message: string }
@@ -602,6 +636,7 @@ export interface SimpleManagerApi {
   firewallPanic(on: boolean): Promise<SecurityOutcome>
   firewallNetworkZone(change: NetworkZone): Promise<SecurityOutcome>
   dnsStatus(): Promise<Checked<DnsStatus>>
+  dnsSetProvider(choice: DnsChoice): Promise<SecurityOutcome>
   /** Asks for the administrator password, then reads the nftables ruleset (installed rpm/deb only). */
   firewallCheckNft(): Promise<Checked<NftState>>
   /** The Security Center's checks: read-only, a few seconds. */

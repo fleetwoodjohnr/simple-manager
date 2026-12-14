@@ -7,8 +7,10 @@ the automatic revert 60 seconds later, which runs while nobody may be at the scr
            password needs a local, active logind session, which the container doesn't have, so the fix still asks.)
 With "changes": the Firewall page's changes instead, in a sidecar of their own, so no earlier prompt is kept: one
 prompt for a change (its zone and service reads are free), none more for its undo or panic mode within a few minutes.
-With "network": a zone for a network (NetworkManager's connection "t7", in "work"), through NetworkManager's own
-polkit action: a wrong password changes nothing, the change asks once, and its revert 60 seconds later asks for none.
+With "network": a zone and DNS servers for a network (NetworkManager's connection "t7", in "work"), through
+NetworkManager's own polkit actions: a wrong password changes nothing, the zone change asks once, the DNS change then
+asks for none, and both reverts 60 seconds later ask for none. Applying DNS to an interface (network-control) is free
+at the computer; the container grants it, having no seat.
 Run by scripts/test-firewall-container.sh, never on the host.
 Usage: firewall-polkit-check.py <user password> server|desktop [changes|network]"""
 import os
@@ -58,9 +60,14 @@ if sys.argv[3:] == ["network"]:
     check("right password: saved with the network, its interface moved", r.get("result") == {"changed": True, "partial": False, "previous": "work"} and saved() == "home", r)
     check("one password prompt", answer["prompts"] == before + 1, answer)
     answer["password"] = ""  # a prompt from here on would go unanswered
+    quad9 = {"servers": ["9.9.9.9#dns.quad9.net"], "ignore_auto": True}
+    r = ask("network.dns", uuid=uuid, ipv4=quad9, ipv6={"servers": [], "ignore_auto": False}, dot="opportunistic")
+    check("its DNS servers changed and applied, with no second prompt", r.get("result", {}).get("changed") is True and r["result"]["partial"] is False and answer["prompts"] == before + 1 and saved("ipv4.dns") == "9.9.9.9#dns.quad9.net", (r, answer))
+    previous = r["result"]["previous"]
     time.sleep(60)
     r = ask("network.zone", uuid=uuid, zone="work")
-    check("60 s later the revert asks for no password", r.get("result", {}).get("changed") is True and answer["prompts"] == before + 1 and saved() == "work", (r, answer))
+    r2 = ask("network.dns", uuid=uuid, **previous)
+    check("60 s later both reverts ask for no password", r.get("result", {}).get("changed") is True and r2.get("result", {}).get("changed") is True and answer["prompts"] == before + 1 and saved() == "work" and saved("ipv4.dns") == "", (r, r2, answer))
     finish("network zone polkit check")
     sys.exit(0)
 

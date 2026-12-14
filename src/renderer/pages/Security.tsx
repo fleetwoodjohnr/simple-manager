@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { AlertTriangle, Lightbulb, Loader2, RefreshCw, ShieldAlert } from 'lucide-react'
 import type { SecurityFinding, SecurityReport, Severity } from '../../shared/ipc-types'
-import { Btn, Card, Modal, PageHeader, cx } from '../ui'
+import { Btn, Card, Modal, PageHeader, StatusChip, cx } from '../ui'
 import { go, updateSettings, useApp } from '../app/store'
 import { useChanges } from './changes'
 
@@ -118,6 +118,33 @@ export function SecurityPage() {
             <h3 className="mt-3 text-[12.5px] font-semibold text-text-2">Not checked yet</h3>
             <Items label="Not checked yet" items={report.notChecked} />
           </Card>
+          {report.drives && report.drives.length > 0 && (
+            <Card title="Encryption" className="mb-3">
+              <p className="mb-2 text-[12.5px] text-text-2">How each drive’s partitions are protected if the computer is lost or stolen: an encrypted one can’t be read without its passphrase or key.</p>
+              {report.drives.map((d) => (
+                <div key={d.name} className="mb-2 last:mb-0">
+                  <h3 className="text-[12.5px] font-semibold">
+                    {d.name} <span className="font-normal text-text-3">({d.size})</span>
+                  </h3>
+                  <ul aria-label={`Drive ${d.name}`} className="mt-1 flex flex-col gap-1 text-[12.5px]">
+                    {d.partitions.map((p) => (
+                      <li key={p.name} className="flex flex-wrap items-baseline gap-x-2">
+                        <span className="min-w-28 text-text-2">{p.name}</span>
+                        <StatusChip status={p.encryption ? 'protected' : p.startup || !p.fs ? 'unsupported' : 'attention'} label={p.encryption ? `Encrypted (${p.encryption})${p.unlocked ? ', unlocked now' : ', locked'}` : 'Not encrypted'} />
+                        <span className="text-text-3">
+                          {p.size}
+                          {p.fs && ` · ${p.fs}`}
+                          {p.mounts.length > 0 && ` · ${p.mounts.join(', ')}`}
+                          {!p.encryption && p.startup && ' · normally unencrypted: it holds the startup files, not your data'}
+                          {!p.encryption && !p.fs && ' · holds no filesystem'}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </Card>
+          )}
           {list}
           {hidden.length > 0 && (
             <Card title="Ignored">

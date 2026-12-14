@@ -131,7 +131,28 @@ podman run --rm --cap-add NET_ADMIN --cap-add NET_RAW --network private -v "$PWD
   for bad in "{\"uuid\":\"$u\",\"zone\":\"nosuch\"}" "{\"uuid\":\"00000000-0000-0000-0000-000000000000\",\"zone\":\"home\"}" "{\"uuid\":\"$u\",\"zone\":\"--all\"}" "{\"uuid\":\"$u;x\",\"zone\":\"home\"}" "{\"uuid\":\"$u\"}"; do
     expectp network.zone "$bad" "d[\"error\"][\"code\"] == \"bad-request\""
   done
-  echo "network zone test (as root) passed"
+  # The own DNS of a network: saved, applied to its interface now, and what it was returned for undoing
+  q4="{\"servers\":[\"9.9.9.9#dns.quad9.net\",\"149.112.112.112#dns.quad9.net\"],\"ignore_auto\":true}"
+  q6="{\"servers\":[\"2620:fe::fe#dns.quad9.net\"],\"ignore_auto\":true}"
+  none="{\"servers\":[],\"ignore_auto\":false}"
+  expectp network.dns "{\"uuid\":\"$u\",\"ipv4\":$q4,\"ipv6\":$q6,\"dot\":\"opportunistic\"}" "d[\"result\"] == {\"changed\": True, \"partial\": False, \"previous\": {\"ipv4\": {\"servers\": [], \"ignore_auto\": False}, \"ipv6\": {\"servers\": [], \"ignore_auto\": False}, \"dot\": \"default\"}}"
+  same "DNS saved with the network" "nmcli -g ipv4.dns,ipv4.ignore-auto-dns,connection.dns-over-tls con show t7 | xargs" "9.9.9.9#dns.quad9.net,149.112.112.112#dns.quad9.net yes 1"
+  same "DNS applied to dummy7 now" "nmcli -g IP4.DNS device show dummy7" "9.9.9.9#dns.quad9.net | 149.112.112.112#dns.quad9.net"
+  same "IPv6 is off on t7: its servers left alone" "nmcli -g ipv6.dns con show t7" ""
+  expectp network.dns "{\"uuid\":\"$u\",\"ipv4\":$q4,\"ipv6\":$q6,\"dot\":\"opportunistic\"}" "d[\"result\"][\"changed\"] is False"
+  expectp network.dns "{\"uuid\":\"$u\",\"ipv4\":$none,\"ipv6\":$none,\"dot\":\"default\"}" "d[\"result\"][\"changed\"] is True and d[\"result\"][\"partial\"] is False"
+  same "DNS back to the network own" "nmcli -g ipv4.dns,ipv4.ignore-auto-dns,connection.dns-over-tls con show t7 | xargs" "no -1"
+  same "and applied" "nmcli -g IP4.DNS device show dummy7" ""
+  expectp network.dns "{\"uuid\":\"$w\",\"ipv4\":$q4,\"ipv6\":$q6,\"dot\":\"yes\"}" "d[\"result\"][\"changed\"] is True and d[\"result\"][\"partial\"] is False"
+  same "Wi-Fi password kept after DNS" "nmcli -s -g 802-11-wireless-security.psk con show w9" "secret-for-the-test"
+  same "Wi-Fi DNS saved" "nmcli -g ipv6.dns,connection.dns-over-tls con show w9 | xargs" "2620:fe::fe#dns.quad9.net 2"
+  for bad in "{\"uuid\":\"$u\",\"ipv4\":{\"servers\":[\"1.2.3\"],\"ignore_auto\":true},\"ipv6\":$none,\"dot\":\"yes\"}" "{\"uuid\":\"$u\",\"ipv4\":{\"servers\":[\"2620:fe::fe\"],\"ignore_auto\":true},\"ipv6\":$none,\"dot\":\"yes\"}" "{\"uuid\":\"$u\",\"ipv4\":{\"servers\":[\"9.9.9.9#bad_name\"],\"ignore_auto\":true},\"ipv6\":$none,\"dot\":\"yes\"}" "{\"uuid\":\"$u\",\"ipv4\":$none,\"ipv6\":$none,\"dot\":\"always\"}" "{\"uuid\":\"$u\",\"ipv4\":$none,\"dot\":\"yes\"}"; do
+    expectp network.dns "$bad" "d[\"error\"][\"code\"] == \"bad-request\""
+  done
+  echo "network zone and DNS test (as root) passed"
+  # At the computer, NetworkManager applies settings to an interface without a password (network-control); a
+  # container session has no seat, so the test grants it as being at the computer would
+  printf "polkit.addRule(function(a, s) { if (a.id == \"org.freedesktop.NetworkManager.network-control\") return polkit.Result.YES; });\n" > /etc/polkit-1/rules.d/49-test-at-the-computer.rules
   as_tester desktop network
   same "after the zone change and revert by tester" "nmcli -g connection.zone con show t7" "work"
   same "dummy7 back in" "firewall-cmd --get-zone-of-interface=dummy7" "work"

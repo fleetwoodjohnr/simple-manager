@@ -259,7 +259,7 @@ export async function change(req: unknown): Promise<SecurityOutcome> {
 }
 
 /** Whether this login session is at the computer (logind's Remote=no). null: can't tell. */
-async function localSession(): Promise<boolean | null> {
+export async function localSession(): Promise<boolean | null> {
   const r = await runTool('loginctl', ['show-session', process.env.XDG_SESSION_ID || 'auto', '-p', 'Remote', '--value'], { timeoutMs: 5000 })
   const v = r?.code === 0 ? r.stdout.trim() : ''
   return v === 'no' ? true : v === 'yes' ? false : null

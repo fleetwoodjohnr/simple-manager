@@ -235,7 +235,10 @@ def dns_status(_params, done):
     from gi.repository import Gio
     from firewall_gui.backend.networkmanager import NetworkManagerClient
 
-    out = {"resolved": None, "connections": None, "dropins": [], "firewall_gui": None}
+    from firewall_gui.data.dns_levels import DNS_PROVIDERS
+
+    out = {"resolved": None, "connections": None, "dropins": [], "firewall_gui": None,
+           "providers": [{"id": p.id, "label": p.label, "detail": p.detail, "ipv4": list(p.ipv4), "ipv6": list(p.ipv6), "name": p.dot_hostname} for p in DNS_PROVIDERS]}
     try:
         out["dropins"] = sorted(f for f in os.listdir(RESOLVED_DROPINS) if f.endswith(".conf"))[:20]
     except OSError:
@@ -292,7 +295,7 @@ def dns_status(_params, done):
         out["connections"], left = [], {"n": len(conns)}
 
         def one(c, d, e):
-            out["connections"].append({"name": c["name"], "device": c["device"], "type": c["type"], **({} if e or d is None else {
+            out["connections"].append({"name": c["name"], "uuid": c["uuid"], "device": c["device"], "type": c["type"], **({} if e or d is None else {
                 "ipv4": [x for x in d["ipv4"].split(",") if x][:8], "ipv6": [x for x in d["ipv6"].split(",") if x][:8],
                 "ignore_auto": d["ignore_auto"], "dot": {"-1": "", "0": "no", "1": "opportunistic", "2": "yes"}.get(d["dns_over_tls"], "")})})
             left["n"] -= 1
@@ -729,20 +732,84 @@ def firewall_panic(params, done):
 NM_UUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 
 
-def _with_zone(settings, zone):
-    """A connection's settings (a{sa{sv}}, as GetSettings gave them) with connection.zone replaced, or removed for "".
-    The rest goes back as it came, with its D-Bus types; NetworkManager keeps the secrets it isn't sent."""
-    out = []
+def _with(settings, edits):
+    """A connection's settings (a{sa{sv}}, as GetSettings gave them) with some keys replaced, or removed where the new
+    value is None; a setting group that isn't there is added. The rest goes back as it came, with its D-Bus types;
+    NetworkManager keeps the secrets it isn't sent."""
+    def group(name, props):
+        e = edits.get(name, {})
+        kept = [props.get_child_value(j) for j in range(props.n_children()) if props.get_child_value(j).get_child_value(0).get_string() not in e] if props else []
+        kept += [GLib.Variant.new_dict_entry(GLib.Variant("s", k), GLib.Variant("v", v)) for k, v in e.items() if v is not None]
+        return GLib.Variant.new_array(GLib.VariantType("{sv}"), kept)
+    out, seen = [], set()
     for i in range(settings.n_children()):
         entry = settings.get_child_value(i)
-        name, props = entry.get_child_value(0), entry.get_child_value(1)
-        if name.get_string() == "connection":
-            kept = [props.get_child_value(j) for j in range(props.n_children()) if props.get_child_value(j).get_child_value(0).get_string() != "zone"]
-            if zone:
-                kept.append(GLib.Variant.new_dict_entry(GLib.Variant("s", "zone"), GLib.Variant("v", GLib.Variant("s", zone))))
-            props = GLib.Variant.new_array(GLib.VariantType("{sv}"), kept)
-        out.append(GLib.Variant.new_dict_entry(name, props))
+        name = entry.get_child_value(0).get_string()
+        seen.add(name)
+        out.append(GLib.Variant.new_dict_entry(entry.get_child_value(0), group(name, entry.get_child_value(1))))
+    for name in sorted(edits.keys() - seen):
+        out.append(GLib.Variant.new_dict_entry(GLib.Variant("s", name), group(name, None)))
     return GLib.Variant.new_array(GLib.VariantType("{sa{sv}}"), out)
+
+
+class _NM:
+    """NetworkManager's D-Bus API, from this process: polkit then keeps a password it asked (auth_admin_keep) for the
+    next change, such as the revert a minute later. A failure becomes the request's answer, or goes to fail(message)
+    where one is given: after a save, so what was saved can still be undone."""
+
+    def __init__(self, done):
+        from gi.repository import Gio
+
+        self.Gio, self.done = Gio, done
+        self.bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+
+    def call(self, path, iface, name, args, reply, then, interactive=False, fail=None):
+        def got(conn, res):
+            try:
+                r = conn.call_finish(res)
+            except GLib.Error as e:
+                if fail:
+                    return fail(e.message)
+                if "PermissionDenied" in e.message or "NotAuthorized" in e.message:
+                    return self.done(error=Error("cancelled", NO_PASSWORD))
+                if "InvalidConnection" in e.message:
+                    return self.done(error=Error("bad-request", "NetworkManager has no such connection"))
+                if "dns-data" in e.message:
+                    return self.done(error=Error("unsupported", "This NetworkManager is too old for Simple Manager to set DNS servers (it has no dns-data), so nothing changed."))
+                return self.done(error=Error("failed", e.message))
+            then(r)
+        flags = self.Gio.DBusCallFlags.ALLOW_INTERACTIVE_AUTHORIZATION if interactive else self.Gio.DBusCallFlags.NONE
+        self.bus.call("org.freedesktop.NetworkManager", path, "org.freedesktop.NetworkManager" + iface, name, args,
+                      GLib.VariantType(reply), flags, 180_000, None, got)
+
+    def settings(self, uuid, then):
+        """then(path, settings): a connection's object path and its settings (a{sa{sv}})."""
+        self.call("/org/freedesktop/NetworkManager/Settings", ".Settings", "GetConnectionByUuid", GLib.Variant("(s)", (uuid,)), "(o)",
+                  lambda r: self.call(r.unpack()[0], ".Settings.Connection", "GetSettings", None, "(a{sa{sv}})",
+                                      lambda s: then(r.unpack()[0], s.get_child_value(0))))
+
+    def save(self, path, settings, then):
+        """Saved to disk, as nmcli connection modify does (Update2 flag 0x1)."""
+        self.call(path, ".Settings.Connection", "Update2", GLib.Variant.new_tuple(settings, GLib.Variant("u", 1), GLib.Variant("a{sv}", {})),
+                  "(a{sv})", lambda _r: then(), interactive=True)
+
+    def devices(self, uuid, then):
+        """then(names): the interfaces this connection is active on now."""
+        from firewall_gui.backend.networkmanager import NetworkManagerClient
+
+        NetworkManagerClient().get_active_connections(
+            lambda conns, e: then([] if e else sorted({c["device"] for c in conns or [] if c["uuid"] == uuid and c["device"]})))
+
+    def reapply(self, devices, then, fail):
+        """Applies the saved settings to each active interface now (network-control: free at the computer); then(applied
+        settings of the last one, or None), or fail(message)."""
+        if not devices:
+            return then(None)
+        dev, rest = devices[0], devices[1:]
+        self.call("/org/freedesktop/NetworkManager", "", "GetDeviceByIpIface", GLib.Variant("(s)", (dev,)), "(o)", lambda r: self.call(
+            r.unpack()[0], ".Device", "Reapply", GLib.Variant("(a{sa{sv}}tu)", ({}, 0, 0)), "()", lambda _x: self.call(
+                r.unpack()[0], ".Device", "GetAppliedConnection", GLib.Variant("(u)", (0,)), "(a{sa{sv}}t)",
+                lambda a: then(a.get_child_value(0)) if not rest else self.reapply(rest, then, fail), fail=fail), interactive=True, fail=fail), fail=fail)
 
 
 @method("network.zone")
@@ -751,30 +818,13 @@ def network_zone(params, done):
     (Fedora Firewall GUI's zone assignment). Through NetworkManager's D-Bus API rather than nmcli, so the password it
     may ask (settings.modify.system: free for administrators at the computer) is kept for this process and the revert
     a minute later asks for none. NetworkManager moves the network's interfaces itself; this checks that it did."""
-    from gi.repository import Gio
     from firewall_gui.backend.firewalld import FirewalldClient
-    from firewall_gui.backend.networkmanager import NetworkManagerClient
 
     uuid, zone = params.get("uuid"), params.get("zone")
     if not (isinstance(uuid, str) and NM_UUID.match(uuid) and isinstance(zone, str) and (zone == "" or SERVICE_NAME.match(zone))):
         return done(error=Error("bad-request", 'a connection UUID, and a zone or "" for the default zone'))
-    fw, bus = FirewalldClient(), Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+    fw, nm = FirewalldClient(), _NM(done)
     state = {"tries": 0}
-
-    def nm(path, iface, name, args, reply, then, interactive=False):
-        def got(conn, res):
-            try:
-                r = conn.call_finish(res)
-            except GLib.Error as e:
-                if "PermissionDenied" in e.message:
-                    return done(error=Error("cancelled", NO_PASSWORD))
-                if "InvalidConnection" in e.message:
-                    return done(error=Error("bad-request", "NetworkManager has no such connection"))
-                return done(error=Error("failed", e.message))
-            then(r)
-        flags = Gio.DBusCallFlags.ALLOW_INTERACTIVE_AUTHORIZATION if interactive else Gio.DBusCallFlags.NONE
-        bus.call("org.freedesktop.NetworkManager", path, "org.freedesktop.NetworkManager." + iface, name, args,
-                 GLib.VariantType(reply), flags, 180_000, None, got)
 
     def ready(error):
         if error:
@@ -787,8 +837,7 @@ def network_zone(params, done):
         if zone and zone not in zones:
             return done(error=Error("bad-request", f"firewalld has no zone {zone!r}"))
         state["want"] = zone or default
-        nm("/org/freedesktop/NetworkManager/Settings", "Settings", "GetConnectionByUuid", GLib.Variant("(s)", (uuid,)), "(o)",
-           lambda r: nm(r.unpack()[0], "Settings.Connection", "GetSettings", None, "(a{sa{sv}})", lambda s: got(r.unpack()[0], s.get_child_value(0))))
+        nm.settings(uuid, got)
 
     def got(path, settings):
         con = settings.lookup_value("connection", GLib.VariantType("a{sv}"))
@@ -798,13 +847,10 @@ def network_zone(params, done):
             return done({"changed": False, "partial": False, "previous": zone})
         if state["previous"] and not SERVICE_NAME.match(state["previous"]):
             return done(error=Error("failed", "The network's current zone has a name Simple Manager couldn't put back, so nothing changed."))
-        # 0x1: saved to disk, as nmcli connection modify does
-        nm(path, "Settings.Connection", "Update2", GLib.Variant.new_tuple(_with_zone(settings, zone), GLib.Variant("u", 1), GLib.Variant("a{sv}", {})),
-           "(a{sv})", lambda _r: NetworkManagerClient().get_active_connections(moved), interactive=True)
+        nm.save(path, _with(settings, {"connection": {"zone": GLib.Variant("s", zone) if zone else None}}), lambda: nm.devices(uuid, moved))
 
-    def moved(conns, error):
-        devices = sorted({c["device"] for c in conns or [] if c["uuid"] == uuid and c["device"]})
-        if error or not devices:
+    def moved(devices):
+        if not devices:
             return done({"changed": True, "partial": False, "previous": state["previous"]})
         left = {}
 
@@ -830,6 +876,103 @@ def network_zone(params, done):
         check()
 
     fw.connect_async(ready)
+
+
+HOSTNAME = re.compile(r"^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$")
+DOT = {"default": -1, "no": 0, "opportunistic": 1, "yes": 2}
+
+
+def _servers(v, family):
+    """A list of DNS servers as NetworkManager's dns-data holds them, "address" or "address#server-name", or None."""
+    import socket
+
+    if not isinstance(v, list) or len(v) > 8:
+        return None
+    for x in v:
+        if not isinstance(x, str):
+            return None
+        address, _, name = x.partition("#")
+        try:
+            socket.inet_pton(family, address)
+        except OSError:
+            return None
+        if "#" in x and not HOSTNAME.match(name):
+            return None
+    return v
+
+
+def _dns_of(settings):
+    """A connection's DNS settings, in network.dns's own form."""
+    import socket
+    import struct
+
+    out = {}
+    for family, name in ((socket.AF_INET, "ipv4"), (socket.AF_INET6, "ipv6")):
+        g = settings.lookup_value(name, GLib.VariantType("a{sv}"))
+        data = g.lookup_value("dns-data", GLib.VariantType("as")) if g else None
+        old = g.lookup_value("dns", None) if g else None
+        if data is not None:
+            servers = list(data.unpack())
+        elif old is not None and family == socket.AF_INET:  # au, network byte order
+            servers = [socket.inet_ntoa(struct.pack("=I", n)) for n in old.unpack()]
+        elif old is not None:  # aay
+            servers = [socket.inet_ntop(family, bytes(b)) for b in old.unpack()]
+        else:
+            servers = []
+        auto = g.lookup_value("ignore-auto-dns", GLib.VariantType("b")) if g else None
+        out[name] = {"servers": servers, "ignore_auto": bool(auto and auto.get_boolean())}
+    con = settings.lookup_value("connection", GLib.VariantType("a{sv}"))
+    dot = con.lookup_value("dns-over-tls", GLib.VariantType("i")) if con else None
+    out["dot"] = {v: k for k, v in DOT.items()}.get(dot.get_int32() if dot else -1, "default")
+    return out
+
+
+@method("network.dns")
+def network_dns(params, done):
+    """A NetworkManager connection's own DNS: servers for IPv4 and IPv6 (instead of, or after, the network's own) and
+    DNS over TLS, saved with the connection and applied to its interfaces now; read back from what NetworkManager
+    applied. Returns what it was before, in the same form, for undoing. Fedora Firewall GUI's provider pinning."""
+    import socket
+
+    uuid, dot = params.get("uuid"), params.get("dot")
+    want = {}
+    for family, name in ((socket.AF_INET, "ipv4"), (socket.AF_INET6, "ipv6")):
+        p = params.get(name)
+        servers = _servers(p.get("servers"), family) if isinstance(p, dict) else None
+        if servers is None or not isinstance(p.get("ignore_auto"), bool):
+            return done(error=Error("bad-request", f"{name}: up to 8 servers (address, or address#name) and ignore_auto"))
+        want[name] = {"servers": servers, "ignore_auto": p["ignore_auto"]}
+    if not (isinstance(uuid, str) and NM_UUID.match(uuid)) or dot not in DOT:
+        return done(error=Error("bad-request", "a connection UUID, and dot: default, no, opportunistic or yes"))
+    want["dot"] = dot
+    nm = _NM(done)
+
+    def got(path, settings):
+        before = _dns_of(settings)
+        for name in ("ipv4", "ipv6"):
+            g = settings.lookup_value(name, GLib.VariantType("a{sv}"))
+            method = g.lookup_value("method", GLib.VariantType("s")) if g else None
+            if method and method.get_string() in ("disabled", "ignore"):
+                want[name] = before[name]  # that IP version is off on this network: its servers don't matter
+        if before == want:
+            return done({"changed": False, "partial": False, "previous": before})
+        edits = {name: {"dns-data": GLib.Variant("as", want[name]["servers"]), "dns": None, "ignore-auto-dns": GLib.Variant("b", want[name]["ignore_auto"])}
+                 for name in ("ipv4", "ipv6") if want[name] != before[name]}
+        edits["connection"] = {"dns-over-tls": GLib.Variant("i", DOT[dot])}
+        # saved from here on: every answer carries what it was, so it can be put back
+        unapplied = lambda message: done({"changed": True, "partial": True, "previous": before,
+                                          "problem": f"Saved for this network, but applying it now failed ({message[:200]}); it takes effect when the network next connects."})
+        nm.save(path, _with(settings, edits), lambda: nm.devices(uuid, lambda devs: nm.reapply(devs, lambda applied: check(before, applied), unapplied)))
+
+    def check(before, applied):
+        if applied is None:
+            return done({"changed": True, "partial": False, "previous": before})
+        now = _dns_of(applied)
+        if now == want:
+            return done({"changed": True, "partial": False, "previous": before})
+        done({"changed": True, "partial": True, "previous": before, "problem": "Saved for this network, but NetworkManager applied something else; it takes effect when the network next connects."})
+
+    nm.settings(uuid, got)
 
 
 @method("security.fix")
