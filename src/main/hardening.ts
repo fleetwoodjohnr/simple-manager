@@ -14,6 +14,7 @@ const FFGUI_STATE = '/etc/firewall-gui/hardening.json'
 // The ones an ordinary user can see; its SSH file is in a directory only root can read
 const FFGUI_FILES = ['/etc/systemd/resolved.conf.d/90-firewall-gui.conf', '/etc/NetworkManager/conf.d/90-firewall-gui-mdns.conf', FFGUI_STATE]
 const POLICY = '/etc/crypto-policies/state/current'
+export const NO_POLICIES = 'This system has no crypto policies (update-crypto-policies, on Fedora and RHEL), so this level can’t be set here.'
 const LABEL: Record<HardeningLevel, string> = { off: 'Off', basic: 'Basic', balanced: 'Balanced', strict: 'Strict' }
 
 const level = (v: unknown): HardeningLevel | null => (LEVELS.includes(v as HardeningLevel) ? (v as HardeningLevel) : null)
@@ -72,6 +73,7 @@ export async function set(req: unknown): Promise<SecurityOutcome> {
   if (why) return refuse(why)
   const s = await status()
   if (s.firewallGui) return refuse('Fedora Firewall GUI’s settings are still here: take them over first (Security Center).')
+  if (r.what === 'crypto' && !s.policy) return refuse(NO_POLICIES)
   const now = s.own ?? toHardening({}, null, false, null).own!
   const [verb, arg, before, label] =
     r.what === 'dns'

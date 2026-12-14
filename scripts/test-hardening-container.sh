@@ -8,7 +8,7 @@ set -eu
 cd "$(dirname "$0")/.."
 image=${SM_TEST_IMAGE:-registry.fedoraproject.org/fedora:45}
 name=sm-hardening-test-$$
-podman build -q -t sm-hardening-test -f - . > /dev/null <<EOF
+podman build -q -t sm-hardening-test - > /dev/null <<EOF
 FROM $image
 RUN dnf -y -q install systemd systemd-resolved openssh-server NetworkManager crypto-policies-scripts python3 && dnf clean all
 # Rootless containers can't apply these units' sandboxing; the test relaxes it (never shipped)
@@ -53,7 +53,9 @@ echo "$before" | grep -q "^MaxAuthTries 3$" && echo "$before" | grep -q "^Permit
 $sm dns-level strict | grep -q "take them over first" || fail "a level was allowed while Fedora Firewall GUI s files are here"
 ok "levels refused while Fedora Firewall GUI s files are here"
 
-out=$($sm adopt-firewall-gui) || fail "adopt: $out"
+# through pkexec the helper inherits the umask of the user: a strict one must not hide the state from the app
+out=$(umask 077; $sm adopt-firewall-gui) || fail "adopt: $out"
+runuser -u nobody -- cat /etc/simple-manager/hardening.json > /dev/null || fail "the state is unreadable for a user"
 echo "$out" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d[\"adopted\"][\"dns\"]=={\"level\":\"balanced\",\"local_names\":True}, d; assert d[\"adopted\"][\"crypto\"][\"previous_policy\"]==\"DEFAULT\", d; assert len(d[\"removed\"])==4, d" || fail "adopt answered $out"
 after=$(effective)
 [ "$before" = "$after" ] || { echo "before:"; echo "$before"; echo "after:"; echo "$after"; fail "the settings in effect changed"; }

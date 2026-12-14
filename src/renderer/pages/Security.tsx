@@ -279,11 +279,8 @@ function HardeningCard({ h, choose }: { h: HardeningStatus; choose: (c: Hardenin
         </dd>
         <dt className="text-text-3">Encryption and SSH</dt>
         <dd>
-          {locked ? label(now.crypto) : <Segmented label="Encryption and SSH" value={now.crypto} options={LEVELS} onChange={(v) => v !== now.crypto && choose({ what: 'crypto', level: v })} />}
-          <span className="block text-text-2">
-            {CRYPTO[now.crypto][0]}
-            {h.policy && ` Crypto policy now: ${h.policy}.`}
-          </span>
+          {locked || !h.policy ? label(now.crypto) : <Segmented label="Encryption and SSH" value={now.crypto} options={LEVELS} onChange={(v) => v !== now.crypto && choose({ what: 'crypto', level: v })} />}
+          <span className="block text-text-2">{h.policy ? `${CRYPTO[now.crypto][0]} Crypto policy now: ${h.policy}.` : 'This system has no crypto policies (update-crypto-policies, on Fedora and RHEL), so this level can’t be set here.'}</span>
           {now.sshNote && <span className="block text-text-3">{now.sshNote}</span>}
         </dd>
       </dl>

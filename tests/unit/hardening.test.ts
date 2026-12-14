@@ -68,6 +68,10 @@ describe('system hardening', () => {
     await changes.undo((c as { value: { id: string } }).value.id)
     await hardening.set({ what: 'local-names', on: false })
     expect(helper.slice(2)).toEqual([['crypto-level', 'strict'], ['crypto-level', 'off'], ['local-names', 'off']])
+    // no crypto-policies (Debian, Ubuntu): the crypto level isn't offered, DNS still is
+    etc.delete('/etc/crypto-policies/state/current')
+    expect(await hardening.set({ what: 'crypto', level: 'basic' })).toMatchObject({ ok: false, message: hardening.NO_POLICIES })
+    expect(helper).toHaveLength(5)
   })
 
   it('a copy that may only view system settings changes nothing; a closed password prompt is a cancel', async () => {
