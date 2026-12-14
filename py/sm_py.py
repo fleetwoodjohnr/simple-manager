@@ -878,6 +878,36 @@ def network_zone(params, done):
     fw.connect_async(ready)
 
 
+PORTAL = (("devices", "camera"), ("devices", "microphone"), ("location", "location"), ("background", "background"))
+
+
+@method("privacy.permissions")
+def privacy_permissions(params, done):
+    """Which apps the desktop portal let use the camera, the microphone or location, or run in the background, and which
+    it refused, as the portal's permission store keeps them (on the session bus; no password). {kind: {app: values}}; a
+    kind is None where the store couldn't be read, {} where it has no answers yet."""
+    from gi.repository import Gio
+
+    try:
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+    except GLib.Error as e:
+        return done(error=Error("unavailable", e.message))
+    out = {}
+
+    def got(kind, conn, res):
+        try:
+            out[kind] = {str(app)[:200]: [str(v)[:40] for v in values][:4] for app, values in conn.call_finish(res).get_child_value(0).unpack().items()}
+        except GLib.Error as e:
+            out[kind] = {} if "NotFound" in e.message else None
+        if len(out) == len(PORTAL):
+            done(out)
+
+    for table, kind in PORTAL:
+        bus.call("org.freedesktop.impl.portal.PermissionStore", "/org/freedesktop/impl/portal/PermissionStore", "org.freedesktop.impl.portal.PermissionStore",
+                 "Lookup", GLib.Variant("(ss)", (table, kind)), GLib.VariantType("(a{sas}v)"), Gio.DBusCallFlags.NONE, 5000, None,
+                 lambda c, r, k=kind: got(k, c, r))
+
+
 HOSTNAME = re.compile(r"^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$")
 DOT = {"default": -1, "no": 0, "opportunistic": 1, "yes": 2}
 

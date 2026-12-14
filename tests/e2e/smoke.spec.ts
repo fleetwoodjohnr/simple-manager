@@ -157,6 +157,50 @@ test('sections that are not built say so and have no controls', async () => {
   await quit(app)
 })
 
+test('privacy: read-only on every system, each switch as GNOME has it', async () => {
+  const { app, page } = await launch()
+  await nav(page, 'Privacy').click()
+  await expect(page.getByRole('region', { name: 'Not checked yet' })).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  const s = await page.evaluate(() => window.simpleManager.privacyStatus())
+  const seen = JSON.stringify({ ...s, apps: s.apps && Object.fromEntries(Object.entries(s.apps).map(([k, v]) => [k, v?.length])) })
+  expect(s.notChecked.length, seen).toBeGreaterThan(0)
+  if (process.platform !== 'linux') {
+    expect(s.switches, seen).toBeNull()
+    await expect(page.locator('main').getByRole('button')).toHaveText(['Check again'])
+  }
+  // a GNOME desktop: one button per switch read, nothing changed by reading
+  if (s.switches) {
+    const read = Object.values(s.switches).filter((v) => v !== null).length
+    await expect(page.locator('main').getByRole('button', { name: /^Turn (off|on)…$/ })).toHaveCount(read)
+    expect(await page.evaluate(() => window.simpleManager.privacyStatus().then((x) => x.switches))).toEqual(s.switches)
+  }
+  if (shots) await page.screenshot({ path: path.join(shots, 'privacy.png') })
+  await quit(app)
+})
+
+test('privacy: a switch turned off after review, then restored', async () => {
+  test.skip(!process.env.SM_PRIVATE_DESKTOP, 'changes GNOME settings: scripts/test-desktop-settings.sh runs it on a private session bus with a throwaway home')
+  const gs = (...a: string[]) => execFileSync('gsettings', a, { encoding: 'utf8' }).trim()
+  gs('set', 'org.gnome.desktop.privacy', 'disable-camera', 'false')
+  const { app, page } = await launch()
+  await nav(page, 'Privacy').click()
+  const card = page.getByRole('region', { name: 'Camera, microphone and location' })
+  await card.getByRole('listitem').filter({ hasText: 'Camera' }).getByRole('button', { name: 'Turn off…' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Turn off the camera for apps' })
+  await expect(dialog).toContainText('Programs that open the camera directly')
+  await expect(dialog).toContainText('Not needed: this is your own setting.')
+  expect(gs('get', 'org.gnome.desktop.privacy', 'disable-camera')).toBe('false') // reviewing changes nothing
+  await dialog.getByRole('button', { name: 'Turn off' }).click()
+  await expect(page.getByRole('status', { name: 'Result' })).toHaveText('Done: Turn off the camera for apps.')
+  expect(gs('get', 'org.gnome.desktop.privacy', 'disable-camera')).toBe('true')
+  await expect(card.getByRole('listitem').filter({ hasText: 'Camera' })).toContainText('Off')
+  await page.getByRole('list', { name: 'Changes made here' }).getByRole('button', { name: 'Restore: Turn off the camera for apps' }).click()
+  await expect(page.getByRole('status', { name: 'Result' })).toHaveText('Restored what “Turn off the camera for apps” changed.')
+  expect(gs('get', 'org.gnome.desktop.privacy', 'disable-camera')).toBe('false')
+  await quit(app)
+})
+
 test('security center: read-only checks with every finding explained, ignore and show again, on every system', async () => {
   const { app, page, userData } = await launch()
   await nav(page, 'Security Center').click()
@@ -473,7 +517,7 @@ test('advanced mode shows raw evidence; settings changes are recorded and export
 for (const theme of ['light', 'dark'] as const) {
   test(`no accessibility violations (${theme})`, async () => {
     const { app, page } = await launch({ settings: { theme } })
-    for (const name of ['Overview', 'Applications', 'Security Center', 'Settings', 'Activity & History', 'Firewall', 'Network & Internet']) {
+    for (const name of ['Overview', 'Applications', 'Security Center', 'Settings', 'Activity & History', 'Firewall', 'Network & Internet', 'Privacy']) {
       await nav(page, name).click()
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(name)
       if (name === 'Overview') await expect(page.getByRole('meter').first()).toBeVisible()
@@ -483,6 +527,7 @@ for (const theme of ['light', 'dark'] as const) {
       }
       if (name === 'Applications') await page.getByRole('list', { name: 'Installed apps' }).getByRole('button').first().click({ timeout: 120_000 })
       if (name === 'Network & Internet') await expect(page.getByRole('region', { name: 'DNS' })).toBeVisible({ timeout: 30_000 })
+      if (name === 'Privacy') await expect(page.getByRole('region', { name: 'Not checked yet' })).toBeVisible({ timeout: 30_000 })
       if (name === 'Firewall') {
         await expect(page.getByRole('region', { name: 'Programs waiting for connections' })).toBeVisible({ timeout: 60_000 })
         for (const more of await page.locator('main details > summary').all()) await more.click()

@@ -10,10 +10,16 @@ import { detect } from './platform/detect'
 import { call, SidecarError } from './sidecar'
 import { atomicWrite, readJson, userFile } from './store'
 
-export type GsName = 'idle-delay' | 'lock-enabled'
+export type GsName = 'idle-delay' | 'lock-enabled' | 'disable-camera' | 'disable-microphone' | 'location' | 'remember-recent-files' | 'remember-app-usage'
+const BOOL = /^(true|false)$/
 export const GS: Record<GsName, [schema: string, key: string, valid: RegExp]> = {
   'idle-delay': ['org.gnome.desktop.session', 'idle-delay', /^(uint32 )?\d{1,6}$/],
-  'lock-enabled': ['org.gnome.desktop.screensaver', 'lock-enabled', /^(true|false)$/]
+  'lock-enabled': ['org.gnome.desktop.screensaver', 'lock-enabled', BOOL],
+  'disable-camera': ['org.gnome.desktop.privacy', 'disable-camera', BOOL],
+  'disable-microphone': ['org.gnome.desktop.privacy', 'disable-microphone', BOOL],
+  location: ['org.gnome.system.location', 'enabled', BOOL],
+  'remember-recent-files': ['org.gnome.desktop.privacy', 'remember-recent-files', BOOL],
+  'remember-app-usage': ['org.gnome.desktop.privacy', 'remember-app-usage', BOOL]
 }
 export const RANGES = ['1025-65535/tcp', '1025-65535/udp']
 // The sidecar checks these again, and that firewalld has the zone and the service
@@ -81,7 +87,7 @@ function valid(c: unknown): c is Stored {
   const o = c as Stored
   return (
     typeof o?.id === 'string' && typeof o.key === 'string' && typeof o.title === 'string' && typeof o.label === 'string' && typeof o.at === 'number' &&
-    (o.note === undefined || typeof o.note === 'string') && (o.module === undefined || ['security', 'firewall', 'network'].includes(o.module)) && validUndo(o.undo)
+    (o.note === undefined || typeof o.note === 'string') && (o.module === undefined || ['security', 'firewall', 'network', 'privacy'].includes(o.module)) && validUndo(o.undo)
   )
 }
 async function load(): Promise<Stored[]> {

@@ -229,6 +229,24 @@ export interface DnsStatus {
   changes: SecurityChange[]
 }
 
+export type PrivacyName = 'camera' | 'microphone' | 'location' | 'recent-files' | 'app-usage'
+export type PortalKind = 'camera' | 'microphone' | 'location' | 'background'
+
+export interface PrivacyStatus {
+  /** GNOME's switches: true = allowed, or remembered; null where unread. Null off GNOME. */
+  switches: Record<PrivacyName, boolean | null> | null
+  /** What the desktop portal let each app do, or refused; a kind is null where unread. */
+  apps: Record<PortalKind, { app: string; allowed: boolean }[] | null> | null
+  /** GNOME's "Automatic problem reporting", and ABRT's own automatic reporting (null: ABRT isn't there). */
+  reports: { gnome: boolean | null; abrt: boolean | null }
+  /** Avahi announcing this computer on the local network; on how many networks GNOME shares files, media, the screen. */
+  discovery: { avahi: boolean | null; sharing: Record<'files' | 'media' | 'screen', number | null> | null }
+  /** Why the switches can't be changed here; null when they can. */
+  unavailable: string | null
+  changes: SecurityChange[]
+  notChecked: string[]
+}
+
 /** A provider for one network's DNS. always: DNS over TLS required rather than tried. */
 export interface DnsChoice {
   uuid: string
@@ -637,6 +655,8 @@ export interface SimpleManagerApi {
   firewallNetworkZone(change: NetworkZone): Promise<SecurityOutcome>
   dnsStatus(): Promise<Checked<DnsStatus>>
   dnsSetProvider(choice: DnsChoice): Promise<SecurityOutcome>
+  privacyStatus(): Promise<PrivacyStatus>
+  privacySet(change: { name: PrivacyName; on: boolean }): Promise<SecurityOutcome>
   /** Asks for the administrator password, then reads the nftables ruleset (installed rpm/deb only). */
   firewallCheckNft(): Promise<Checked<NftState>>
   /** The Security Center's checks: read-only, a few seconds. */
