@@ -101,6 +101,8 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y xvfb rpm python3-gi flatpak
 
       - run: npm ci
+      # Electron fetches its binary on first use; once here, before test files load it in parallel and race to unpack it
+      - run: npx --no install-electron
       # Runtime dependencies ship inside the app: a known high-severity hole there stops the build.
       - run: npm audit --omit=dev --audit-level=high
       - name: Rust dependency audit (sm-native)
