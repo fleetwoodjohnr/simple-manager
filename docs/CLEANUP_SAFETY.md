@@ -47,8 +47,8 @@ to get it back. Nothing is preselected.
   to it or removed. The scan keeps the newest change anywhere inside each folder, and that is the age shown.
 - **Virtual machines, containers, Flatpak apps, development tools and Steam games.** These are shown under "Worth
   knowing" with their sizes, but never offered: remove them with the program that made them.
-- **Everything on Windows and macOS for now.** The caches listed are where Linux programs keep them, so other systems
-  get the scan, the treemap and the duplicate finder, but no cleanup list.
+- **Everything on Windows and macOS for now.** The caches listed are where Linux programs keep them, and app data sits
+  among your files there, so other systems get the scan and the treemap, but no cleanup list and no duplicate finder.
 
 ## Checked again before anything moves
 
@@ -89,8 +89,12 @@ put a link in its place, and check that the move is refused and the target untou
 
 ## Duplicate files
 
-- It compares files of 1 MB and more in your own folders. Hidden folders, which hold app data and the Trash, are left
-  out.
+- Linux only for now: on macOS and Windows, app data (`~/Library`, `AppData`, a Photos library) sits among your
+  files.
+- It compares files of 1 MB and more in your own folders. Left out: hidden folders (app data and the Trash), folders
+  marked as caches (build output: offered as caches instead), and app
+  data whose folder isn't hidden — `node_modules`, `snap`, and the places listed under "Worth knowing" (virtual
+  machines, Go, Steam and the other development tools).
 - Files must match in size, then in a hash of their first and last 64 KB, then in a full SHA-256. Hard links to one
   file aren't copies and are left out.
 - Nothing is removed by itself. You choose a copy and see which one is kept. Before the move:
@@ -102,8 +106,8 @@ put a link in its place, and check that the move is refused and the target untou
 
 ## Storage history
 
-One reading a day of each drive's used space is kept (`storage-history.json`, 400 days). The page shows the change
-over about 30 days.
+Each drive's used space is noted once a day, on days the Storage page is opened (`storage-history.json`, 400 readings).
+The page shows the change since the first reading within the last 30 days.
 
 ## Not done
 

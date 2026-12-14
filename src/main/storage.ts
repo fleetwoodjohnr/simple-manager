@@ -387,10 +387,16 @@ export async function emptyTrash(expectItems: unknown): Promise<{ ok: true; free
 
 let dupGroups: DupGroup[] = []
 
+/** Your own files only: the scan already leaves out hidden folders; this also leaves out app data whose folder isn't
+ * hidden (virtual machines, Go, Steam, Snap apps' data, node_modules). Moving a copy out of those breaks the program. */
+export const ownFile = (r: string) => !r.split('/').some((p) => p === 'node_modules' || p === 'snap') && !INSIGHTS.some(([, rels]) => rels.some((x) => r === x || r.startsWith(`${x}/`)))
+
+/** Linux only for now: on macOS and Windows app data (Library, AppData, a Photos library) sits among your files. */
 export async function findDuplicates(): Promise<{ ok: true; groups: DupGroupView[] } | { ok: false; message: string }> {
+  if (process.platform !== 'linux') return { ok: false, message: 'Duplicates are looked for on Linux only for now.' }
   if (!last) return { ok: false, message: 'Scan your home folder first.' }
   try {
-    dupGroups = await inWorker<DupGroup[]>({ job: 'dups', files: last.dupCandidates }, 'dups')
+    dupGroups = await inWorker<DupGroup[]>({ job: 'dups', files: last.dupCandidates.filter((f) => ownFile(rel(f.path))) }, 'dups')
   } catch (e) {
     return { ok: false, message: (e as Error).message }
   }
@@ -399,6 +405,7 @@ export async function findDuplicates(): Promise<{ ok: true; groups: DupGroupView
 
 /** Moves one copy to the Trash after checking, byte for byte, that the copy you keep is still the same. */
 export async function trashCopy(req: unknown): Promise<{ ok: true } | { ok: false; message: string }> {
+  if (process.platform !== 'linux') return { ok: false, message: 'Duplicates are looked for on Linux only for now.' }
   const r = req as { path?: unknown; keep?: unknown }
   if (typeof r?.path !== 'string' || typeof r.keep !== 'string' || r.path === r.keep) return { ok: false, message: 'Choose a copy to keep and one to move.' }
   const g = dupGroups.find((x) => x.files.some((f) => f.path === r.path) && x.files.some((f) => f.path === r.keep))

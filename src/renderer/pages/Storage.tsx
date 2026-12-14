@@ -418,13 +418,19 @@ export function StoragePage() {
             </Card>
           )}
 
-          {d.scan && (
+          {d.scan && d.cleanupHere && (
             <Card
               title="Duplicate files"
               actions={
-                <Btn size="sm" onClick={() => void findDups()} disabled={!!d.progress}>
-                  {dups ? 'Search again' : 'Find duplicates'}
-                </Btn>
+                d.progress?.kind === 'dups' ? (
+                  <Btn size="sm" onClick={() => void window.simpleManager.storageStop()}>
+                    Stop
+                  </Btn>
+                ) : (
+                  <Btn size="sm" onClick={() => void findDups()} disabled={!!d.progress}>
+                    {dups ? 'Search again' : 'Find duplicates'}
+                  </Btn>
+                )
               }
             >
               {d.progress?.kind === 'dups' && (
@@ -432,7 +438,7 @@ export function StoragePage() {
                   Comparing {d.progress.done.toLocaleString()} of {d.progress.of.toLocaleString()} files…
                 </p>
               )}
-              {!dups && d.progress?.kind !== 'dups' && <p className="text-[13px] text-text-2">Files of 1 MB and more in your own folders (not app data) with exactly the same content. Nothing is removed by itself: you choose which copy goes.</p>}
+              {!dups && d.progress?.kind !== 'dups' && <p className="text-[13px] text-text-2">Files of 1 MB and more in your own folders (not app data, virtual machines, games or development tools) with exactly the same content. Nothing is removed by itself: you choose which copy goes.</p>}
               {dups && dups.length === 0 && <p className="text-[13px] text-text-2">No duplicates found.</p>}
               {dups && dups.length > 0 && (
                 <ul aria-label="Duplicate files" className="flex flex-col divide-y divide-border text-[13px]">

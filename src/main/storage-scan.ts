@@ -37,7 +37,7 @@ export interface ScanResult {
   types: Record<string, { size: number; files: number }>
   totals: { files: number; dirs: number; size: number; alloc: number; sparse: number; hardLinked: number }
   skipped: { mounts: string[]; unreadable: number; symlinks: number; special: number }
-  /** Files of 1 MB and more outside hidden folders: what the duplicate finder compares. */
+  /** Files of 1 MB and more outside hidden and cache-tagged folders: what the duplicate finder compares. */
   dupCandidates: { path: string; size: number; dev: number; ino: number; mtime: number }[]
 }
 
@@ -150,6 +150,9 @@ export async function scan(root: string, opts: { onProgress?: (files: number, by
     if (res.largest.length > 1000) res.largest = res.largest.sort((a, b) => b.alloc - a.alloc).slice(0, 200)
     if (st.size >= 1_000_000 && !hidden(rel)) res.dupCandidates.push({ path: path.join(res.root, rel), size: st.size, dev: st.dev, ino: st.ino, mtime: st.mtimeMs })
   }
+  // Build output and caches (inside a tagged folder) aren't your files: they're offered as caches, not as duplicates.
+  const tagged = order.filter((r) => res.dirs[r].cacheTag).map((r) => path.join(root, r) + path.sep)
+  if (tagged.length) res.dupCandidates = res.dupCandidates.filter((f) => !tagged.some((t) => f.path.startsWith(t)))
   // Totals bottom-up: deepest folders first. A folder never uses less than one inside it, so leaving out the small
   // ones never orphans a big one.
   for (const rel of order.reverse()) {

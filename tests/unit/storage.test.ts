@@ -174,6 +174,10 @@ describe('emptying the Trash', () => {
 })
 
 describe('duplicates', () => {
+  it('app data whose folder isn’t hidden is left out', () => {
+    expect(['Pictures/a.jpg', 'project/x/out.bin'].every(storage.ownFile)).toBe(true)
+    expect(['VirtualBox VMs/w.vdi', 'go/pkg/mod/x.zip', 'snap/firefox/common/x', 'project/node_modules/x/big.wasm', '.local/share/Steam/x'].some(storage.ownFile)).toBe(false)
+  })
   it('a copy moves only while still byte-for-byte the same as the one kept', async () => {
     for (const n of ['a', 'b', 'c']) big(`Pictures/${n}.jpg`, 2, 7)
     await storage.scanHome()

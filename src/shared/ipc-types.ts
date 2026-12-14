@@ -355,7 +355,7 @@ export interface StorageStatus {
   runs: CleanupRun[]
   /** A /.snapshots folder (snapper): space held by snapshots isn't measured. */
   snapshots: boolean
-  /** Cleanup suggestions are made on Linux only for now. */
+  /** Cleanup suggestions and the duplicate finder: Linux only for now. */
   cleanupHere: boolean
   progress: { kind: 'scan' | 'dups'; done: number; of: number } | null
 }

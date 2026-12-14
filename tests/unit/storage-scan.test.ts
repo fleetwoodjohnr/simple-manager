@@ -69,6 +69,7 @@ describe('scan', () => {
     expect(r.types['Pictures'].files).toBe(4) // the copy in app data is a picture too
     expect(fileType('x.AppImage')).toBe('Disk images and installers')
     expect(r.dupCandidates.some((f) => f.path.includes('.cache') || f.path.includes('.local'))).toBe(false)
+    expect(r.dupCandidates.some((f) => f.path.includes(path.join('project', 'target')))).toBe(false) // build output
   })
   it.runIf(process.platform === 'linux' && spawnSync('unshare', ['-rm', 'true']).status === 0)('another filesystem inside is listed, not entered', () => {
     // A tmpfs mounted inside, in a private mount namespace (nothing on the real system is mounted)
