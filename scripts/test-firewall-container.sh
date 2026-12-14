@@ -59,6 +59,32 @@ podman run --rm --cap-add NET_ADMIN --cap-add NET_RAW --network private -v "$PWD
   expect security.undo "wide-open:public;rm -rf /" "d[\"error\"][\"code\"] == \"bad-request\"" ",\"ports\":[\"1025-65535/tcp\"]"
   expect security.undo wide-open:public "d[\"error\"][\"code\"] == \"bad-request\"" ",\"ports\":[\"22/tcp\"]"
   expect security.undo wide-open:public "d[\"error\"][\"code\"] == \"bad-request\""
+  # The Firewall page: one service or port in one zone, now and after restarts; panic mode
+  askp() { printf "%s\n" "{\"id\":1,\"method\":\"$1\",\"params\":$2}" | python3 -I /src/py/sm_py.py; }
+  expectp() { out=$(askp "$1" "$2"); echo "$1 $2: $out"; echo "$out" | python3 -c "import json,sys; d=json.load(sys.stdin); assert $3, d"; }
+  expectp firewall.change "{\"zone\":\"public\",\"op\":\"add\",\"service\":\"http\"}" "d[\"result\"][\"changed\"] is True"
+  same "http allowed" "services | grep -cw http" "1"
+  same "http allowed, permanent" "services --permanent | grep -cw http" "1"
+  expectp firewall.change "{\"zone\":\"public\",\"op\":\"add\",\"service\":\"http\"}" "d[\"result\"][\"changed\"] is False"
+  expectp firewall.change "{\"zone\":\"public\",\"op\":\"remove\",\"service\":\"http\"}" "d[\"result\"][\"changed\"] is True"
+  same "http gone, permanent" "services --permanent | grep -cw http || true" "0"
+  expectp firewall.change "{\"zone\":\"public\",\"op\":\"add\",\"port\":\"990-995/tcp\"}" "d[\"result\"][\"changed\"] is True"
+  same "range allowed" "ports --permanent | grep -cw 990-995/tcp" "1"
+  expectp firewall.change "{\"zone\":\"public\",\"op\":\"remove\",\"port\":\"990-995/tcp\"}" "d[\"result\"][\"changed\"] is True"
+  same "range gone" "ports | grep -cw 990-995/tcp || true" "0"
+  for bad in "{\"zone\":\"nosuch\",\"op\":\"add\",\"service\":\"http\"}" "{\"zone\":\"public\",\"op\":\"add\",\"service\":\"nosuchservice\"}" \
+             "{\"zone\":\"public\",\"op\":\"add\",\"port\":\"0/tcp\"}" "{\"zone\":\"public\",\"op\":\"add\",\"port\":\"70000/udp\"}" \
+             "{\"zone\":\"public\",\"op\":\"add\",\"port\":\"9-3/tcp\"}" "{\"zone\":\"public\",\"op\":\"add\",\"port\":\"22/icmp\"}" \
+             "{\"zone\":\"public\",\"op\":\"add\",\"port\":\"22/tcp\",\"service\":\"ssh\"}" "{\"zone\":\"public;x\",\"op\":\"add\",\"service\":\"ssh\"}" \
+             "{\"zone\":\"public\",\"op\":\"flush\",\"service\":\"ssh\"}" "{\"zone\":\"public\",\"op\":\"add\",\"service\":\"--all\"}"; do
+    expectp firewall.change "$bad" "d[\"error\"][\"code\"] == \"bad-request\""
+  done
+  expectp firewall.panic "{\"on\":true}" "d[\"result\"][\"changed\"] is True"
+  same "panic" "firewall-cmd --query-panic" "yes"
+  expectp firewall.panic "{\"on\":true}" "d[\"result\"][\"changed\"] is False"
+  expectp firewall.panic "{\"on\":false}" "d[\"result\"][\"changed\"] is True"
+  same "panic after turning it off" "firewall-cmd --query-panic || true" "no"
+  expectp firewall.panic "{\"on\":\"yes\"}" "d[\"error\"][\"code\"] == \"bad-request\""
   echo "firewall container test (as root) passed"
   useradd -m -G wheel tester && echo "tester:pw-for-the-test" | chpasswd 2> /dev/null
   as_tester() { setpriv --reuid=tester --regid=tester --init-groups env HOME=/home/tester python3 -I /src/scripts/firewall-polkit-check.py pw-for-the-test "$1"; }

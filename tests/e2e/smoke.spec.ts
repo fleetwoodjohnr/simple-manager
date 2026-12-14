@@ -56,7 +56,8 @@ test('firewall: what each zone lets in and which programs other computers can re
       expect(data.listening.value.filter((s) => /^(127\.|::1$)/.test(s.address) && s.reach !== 'local'), seen).toEqual([])
     }
   } else await expect(programs).toContainText('available on Linux only')
-  // reading changes nothing and asks for nothing: no controls besides Check again
+  // reading changes nothing and asks for nothing. A development copy can't change the firewall: no controls besides Check again
+  expect(data.unavailable !== null || !data.details?.ok, seen).toBe(true)
   await expect(page.locator('main').getByRole('button')).toHaveText(['Check again'])
   if (shots) {
     await page.screenshot({ path: path.join(shots, 'firewall.png') })
@@ -154,7 +155,7 @@ test('security center: a fix that could cut a connection is reviewed, then kept 
     g.sm = { calls: [], change: null, seconds: 60, reports: 0 }
     const fix = { label: 'Close ports 1025–65535', does: 'Removes the 1025–65535 TCP and UDP ranges from this zone.', admin: true, confirmSeconds: 60, unavailable: null }
     const finding = { key: 'wide-open:public', severity: 'serious', title: 'Ports 1025–65535 are open in “public”', detail: 'Every unprivileged port accepts incoming connections on wlp3s0.', why: 'w', risk: 'r', recommended: 'r', benefit: 'b', compatibility: 'Apps that relied on the open range need their own service allowed.', performance: 'p', admin: 'a', restart: 'r', reversible: 'v', source: 's', verified: 'v', fix }
-    for (const c of ['security:report', 'security:fix', 'security:keep', 'security:undo']) ipcMain.removeHandler(c)
+    for (const c of ['security:report', 'security:fix', 'changes:keep', 'changes:undo']) ipcMain.removeHandler(c)
     ipcMain.handle('security:report', () => {
       g.sm.reports++
       // As main does when a change isn't kept in time
@@ -166,8 +167,8 @@ test('security center: a fix that could cut a connection is reviewed, then kept 
       g.sm.change = { id: 'c1', key, title: finding.title, label: fix.label, at: Date.now(), revertAt: Date.now() + g.sm.seconds * 1000 }
       return { ok: true, value: g.sm.change }
     })
-    ipcMain.handle('security:keep', (_e, id) => void (g.sm.calls.push(`keep ${id}`), (g.sm.change!.revertAt = null)))
-    ipcMain.handle('security:undo', (_e, id) => (g.sm.calls.push(`undo ${id}`), (g.sm.change = null), { ok: true, value: null }))
+    ipcMain.handle('changes:keep', (_e, id) => void (g.sm.calls.push(`keep ${id}`), (g.sm.change!.revertAt = null)))
+    ipcMain.handle('changes:undo', (_e, id) => (g.sm.calls.push(`undo ${id}`), (g.sm.change = null), { ok: true, value: null }))
   })
   const calls = () => app.evaluate(() => (globalThis as unknown as { sm: { calls: string[] } }).sm.calls)
   const axe = async (what: string) => {
@@ -213,6 +214,109 @@ test('security center: a fix that could cut a connection is reviewed, then kept 
   // a firewall finding leads to the zone it's about
   await page.getByRole('button', { name: 'Review the firewall’s settings' }).click()
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Firewall')
+  await quit(app)
+})
+
+test('firewall: stop allowing a service, allow a port, panic mode, each reviewed first (stand-in handlers: the firewall is never touched)', async () => {
+  const { app, page } = await launch()
+  // Main's handlers replaced, test-only: the real ones are covered by scripts/test-firewall-container.sh and the unit tests
+  await app.evaluate(({ ipcMain }) => {
+    type Change = { id: string; key: string; title: string; label: string; at: number; revertAt: number | null }
+    const g = globalThis as unknown as { sm: { calls: string[]; changes: Change[]; panic: boolean; services: string[]; ports: string[] } }
+    g.sm = { calls: [], changes: [], panic: false, services: ['ssh', 'mdns'], ports: [] }
+    const svc = (label: string, ports: string[]) => ({ label, summary: `${label} summary`, risk: 'medium', ports })
+    const page = () => ({
+      details: {
+        ok: true,
+        value: {
+          defaultZone: 'public',
+          panicMode: g.sm.panic,
+          logDenied: 'off',
+          connections: [{ name: 'Home Wi-Fi', type: '802-11-wireless', device: 'wlp3s0' }],
+          services: { ssh: svc('SSH', ['22/tcp']), mdns: svc('mDNS', ['5353/udp']) },
+          zones: { public: { interfaces: ['wlp3s0'], sources: [], target: 'default', services: [...g.sm.services], ports: [...g.sm.ports], protocols: [], sourcePorts: [], forwardPorts: [], richRules: 0, description: 'For use in public areas.', trust: 'Low trust' } }
+        }
+      },
+      listening: { ok: true, value: g.sm.services.includes('ssh') ? [{ proto: 'tcp', address: '*', port: 22, program: 'sshd', reach: 'open', why: 'Other computers can connect: zone “public” allows SSH.' }] : [] },
+      events: null,
+      changes: g.sm.changes,
+      unavailable: null,
+      allServices: [{ name: 'http', label: 'Web server (HTTP)' }, { name: 'ssh', label: 'SSH' }]
+    })
+    for (const c of ['firewall:page', 'firewall:change', 'firewall:panic', 'changes:keep', 'changes:undo']) ipcMain.removeHandler(c)
+    ipcMain.handle('firewall:page', () => page())
+    ipcMain.handle('firewall:change', (_e, c: { zone: string; op: string; service?: string; port?: string }) => {
+      g.sm.calls.push(`${c.op} ${c.zone} ${c.service ?? c.port}`)
+      const list = c.service ? g.sm.services : g.sm.ports
+      const item = (c.service ?? c.port)!
+      if (c.op === 'add') list.push(item)
+      else list.splice(list.indexOf(item), 1)
+      const change = { id: `c${g.sm.calls.length}`, key: item, title: `Zone “${c.zone}”`, label: `${c.op === 'add' ? 'Allow' : 'Stop allowing'} ${c.service ? `service “${item}”` : `port ${item}`} in “${c.zone}”`, at: Date.now(), revertAt: c.op === 'remove' ? Date.now() + 60_000 : null }
+      g.sm.changes.unshift(change)
+      return { ok: true, value: change }
+    })
+    ipcMain.handle('firewall:panic', (_e, on: boolean) => {
+      g.sm.calls.push(`panic ${on}`)
+      g.sm.panic = on
+      if (!on) return (g.sm.changes = g.sm.changes.filter((c) => c.key !== 'panic')), { ok: true, value: null }
+      const change = { id: 'p', key: 'panic', title: 'All network traffic blocked', label: 'Turn on panic mode', at: Date.now(), revertAt: null }
+      g.sm.changes.unshift(change)
+      return { ok: true, value: change }
+    })
+    ipcMain.handle('changes:keep', (_e, id) => void (g.sm.calls.push(`keep ${id}`), g.sm.changes.forEach((c) => c.id === id && (c.revertAt = null))))
+    ipcMain.handle('changes:undo', (_e, id) => (g.sm.calls.push(`undo ${id}`), (g.sm.changes = g.sm.changes.filter((c) => c.id !== id)), { ok: true, value: null }))
+  })
+  const calls = () => app.evaluate(() => (globalThis as unknown as { sm: { calls: string[] } }).sm.calls)
+  const axe = async (what: string) => {
+    const r = await new AxeBuilder({ page }).setLegacyMode(true).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
+    expect(r.violations.map((v) => `${what}: ${v.id} — ${v.help}`)).toEqual([])
+  }
+  await nav(page, 'Firewall').click()
+  const zone = page.getByRole('region', { name: 'Zone “public”' })
+
+  // Stopping: reviewed, names what it cuts, counts down, kept
+  await zone.getByRole('button', { name: 'Stop allowing SSH in “public”…' }).click()
+  let dialog = page.getByRole('dialog', { name: 'Stop allowing SSH in “public”' })
+  await expect(dialog).toContainText('Other computers reach sshd (22/tcp) this way now.')
+  await expect(dialog).toContainText('It reverts by itself after 60 seconds unless you keep it')
+  await expect(dialog).toContainText('Needs administrator rights')
+  await axe('stop allowing')
+  expect(await calls()).toEqual([]) // reviewing changes nothing
+  await dialog.getByRole('button', { name: 'Stop allowing' }).click()
+  const banner = page.getByRole('group', { name: 'Keep this change?' })
+  await expect(banner).toContainText(/Stop allowing service “ssh” in “public” is done\. It reverts by itself in (59|60) s/)
+  await expect(zone).not.toContainText('SSH')
+  await banner.getByRole('button', { name: 'Keep' }).click()
+  await expect(banner).toHaveCount(0)
+
+  // Allowing: a port, checked as it's typed, then restored
+  await zone.getByRole('button', { name: 'Allow a service or port…' }).click()
+  dialog = page.getByRole('dialog', { name: 'Allow a service or port in “public”' })
+  const allow = dialog.getByRole('button', { name: 'Allow', exact: true })
+  await expect(allow).toBeDisabled()
+  await dialog.getByRole('radio', { name: 'A port' }).click()
+  await dialog.getByLabel('Port or range').fill('70000')
+  await expect(dialog).toContainText('A number from 1 to 65535')
+  await expect(allow).toBeDisabled()
+  await dialog.getByLabel('Port or range').fill('8443')
+  await axe('allow')
+  await allow.click()
+  await expect(page.getByRole('status', { name: 'Result' })).toHaveText('Done: Allow port 8443/tcp in “public”.')
+  await expect(zone).toContainText('Port 8443/tcp')
+  await expect(banner).toHaveCount(0) // allowing doesn't count down
+  await page.getByRole('button', { name: 'Restore: Allow port 8443/tcp in “public”' }).click()
+  await expect(page.getByRole('status', { name: 'Result' })).toHaveText('Restored what “Allow port 8443/tcp in “public”” changed.')
+
+  // Panic mode: reviewed, on, then off
+  await page.getByRole('button', { name: 'Block all traffic…' }).click()
+  dialog = page.getByRole('dialog', { name: 'Block all network traffic' })
+  await expect(dialog).toContainText('Only at the computer')
+  await dialog.getByRole('button', { name: 'Block all traffic' }).click()
+  await expect(page.getByRole('region', { name: 'Status' })).toContainText('On: all traffic blocked')
+  if (shots) await page.screenshot({ path: path.join(shots, 'firewall-changes.png') })
+  await page.getByRole('button', { name: 'Turn off' }).click()
+  await expect(page.getByRole('status', { name: 'Result' })).toHaveText('Panic mode is off: network traffic flows again.')
+  expect(await calls()).toEqual(['remove public ssh', 'keep c1', 'add public 8443/tcp', 'undo c3', 'panic true', 'panic false'])
   await quit(app)
 })
 

@@ -8,6 +8,7 @@ import * as activity from './activity'
 import { detect } from './platform/detect'
 import { liveStats } from './platform/stats'
 import { checkForUpdates, installIfRequested, scheduleUpdateCheck } from './updater'
+import * as changes from './changes'
 import * as firewall from './firewall'
 import * as security from './security'
 import * as apps from './apps'
@@ -137,10 +138,12 @@ function registerIpc() {
   handle('system:stats', () => liveStats())
   handle('firewall:details', () => firewall.details())
   handle('firewall:page', () => firewall.page())
+  handle('firewall:change', (_e, c: unknown) => firewall.change(c))
+  handle('firewall:panic', (_e, on: unknown) => firewall.panic(on))
   handle('security:report', () => security.report())
   handle('security:fix', (_e, key: unknown) => (typeof key === 'string' ? security.fix(key) : { ok: false as const, cancelled: false, message: 'No finding given.' }))
-  handle('security:keep', (_e, id: unknown) => (typeof id === 'string' ? security.keep(id) : undefined))
-  handle('security:undo', (_e, id: unknown) => (typeof id === 'string' ? security.undo(id) : { ok: false as const, cancelled: false, message: 'No change given.' }))
+  handle('changes:keep', (_e, id: unknown) => (typeof id === 'string' ? changes.keep(id) : undefined))
+  handle('changes:undo', (_e, id: unknown) => (typeof id === 'string' ? changes.undo(id) : { ok: false as const, cancelled: false, message: 'No change given.' }))
   handle('firewall:check-nft', () => firewall.checkNft())
   handle('apps:inventory', (_e, refresh: unknown) => apps.inventory(refresh === true))
   handle('apps:plan-removal', (_e, id: unknown) => (typeof id === 'string' ? apps.planRemoval(id) : { ok: false as const, message: 'bad request' }))

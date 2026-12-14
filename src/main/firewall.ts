@@ -1,6 +1,7 @@
 // Firewall reads beyond detection: firewalld through the sidecar, nftables through the administrator helper.
-import type { Checked, FirewallDetails, FirewallEvents, FirewallPage, FirewallService, FirewallZone, ListeningSocket, NftState } from '../shared/ipc-types'
+import type { Checked, FirewallDetails, FirewallEvents, FirewallPage, FirewallService, FirewallZone, ListeningSocket, NftState, SecurityOutcome, ZoneChange } from '../shared/ipc-types'
 import * as activity from './activity'
+import * as changes from './changes'
 import { runTool } from './exec'
 import { runHelper } from './helper'
 import { detect } from './platform/detect'
@@ -164,7 +165,13 @@ export async function page(): Promise<FirewallPage> {
       ? call('firewall.events', {}, 30_000).then((e): Checked<FirewallEvents> => ({ ok: true, value: toEvents(e) }), (e: Error): Checked<FirewallEvents> => ({ ok: false, message: e.message }))
       : Promise.resolve(null)
   ])
-  return { details: fw, listening: listen, events }
+  const services = d
+    ? await call<{ services?: unknown }>('firewall.services', {}, 15_000).then(
+        (r) => (Array.isArray(r.services) ? (r.services as { name?: unknown; label?: unknown }[]).filter((x) => typeof x.name === 'string' && changes.NAME.test(x.name)).map((x) => ({ name: String(x.name), label: typeof x.label === 'string' ? x.label : String(x.name) })) : []),
+        () => []
+      )
+    : []
+  return { details: fw, listening: listen, events, changes: await changes.list(), unavailable: d ? await mayChange() : null, allServices: services }
 }
 
 export async function details(): Promise<Checked<FirewallDetails> | null> {
@@ -200,4 +207,78 @@ export async function checkNft(): Promise<Checked<NftState>> {
   const state = toNftState(r.value)
   activity.record('firewall', 'Checked nftables with administrator rights', 'ok', state.error ?? `${state.tables ?? 0} tables, ${state.inputChains?.length ?? 0} input chains`)
   return { ok: true, value: state }
+}
+
+const refuse = (message: string): SecurityOutcome => ({ ok: false, cancelled: false, message })
+
+/** Changes go to firewalld only where it is the running firewall (spec §14: another manager's settings aren't
+ * touched), and only from an installed package (docs/PRIVILEGE_MODEL.md, rule 2). */
+async function mayChange(): Promise<string | null> {
+  const info = await detect(true)
+  if (info.firewall.backend !== 'firewalld' || info.firewall.running !== true) return 'firewalld isn’t this computer’s running firewall, so Simple Manager doesn’t change it.'
+  return info.install.privileged ? null : info.install.reason
+}
+
+/** Allow, or stop allowing, one service or port in one zone. Stopping reverts by itself after 60 s unless kept,
+ * since it can cut a connection in use; allowing is reviewed first and can be undone. */
+export async function change(req: unknown): Promise<SecurityOutcome> {
+  const r = (req ?? {}) as ZoneChange
+  const ok =
+    typeof r.zone === 'string' && changes.NAME.test(r.zone) && (r.op === 'add' || r.op === 'remove') && (r.service === undefined) !== (r.port === undefined) &&
+    (r.service === undefined || (typeof r.service === 'string' && changes.NAME.test(r.service))) && (r.port === undefined || (typeof r.port === 'string' && changes.PORT.test(r.port)))
+  if (!ok) return refuse('That isn’t a change Simple Manager makes.')
+  const why = await mayChange()
+  if (why) return refuse(why)
+  const what = r.service ? `service “${r.service}”` : `port ${r.port}`
+  const label = r.op === 'add' ? `Allow ${what} in “${r.zone}”` : `Stop allowing ${what} in “${r.zone}”`
+  let res: { changed: boolean; partial: boolean; problem?: unknown }
+  try {
+    // Up to 3 minutes: the system's password prompt, if it asks
+    res = await call('firewall.change', { zone: r.zone, op: r.op, ...(r.service ? { service: r.service } : { port: r.port }) }, 180_000)
+  } catch (e) {
+    activity.record('firewall', label, changes.outcome(e), (e as Error).message)
+    return changes.failed(e)
+  }
+  if (!res.changed) return { ok: true, value: null }
+  const note = res.partial ? (typeof res.problem === 'string' ? `Only partly done: ${res.problem.slice(0, 300)}` : 'Changed for now, but not saved for after a restart: firewalld refused the permanent change.') : undefined
+  const undo: changes.Undo = { kind: 'zone', zone: r.zone, op: r.op, ...(r.service ? { service: r.service } : { port: r.port }) }
+  const c = await changes.record({ module: 'firewall', key: `zone:${r.zone}:${r.service ?? r.port}`, title: `Zone “${r.zone}”`, label, note }, undo, r.op === 'remove' ? 60 : undefined)
+  activity.record('firewall', label, note ? 'info' : 'ok', note ?? 'Now and after restarts.')
+  return { ok: true, value: c }
+}
+
+/** Whether this login session is at the computer (logind's Remote=no). null: can't tell. */
+async function localSession(): Promise<boolean | null> {
+  const r = await runTool('loginctl', ['show-session', process.env.XDG_SESSION_ID || 'auto', '-p', 'Remote', '--value'], { timeoutMs: 5000 })
+  const v = r?.code === 0 ? r.stdout.trim() : ''
+  return v === 'no' ? true : v === 'yes' ? false : null
+}
+
+/** Panic mode drops every packet, in and out. Turned on only from a session at the computer: a remote session would
+ * be cut off with no way to turn it off again, and a timer wouldn't help. Runtime only: a restart ends it. */
+export async function panic(on: unknown): Promise<SecurityOutcome> {
+  if (typeof on !== 'boolean') return refuse('On or off.')
+  const why = await mayChange()
+  if (why) return refuse(why)
+  if (on) {
+    const local = await localSession()
+    if (local !== true) return refuse(local === false ? 'This is a remote session: panic mode would cut it off, with no way back from here. Turn it on at the computer.' : 'Whether you’re at this computer couldn’t be told, and panic mode would cut off a remote session, so it wasn’t turned on.')
+  }
+  const label = on ? 'Turn on panic mode' : 'Turn off panic mode'
+  let res: { changed: boolean }
+  try {
+    res = await call('firewall.panic', { on }, 180_000)
+  } catch (e) {
+    activity.record('firewall', label, changes.outcome(e), (e as Error).message)
+    return changes.failed(e)
+  }
+  if (on) {
+    if (!res.changed) return { ok: true, value: null }
+    const c = await changes.record({ module: 'firewall', key: 'panic', title: 'All network traffic blocked', label }, { kind: 'panic' })
+    activity.record('firewall', label, 'ok', 'Every packet in and out is dropped until it’s turned off, firewalld restarts or the computer restarts.')
+    return { ok: true, value: c }
+  }
+  await changes.forget((u) => u.kind === 'panic')
+  activity.record('firewall', label, 'ok', res.changed ? undefined : 'It was already off.')
+  return { ok: true, value: null }
 }

@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import type { SimpleManagerApi } from '../shared/ipc-types'
+import type { SimpleManagerApi, ZoneChange } from '../shared/ipc-types'
 
 const api: SimpleManagerApi = {
   platform: process.platform,
@@ -9,10 +9,12 @@ const api: SimpleManagerApi = {
   liveStats: () => ipcRenderer.invoke('system:stats'),
   firewallDetails: () => ipcRenderer.invoke('firewall:details'),
   firewallPage: () => ipcRenderer.invoke('firewall:page'),
+  firewallChange: (change: ZoneChange) => ipcRenderer.invoke('firewall:change', change),
+  firewallPanic: (on: boolean) => ipcRenderer.invoke('firewall:panic', on),
   securityReport: () => ipcRenderer.invoke('security:report'),
   securityFix: (key: string) => ipcRenderer.invoke('security:fix', key),
-  securityKeep: (id: string) => ipcRenderer.invoke('security:keep', id),
-  securityUndo: (id: string) => ipcRenderer.invoke('security:undo', id),
+  keepChange: (id: string) => ipcRenderer.invoke('changes:keep', id),
+  undoChange: (id: string) => ipcRenderer.invoke('changes:undo', id),
   firewallCheckNft: () => ipcRenderer.invoke('firewall:check-nft'),
   appsInventory: (refresh?: boolean) => ipcRenderer.invoke('apps:inventory', refresh === true),
   appsPlanRemoval: (appId: string) => ipcRenderer.invoke('apps:plan-removal', appId),

@@ -40,6 +40,7 @@ vi.mock('../../src/main/platform/detect', () => ({
 }))
 
 const security = await import('../../src/main/security')
+const changes = await import('../../src/main/changes')
 
 beforeEach(() => {
   files.clear()
@@ -69,11 +70,11 @@ describe('security center fixes', () => {
   it('kept: no revert, and it stays listed for Restore', async () => {
     const r = await security.fix('wide-open:public')
     const id = r.ok ? r.value!.id : ''
-    await security.keep(id)
+    await changes.keep(id)
     await vi.advanceTimersByTimeAsync(120_000)
     expect(fixes()).toHaveLength(1)
     expect((await security.report()).changes).toMatchObject([{ id, revertAt: null }])
-    expect(await security.undo(id)).toEqual({ ok: true, value: null })
+    expect(await changes.undo(id)).toEqual({ ok: true, value: null })
     expect(fixes().at(-1)).toEqual(['security.undo', { key: 'wide-open:public', ports: ['1025-65535/tcp'] }])
     expect((await security.report()).changes).toEqual([])
   })

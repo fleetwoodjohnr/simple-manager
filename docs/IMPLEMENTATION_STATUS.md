@@ -104,7 +104,13 @@ Part 2, GitHub and Simple Suite apps:
   - Refused connections in the last 24 hours, from firewalld's log lines (Fedora Firewall GUI's summary), only when logging is on and you may read the system journal (systemd-journal, adm or wheel); otherwise it says why. Only the newest 20,000 kernel messages are read, and the page says how far back they go.
   - Tests: `ss` parsing and the judging (vitest, including ranges, source-bound zones, interfaces in no zone, panic mode, rich rules); the page on every CI system and axe (e2e).
 - ✅ The Security Center's firewall findings link to the Firewall page (*Review the firewall’s settings*).
-- ⬜ Firewall changes: services and ports in a zone (with the 60 s revert when narrowing), panic mode (local sessions only), a zone per network. Deferred: rich rules, IP restrictions, outbound rules, temporary rules, import/export, conflict detection, UFW/nftables writes, Windows and macOS.
+- ✅ **Firewall changes** (spec §14, installed rpm/deb only, where firewalld is the running firewall). Each is reviewed first, through firewalld's own D-Bus API and polkit, runtime and permanent, and listed under *Changes made here* with Restore, the same list as the Security Center's.
+  - Stop allowing a service or port in a zone: the review names the listening programs other computers reach that way now; it reverts by itself after 60 s unless kept.
+  - Allow a service (from firewalld's own list) or a port or range with its protocol: reviewed, no timer.
+  - Panic mode: on only from a session at the computer (logind's `Remote=no`; a remote session would be cut off with no way back), off from anywhere. Runtime only: it also ends when firewalld or the computer restarts.
+  - Main and the sidecar both check the request (zone and service names, port numbers and protocols); the sidecar also checks that firewalld has the zone and defines the service.
+  - Tests: the sidecar's changes against a real firewalld as root (`scripts/test-firewall-container.sh`), main's refusals, timers and panic gating (`tests/unit/firewall-change.test.ts`), and the page with stand-in handlers (e2e, axe). The polkit prompt count isn't run again for these: they take the same path as the Security Center's fixes, whose count is checked.
+- ⬜ A zone per network (NetworkManager's `connection.zone`). Deferred: rich rules, IP restrictions, outbound rules, temporary rules, import/export, conflict detection, zones not in use, UFW/nftables writes, Windows and macOS.
 - ⬜ Other fixes need the Firewall page (spec §14) or the helper: zones and services, the default zone, the SSH server, DNS, the crypto policy, SSH server settings. Also encryption details, privacy, and vulnerability data (OSV, CISA KEV).
 ## M6 — Storage, Performance, Hardware, Startup ⬜
 ## M7 — Desktop & CLIVE ⬜

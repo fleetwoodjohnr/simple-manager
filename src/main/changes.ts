@@ -1,0 +1,135 @@
+// Changes made from Simple Manager's pages, kept so they can be undone: the Security Center's fixes (spec §13, Restore)
+// and the Firewall page's (§14). One list for both. A change that could cut a connection reverts by itself unless kept
+// in time, from this process: the sidecar that made it is still running, so firewalld's polkit keeps the password.
+import { randomUUID } from 'node:crypto'
+import type { SecurityChange, SecurityOutcome } from '../shared/ipc-types'
+import * as activity from './activity'
+import { runTool } from './exec'
+import { detect } from './platform/detect'
+import { call, SidecarError } from './sidecar'
+import { atomicWrite, readJson, userFile } from './store'
+
+export type GsName = 'idle-delay' | 'lock-enabled'
+export const GS: Record<GsName, [schema: string, key: string, valid: RegExp]> = {
+  'idle-delay': ['org.gnome.desktop.session', 'idle-delay', /^(uint32 )?\d{1,6}$/],
+  'lock-enabled': ['org.gnome.desktop.screensaver', 'lock-enabled', /^(true|false)$/]
+}
+export const RANGES = ['1025-65535/tcp', '1025-65535/udp']
+// The sidecar checks these again, and that firewalld has the zone and the service
+export const NAME = /^[A-Za-z0-9][A-Za-z0-9_.+-]{0,63}$/
+export const PORT = /^(\d{1,5})(?:-(\d{1,5}))?\/(tcp|udp|sctp|dccp)$/
+
+export type Undo =
+  /** A Security Center firewall fix: the sidecar's security.undo. */
+  | { kind: 'firewall'; key: string; ports?: string[] }
+  | { kind: 'gsettings'; name: GsName; value: string }
+  /** A service or port in a zone: undone by the opposite change. */
+  | { kind: 'zone'; zone: string; op: 'add' | 'remove'; service?: string; port?: string }
+  /** Panic mode: undone by turning it off. */
+  | { kind: 'panic' }
+
+interface Stored extends SecurityChange {
+  undo: Undo
+  /** Activity's module: 'security' or 'firewall'. */
+  module: string
+}
+
+// The name from 0.4.0, when only the Security Center made changes: its records have no module
+const file = () => userFile('security-changes.json')
+const timers = new Map<string, NodeJS.Timeout>()
+
+function validUndo(u: Undo | undefined): boolean {
+  switch (u?.kind) {
+    case 'firewall':
+      return typeof u.key === 'string' && (u.ports === undefined || (Array.isArray(u.ports) && u.ports.every((p) => RANGES.includes(p))))
+    case 'gsettings':
+      return u.name in GS && typeof u.value === 'string' && GS[u.name][2].test(u.value)
+    case 'zone':
+      return typeof u.zone === 'string' && NAME.test(u.zone) && (u.op === 'add' || u.op === 'remove') && (typeof u.service === 'string' ? NAME.test(u.service) && u.port === undefined : typeof u.port === 'string' && PORT.test(u.port))
+    case 'panic':
+      return true
+    default:
+      return false
+  }
+}
+function valid(c: unknown): c is Stored {
+  const o = c as Stored
+  return (
+    typeof o?.id === 'string' && typeof o.key === 'string' && typeof o.title === 'string' && typeof o.label === 'string' && typeof o.at === 'number' &&
+    (o.note === undefined || typeof o.note === 'string') && (o.module === undefined || o.module === 'security' || o.module === 'firewall') && validUndo(o.undo)
+  )
+}
+async function load(): Promise<Stored[]> {
+  const raw = await readJson<unknown>(file(), [])
+  return Array.isArray(raw) ? raw.filter(valid).map((c) => ({ ...c, module: c.module ?? 'security' })) : []
+}
+const save = (all: Stored[]) => atomicWrite(file(), JSON.stringify(all.slice(0, 50), null, 2))
+/** What the pages show: a change only reverts by itself while its timer runs (after a restart it simply stays). */
+const shown = ({ undo: _u, module: _m, ...c }: Stored): SecurityChange => ({ ...c, revertAt: timers.has(c.id) ? c.revertAt : null })
+
+export const list = async (): Promise<SecurityChange[]> => (await load()).map(shown)
+
+export function failed(e: unknown): SecurityOutcome {
+  const cancelled = e instanceof SidecarError && e.code === 'cancelled'
+  return { ok: false, cancelled, message: (e as Error).message }
+}
+export const outcome = (e: unknown) => (e instanceof SidecarError && e.code === 'cancelled' ? 'cancelled' : 'failed')
+
+export async function setGs(name: GsName, value: string): Promise<void> {
+  const [schema, key] = GS[name]
+  const r = await runTool('gsettings', ['set', schema, key, value], { timeoutMs: 5000 })
+  if (r?.code !== 0) throw new Error(`gsettings couldn’t change ${key}${r?.stderr ? `: ${r.stderr.trim()}` : ''}.`)
+}
+
+/** Keeps a change that was just made, so it can be undone; with confirmSeconds, it reverts by itself unless kept. */
+export async function record(c: { module: string; key: string; title: string; label: string; note?: string }, undo: Undo, confirmSeconds?: number): Promise<SecurityChange> {
+  const at = Date.now()
+  const change: Stored = { id: randomUUID(), ...c, at, revertAt: confirmSeconds ? at + confirmSeconds * 1000 : null, undo }
+  if (!c.note) delete change.note
+  await save([change, ...(await load())])
+  if (confirmSeconds) timers.set(change.id, setTimeout(() => void undo_(change.id, true), confirmSeconds * 1000))
+  return shown(change)
+}
+
+/** Drops records that no longer describe the system (panic mode turned off from the Firewall page, say). */
+export async function forget(which: (u: Undo) => boolean): Promise<void> {
+  const all = await load()
+  for (const c of all.filter((c) => which(c.undo))) clearTimeout(timers.get(c.id)), timers.delete(c.id)
+  await save(all.filter((c) => !which(c.undo)))
+}
+
+export async function keep(id: string): Promise<void> {
+  clearTimeout(timers.get(id))
+  const c = (await load()).find((x) => x.id === id)
+  if (timers.delete(id)) activity.record(c?.module ?? 'security', 'Kept a change', 'ok', c?.label)
+}
+
+export const undo = (id: string) => undo_(id, false)
+
+async function undo_(id: string, auto: boolean): Promise<SecurityOutcome> {
+  clearTimeout(timers.get(id))
+  timers.delete(id)
+  const c = (await load()).find((x) => x.id === id)
+  if (!c) return { ok: false, cancelled: false, message: 'That change is no longer recorded.' }
+  const action = `Undo: ${c.label}`
+  const u = c.undo
+  try {
+    if (u.kind === 'gsettings') await setGs(u.name, u.value)
+    else {
+      const info = await detect()
+      if (!info.install.privileged) throw new Error(info.install.reason)
+      // Up to 3 minutes: the system's password prompt, if it asks
+      if (u.kind === 'firewall') await call('security.undo', { key: u.key, ...(u.ports ? { ports: u.ports } : {}) }, 180_000)
+      else if (u.kind === 'zone') await call('firewall.change', { zone: u.zone, op: u.op === 'add' ? 'remove' : 'add', ...(u.service ? { service: u.service } : { port: u.port }) }, 180_000)
+      else await call('firewall.panic', { on: false }, 180_000)
+    }
+  } catch (e) {
+    // Not undone: the change stays, and can still be undone from the list. Only narrowing changes revert by
+    // themselves, so a failed revert leaves the more closed state.
+    activity.record(c.module, action, outcome(e), `${auto ? 'Not kept in time, but reverting it failed: ' : ''}${(e as Error).message}`)
+    return failed(e)
+  }
+  await save((await load()).filter((x) => x.id !== id))
+  activity.record(c.module, action, 'ok', auto ? `${c.title}: not kept in time, so it was reverted.` : c.title)
+  return { ok: true, value: null }
+}

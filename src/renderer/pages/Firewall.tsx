@@ -1,7 +1,13 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { RefreshCw } from 'lucide-react'
-import type { FirewallDetails, FirewallPage as Page, FirewallZone, ListeningSocket } from '../../shared/ipc-types'
-import { Btn, Card, PageHeader, StatusChip, cx } from '../ui'
+import { Loader2, RefreshCw } from 'lucide-react'
+import type { FirewallDetails, FirewallPage as Page, FirewallZone, ListeningSocket, ZoneChange } from '../../shared/ipc-types'
+import { Btn, Card, Field, Modal, PageHeader, Segmented, StatusChip, cx, inputCls } from '../ui'
+import { useChanges } from './changes'
+
+/** What a review is about: a service or port in a zone, or panic mode. */
+type Review = { kind: 'remove'; change: ZoneChange; what: string } | { kind: 'add'; zone: string } | { kind: 'panic' }
+const PORT = /^(\d{1,5})(?:-(\d{1,5}))?$/
+const ADMIN = 'Needs administrator rights: your system asks for an administrator password, unless it already lets you make this change (Fedora Workstation and KDE let administrators change the firewall without one).'
 
 const REACH: Record<ListeningSocket['reach'], [Parameters<typeof StatusChip>[0]['status'], string]> = {
   open: ['attention', 'Other computers can connect'],
@@ -56,7 +62,7 @@ function Sockets({ label, rows }: { label: string; rows: ListeningSocket[] }) {
   )
 }
 
-function Zone({ name, z, d }: { name: string; z: FirewallZone; d: FirewallDetails }) {
+function Zone({ name, z, d, edit }: { name: string; z: FirewallZone; d: FirewallDetails; edit: ((r: Review) => void) | null }) {
   const used = [
     ...z.interfaces.map((i) => {
       const c = d.connections?.find((x) => x.device === i)
@@ -88,15 +94,27 @@ function Zone({ name, z, d }: { name: string; z: FirewallZone; d: FirewallDetail
           {z.services.map((n) => {
             const s = d.services[n]
             return (
-              <li key={n}>
-                <b className="font-medium">{s?.label ?? n}</b> <span className="text-text-3">({s?.ports ? s.ports.join(', ') || 'no fixed ports' : 'its ports couldn’t be read'})</span>
-                {s?.summary && <span className="block text-text-2">{s.summary}</span>}
+              <li key={n} className="flex items-start gap-3">
+                <span className="min-w-0 flex-1">
+                  <b className="font-medium">{s?.label ?? n}</b> <span className="text-text-3">({s?.ports ? s.ports.join(', ') || 'no fixed ports' : 'its ports couldn’t be read'})</span>
+                  {s?.summary && <span className="block text-text-2">{s.summary}</span>}
+                </span>
+                {edit && (
+                  <Btn size="sm" aria-label={`Stop allowing ${s?.label ?? n} in “${name}”…`} onClick={() => edit({ kind: 'remove', change: { zone: name, op: 'remove', service: n }, what: s?.label ?? n })}>
+                    Stop allowing…
+                  </Btn>
+                )}
               </li>
             )
           })}
           {z.ports.map((p) => (
-            <li key={p}>
-              <b className="font-medium">Port {p}</b>
+            <li key={p} className="flex items-start gap-3">
+              <b className="min-w-0 flex-1 font-medium">Port {p}</b>
+              {edit && (
+                <Btn size="sm" aria-label={`Stop allowing port ${p} in “${name}”…`} onClick={() => edit({ kind: 'remove', change: { zone: name, op: 'remove', port: p }, what: `port ${p}` })}>
+                  Stop allowing…
+                </Btn>
+              )}
             </li>
           ))}
           {other.map((o) => (
@@ -104,6 +122,11 @@ function Zone({ name, z, d }: { name: string; z: FirewallZone; d: FirewallDetail
           ))}
           {!z.services.length && !z.ports.length && !other.length && <li className="text-text-2">Nothing it lists: other computers can’t start connections to this one.</li>}
         </ul>
+      )}
+      {edit && z.target !== 'ACCEPT' && (
+        <Btn size="sm" className="mt-2" onClick={() => edit({ kind: 'add', zone: name })}>
+          Allow a service or port…
+        </Btn>
       )}
       {z.richRules > 0 && (
         <p className="mt-2 text-[12px] text-text-3">
@@ -119,11 +142,19 @@ export function FirewallPage() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
+  const [review, setReview] = useState<Review | null>(null)
+  const [kind, setKind] = useState<'service' | 'port'>('service')
+  const [service, setService] = useState('')
+  const [port, setPort] = useState('')
+  const [proto, setProto] = useState('tcp')
+
   async function load() {
     setBusy(true)
     setError(null)
     try {
-      setPage(await window.simpleManager.firewallPage())
+      const p = await window.simpleManager.firewallPage()
+      setPage(p)
+      return p
     } catch (e) {
       setError(`Couldn’t read the firewall: ${(e as Error).message}`)
     } finally {
@@ -131,8 +162,16 @@ export function FirewallPage() {
     }
   }
   useEffect(() => void load(), [])
+  const { working, act, view, list } = useChanges({ changes: page?.changes ?? [], load, busy, settled: () => setReview(null) })
 
   const d = page?.details?.ok ? page.details.value : null
+  const edit = d && page && !page.unavailable ? (r: Review) => (setReview(r), setService(''), setPort(''), setKind('service')) : null
+  const m = PORT.exec(port.trim())
+  const portOk = !!m && Number(m[1]) >= 1 && Number(m[1]) <= Number(m[2] ?? m[1]) && Number(m[2] ?? m[1]) <= 65535
+  const adding: ZoneChange | null = review?.kind === 'add' ? (kind === 'service' ? (service ? { zone: review.zone, op: 'add', service } : null) : portOk ? { zone: review.zone, op: 'add', port: `${port.trim()}/${proto}` } : null) : null
+  // What the review names: the programs other computers reach this way now
+  const via = review?.kind === 'remove' ? `zone “${review.change.zone}” allows ${review.change.port ? `port ${review.change.port}` : review.what}` : ''
+  const cut = via ? (page?.listening.ok ? page.listening.value : []).filter((s) => s.reach === 'open' && [';', '.', ' (from'].some((end) => s.why.includes(via + end))) : []
   const zones = d ? Object.entries(d.zones).sort(([a], [b]) => (a === d.defaultZone ? -1 : b === d.defaultZone ? 1 : a.localeCompare(b))) : []
   const events = page?.events?.ok ? page.events.value : null
   const covered = events ? (events.limited ? 24 - Math.max(0, events.hourly.findIndex((n) => n > 0)) : 24) : 0
@@ -141,7 +180,7 @@ export function FirewallPage() {
     <>
       <PageHeader
         title="Firewall"
-        description="What your firewall lets in, on which network, and which programs other computers can reach. This page only reads: nothing here changes your firewall, and nothing asks for a password."
+        description="What your firewall lets in, on which network, and which programs other computers can reach. Reading asks for nothing; each change is shown to you before it’s made."
         actions={
           <Btn onClick={() => void load()} disabled={busy}>
             <RefreshCw className={cx('size-3.5', busy && 'animate-spin')} />
@@ -157,6 +196,7 @@ export function FirewallPage() {
       {!page && !error && <p className="text-[13px] text-text-2">Reading the firewall…</p>}
       {page && (
         <>
+          {view}
           {page.details === null && (
             <Card title="firewalld" className="mb-3">
               <p className="text-[13px] text-text-2">firewalld isn’t this computer’s running firewall, so there are no zones to show. The Overview shows which firewall Simple Manager found.</p>
@@ -169,8 +209,20 @@ export function FirewallPage() {
           )}
           {d && (
             <Card title="Status" className="mb-3">
-              <Row name="Panic mode" detail="Blocks all network traffic, in and out.">
-                {d.panicMode ? <StatusChip status="at-risk" label="On: all traffic blocked" /> : 'Off'}
+              <Row name="Panic mode" detail="Blocks all network traffic, in and out. For an emergency, such as a computer being broken into.">
+                <span className="inline-flex items-center gap-2">
+                  {d.panicMode ? <StatusChip status="at-risk" label="On: all traffic blocked" /> : 'Off'}
+                  {edit &&
+                    (d.panicMode ? (
+                      <Btn size="sm" disabled={working} onClick={() => void act(window.simpleManager.firewallPanic(false), () => 'Panic mode is off: network traffic flows again.')}>
+                        Turn off
+                      </Btn>
+                    ) : (
+                      <Btn size="sm" onClick={() => edit({ kind: 'panic' })}>
+                        Block all traffic…
+                      </Btn>
+                    ))}
+                </span>
               </Row>
               <Row name="Logging refused connections" detail="firewalld’s LogDenied setting.">
                 {d.logDenied === null ? 'Not read' : (LOG[d.logDenied] ?? d.logDenied)}
@@ -180,7 +232,9 @@ export function FirewallPage() {
               </Row>
             </Card>
           )}
-          {zones.map(([name, z]) => d && <Zone key={name} name={name} z={z} d={d} />)}
+          {d && page.unavailable && <p className="mb-3 text-[12.5px] text-text-3">Simple Manager can’t change the firewall from here. {page.unavailable}</p>}
+          {zones.map(([name, z]) => d && <Zone key={name} name={name} z={z} d={d} edit={edit} />)}
+          {list}
           <Card title="Programs waiting for connections" className="mb-3">
             {!page.listening.ok ? (
               <p className="text-[13px] text-text-2">{page.listening.message}</p>
@@ -235,11 +289,96 @@ export function FirewallPage() {
           )}
           <Card title="Not here yet" className="mb-3">
             <p className="text-[12.5px] leading-relaxed text-text-2">
-              Changing zones, services and ports; choosing a zone for each network; panic mode; rich rules, IP restrictions and outbound rules; rule import and export; UFW, nftables, Windows and macOS firewalls. Until then, the Security Center fixes the firewall findings it can.
+              Choosing a zone for each network; zones that aren’t in use; rich rules, IP restrictions and outbound rules; temporary rules; rule import and export; UFW, nftables, Windows and macOS firewalls.
             </p>
           </Card>
         </>
       )}
+      <Modal
+        open={!!review}
+        onOpenChange={(o) => !o && !working && setReview(null)}
+        title={review?.kind === 'panic' ? 'Block all network traffic' : review?.kind === 'add' ? `Allow a service or port in “${review.zone}”` : review ? `Stop allowing ${review.what} in “${review.change.zone}”` : ''}
+        description={review?.kind === 'panic' ? 'firewalld’s panic mode' : 'Now and after restarts'}
+        width={540}
+        footer={
+          <>
+            <Btn disabled={working} onClick={() => setReview(null)}>
+              Cancel
+            </Btn>
+            <Btn
+              variant="primary"
+              disabled={working || (review?.kind === 'add' && !adding)}
+              onClick={() => {
+                if (review?.kind === 'panic') void act(window.simpleManager.firewallPanic(true), (c) => (c ? 'Panic mode is on: all network traffic is blocked.' : 'Panic mode was already on.'))
+                else if (review?.kind === 'remove') void act(window.simpleManager.firewallChange(review.change), (c) => (c ? `Done: ${c.label}.${c.note ? ` ${c.note}` : ''}` : 'Nothing needed changing: it wasn’t allowed.'))
+                else if (adding) void act(window.simpleManager.firewallChange(adding), (c) => (c ? `Done: ${c.label}.${c.note ? ` ${c.note}` : ''}` : 'Nothing needed changing: it was already allowed.'))
+              }}
+            >
+              {working && <Loader2 className="size-3.5 animate-spin" />}
+              {working ? 'Changing…' : review?.kind === 'panic' ? 'Block all traffic' : review?.kind === 'add' ? 'Allow' : 'Stop allowing'}
+            </Btn>
+          </>
+        }
+      >
+        {review?.kind === 'add' && (
+          <div className="mb-3 flex flex-col gap-3">
+            <Segmented label="Allow" value={kind} onChange={setKind} options={[{ value: 'service', label: 'A service' }, { value: 'port', label: 'A port' }]} />
+            {kind === 'service' ? (
+              <Field label="Service" hint="The services firewalld defines, each with its own ports.">
+                <select className={inputCls} value={service} onChange={(e) => setService(e.target.value)}>
+                  <option value="">Choose a service</option>
+                  {page?.allServices.map((x) => (
+                    <option key={x.name} value={x.name}>
+                      {x.label === x.name ? x.name : `${x.label} (${x.name})`}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            ) : (
+              <div className="flex gap-2">
+                <Field label="Port or range" hint={port && !portOk ? 'A number from 1 to 65535, or a range such as 8000-8010.' : 'Such as 8443, or 8000-8010.'}>
+                  <input className={inputCls} value={port} onChange={(e) => setPort(e.target.value)} inputMode="numeric" />
+                </Field>
+                <Field label="Protocol">
+                  <select className={inputCls} value={proto} onChange={(e) => setProto(e.target.value)}>
+                    {['tcp', 'udp', 'sctp', 'dccp'].map((p) => (
+                      <option key={p} value={p}>
+                        {p.toUpperCase()}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+              </div>
+            )}
+          </div>
+        )}
+        <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-2 text-[12.5px]">
+          <dt className="text-text-3">What changes</dt>
+          <dd className="leading-relaxed">
+            {review?.kind === 'panic'
+              ? 'Every packet in and out is dropped: all connections stop, including downloads, remote sessions and Simple Manager’s update checks.'
+              : review?.kind === 'add'
+                ? `Other computers on the networks in this zone can start connections to it, now and after restarts.`
+                : 'Other computers on the networks in this zone can no longer start connections to it, now and after restarts. Connections this computer starts aren’t affected.'}
+          </dd>
+          {review?.kind === 'remove' && (
+            <>
+              <dt className="text-text-3">Affected now</dt>
+              <dd className="leading-relaxed">{cut.length ? `Other computers reach ${cut.map((s) => `${s.program ?? 'a program'} (${s.port}/${s.proto})`).join(', ')} this way now.` : 'No program waiting for connections is reached this way right now.'}</dd>
+            </>
+          )}
+          <dt className="text-text-3">Undo</dt>
+          <dd className="leading-relaxed">
+            {review?.kind === 'panic'
+              ? 'Turn it off here. It also ends when firewalld or the computer restarts. Only at the computer: from a remote session it would cut you off.'
+              : review?.kind === 'remove'
+                ? 'It reverts by itself after 60 seconds unless you keep it, in case it cuts a connection you’re using. Later, Restore under “Changes made here”.'
+                : 'Restore under “Changes made here”.'}
+          </dd>
+          <dt className="text-text-3">Password</dt>
+          <dd className="leading-relaxed">{ADMIN}</dd>
+        </dl>
+      </Modal>
     </>
   )
 }

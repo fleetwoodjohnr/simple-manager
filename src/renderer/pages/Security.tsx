@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import { AlertTriangle, Lightbulb, Loader2, RefreshCw, ShieldAlert } from 'lucide-react'
-import type { SecurityChange, SecurityFinding, SecurityOutcome, SecurityReport, Severity } from '../../shared/ipc-types'
+import type { SecurityFinding, SecurityReport, Severity } from '../../shared/ipc-types'
 import { Btn, Card, Modal, PageHeader, cx } from '../ui'
 import { go, updateSettings, useApp } from '../app/store'
+import { useChanges } from './changes'
 
 // In words and an icon, never colour alone. A suggestion is a finding too: not the “unable to verify” status.
 const SEVERITY: Record<Severity, [string, string, typeof ShieldAlert]> = { critical: ['Critical', 'var(--st-bad)', ShieldAlert], serious: ['High', 'var(--st-bad)', ShieldAlert], warning: ['Medium', 'var(--st-warn)', AlertTriangle], low: ['Suggestion', 'var(--text-2)', Lightbulb] }
@@ -35,29 +36,6 @@ export function SecurityPage() {
   const [busy, setBusy] = useState(false)
   const ignored = useApp((s) => s.settings.ignoredFindings)
   const [review, setReview] = useState<SecurityFinding | null>(null)
-  const [working, setWorking] = useState(false)
-  const [said, setSaid] = useState<string | null>(null)
-  const [now, setNow] = useState(Date.now())
-  const pending = report?.changes.filter((c) => c.revertAt) ?? []
-  // A change that reverts by itself: count down, and check again once it has
-  useEffect(() => {
-    if (!pending.length) return
-    const t = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(t)
-  }, [pending.length])
-  useEffect(() => {
-    const late = pending.filter((c) => c.revertAt! + 3000 < now)
-    if (!late.length || busy) return
-    void load().then((r) => {
-      if (!r) return // the check failed (shown): whether it reverted isn't known
-      const left = new Set(r?.changes.map((c) => c.id))
-      const back = late.filter((c) => !left.has(c.id)).map((c) => c.label)
-      const stuck = late.filter((c) => left.has(c.id)).map((c) => c.label)
-      if (back.length) setSaid(`Reverted: ${back.join(', ')} (not kept in time).`)
-      if (stuck.length) setSaid(`Not kept in time, but reverting failed, so it stays: ${stuck.join(', ')}. Undo it under “Changes made here”, or see the activity log.`)
-    })
-  }, [now])
-
   async function load() {
     setBusy(true)
     setError(null)
@@ -73,15 +51,7 @@ export function SecurityPage() {
   }
   useEffect(() => void load(), [])
 
-  async function act(what: Promise<SecurityOutcome>, done: (c: SecurityChange | null) => string) {
-    setWorking(true)
-    setSaid(null)
-    const r = await what.catch((e: Error) => ({ ok: false as const, cancelled: false, message: e.message }))
-    setWorking(false)
-    setReview(null)
-    setSaid(r.ok ? done(r.value) : r.cancelled ? 'No administrator password was given (the prompt was closed, or the password was wrong), so nothing changed.' : `Not changed: ${r.message}`)
-    await load()
-  }
+  const { working, act, view, list } = useChanges({ changes: report?.changes ?? [], load, busy, settled: () => setReview(null) })
 
   const ignore = (key: string, on: boolean) => void updateSettings({ ignoredFindings: on ? [...ignored.filter((k) => k !== key), key] : ignored.filter((k) => k !== key) })
   const shown = report?.findings.filter((f) => !ignored.includes(f.key)) ?? []
@@ -115,24 +85,7 @@ export function SecurityPage() {
             {shown.length ? `${shown.length} finding${shown.length === 1 ? '' : 's'}` : 'No findings'}
             {hidden.length ? ` (${hidden.length} ignored)` : ''} · checked {new Date(report.checkedAt).toLocaleTimeString()}
           </p>
-          {said && (
-            <p role="status" aria-label="Result" className="mb-3 rounded-lg border border-border bg-panel p-3 text-[13px]">
-              {said}
-            </p>
-          )}
-          {pending.map((c) => (
-            <div key={c.id} role="group" aria-label="Keep this change?" className="mb-3 flex flex-wrap items-center gap-3 rounded-lg border border-[var(--st-warn)] bg-panel p-3 text-[13px]">
-              <p className="min-w-0 flex-1">
-                <b>{c.label}</b> is done. It reverts by itself in {Math.max(0, Math.ceil((c.revertAt! - now) / 1000))} s unless you keep it, in case it cut a connection you rely on.
-              </p>
-              <Btn variant="primary" onClick={() => void window.simpleManager.securityKeep(c.id).then(load)}>
-                Keep
-              </Btn>
-              <Btn disabled={working} onClick={() => void act(window.simpleManager.securityUndo(c.id), () => `Undone: ${c.label}.`)}>
-                Undo now
-              </Btn>
-            </div>
-          ))}
+          {view}
           {report.problems.length > 0 && (
             <ul aria-label="Problems while checking" className="mb-3 list-disc pl-5 text-[12px] text-text-2">
               {report.problems.map((p) => (
@@ -165,23 +118,7 @@ export function SecurityPage() {
             <h3 className="mt-3 text-[12.5px] font-semibold text-text-2">Not checked yet</h3>
             <Items label="Not checked yet" items={report.notChecked} />
           </Card>
-          {report.changes.length > 0 && (
-            <Card title="Changes made here" className="mb-3">
-              <ul aria-label="Changes made here" className="flex flex-col gap-2 text-[12.5px]">
-                {report.changes.map((c) => (
-                  <li key={c.id} className="flex flex-wrap items-center gap-3">
-                    <span className="min-w-0 flex-1">
-                      <b>{c.label}</b> · {c.title} · {new Date(c.at).toLocaleString()}
-                      {c.note && <span className="block text-text-2">{c.note}</span>}
-                    </span>
-                    <Btn disabled={working} aria-label={`Restore: ${c.label}`} onClick={() => void act(window.simpleManager.securityUndo(c.id), () => `Restored what “${c.label}” changed.`)}>
-                      Restore
-                    </Btn>
-                  </li>
-                ))}
-              </ul>
-            </Card>
-          )}
+          {list}
           {hidden.length > 0 && (
             <Card title="Ignored">
               <ul aria-label="Ignored findings" className="flex flex-col gap-2">

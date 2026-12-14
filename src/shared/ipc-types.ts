@@ -177,12 +177,27 @@ export interface FirewallEvents {
   limited: boolean
 }
 
+/** One service or one port, allowed in a zone or no longer allowed (the Firewall page). */
+export interface ZoneChange {
+  zone: string
+  op: 'add' | 'remove'
+  service?: string
+  /** "8443/tcp", "990-995/tcp". */
+  port?: string
+}
+
 export interface FirewallPage {
   /** null: firewalld isn't this computer's running firewall. */
   details: Checked<FirewallDetails> | null
   listening: Checked<ListeningSocket[]>
   /** null: not read (no firewalld details, or logging is off). */
   events: Checked<FirewallEvents> | null
+  /** Changes made here and in the Security Center, for keep and undo. */
+  changes: SecurityChange[]
+  /** Why this copy can't change the firewall; null when it can. */
+  unavailable: string | null
+  /** Every service firewalld defines, for "Allow a service": name and Fedora Firewall GUI's label. */
+  allServices: { name: string; label: string }[]
 }
 
 /** nftables, read by the administrator helper. */
@@ -540,6 +555,8 @@ export interface SimpleManagerApi {
   /** firewalld's zones and what they let in; null unless firewalld is running (Linux). */
   firewallDetails(): Promise<Checked<FirewallDetails> | null>
   firewallPage(): Promise<FirewallPage>
+  firewallChange(change: ZoneChange): Promise<SecurityOutcome>
+  firewallPanic(on: boolean): Promise<SecurityOutcome>
   /** Asks for the administrator password, then reads the nftables ruleset (installed rpm/deb only). */
   firewallCheckNft(): Promise<Checked<NftState>>
   /** The Security Center's checks: read-only, a few seconds. */
@@ -547,9 +564,9 @@ export interface SimpleManagerApi {
   /** Fix Now for one finding (its key), checked again in main and in the sidecar. value: null when nothing needed changing. */
   securityFix(key: string): Promise<SecurityOutcome>
   /** Keeps a change that would otherwise revert by itself. */
-  securityKeep(id: string): Promise<void>
+  keepChange(id: string): Promise<void>
   /** Undoes a change made here (Restore). */
-  securityUndo(id: string): Promise<SecurityOutcome>
+  undoChange(id: string): Promise<SecurityOutcome>
   /** Every installed app; `refresh` scans again (a few seconds). */
   appsInventory(refresh?: boolean): Promise<Checked<Inventory>>
   /** Finds out what removing an app would do, without changing anything. */

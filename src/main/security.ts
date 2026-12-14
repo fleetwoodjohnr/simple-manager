@@ -2,16 +2,15 @@
 // come from facts any user can read. What couldn't be checked is listed, never shown as a pass. Fix Now covers what the
 // reused rules can fix (through firewalld's own D-Bus API and polkit) and your own desktop settings; every fix can be
 // undone, and one that could cut a connection into this computer reverts by itself unless kept.
-import { randomUUID } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
-import type { SecurityChange, SecurityFinding, SecurityFix, SecurityOutcome, SecurityReport, Severity, SystemInfo } from '../shared/ipc-types'
+import type { SecurityFinding, SecurityFix, SecurityOutcome, SecurityReport, Severity, SystemInfo } from '../shared/ipc-types'
 import { firewallFinding, macFinding, secureBootFinding } from '../shared/status'
 import * as activity from './activity'
+import * as changes from './changes'
 import { runTool } from './exec'
 import { detect } from './platform/detect'
-import { call, SidecarError } from './sidecar'
-import { atomicWrite, readJson, userFile } from './store'
+import { call } from './sidecar'
 
 type Advice = Omit<SecurityFinding, 'key' | 'severity' | 'title' | 'detail' | 'verified' | 'fix'>
 
@@ -227,20 +226,14 @@ function finding(key: string, severity: Severity, title: string, detail: string,
 
 // --- Fix Now
 
-type GsName = 'idle-delay' | 'lock-enabled'
 /** The only desktop settings Fix Now writes, and what a value read back (to undo) must look like. */
-const GS: Record<GsName, [schema: string, key: string, valid: RegExp]> = {
-  'idle-delay': ['org.gnome.desktop.session', 'idle-delay', /^(uint32 )?\d{1,6}$/],
-  'lock-enabled': ['org.gnome.desktop.screensaver', 'lock-enabled', /^(true|false)$/]
-}
-type Undo = { kind: 'firewall'; key: string; ports?: string[] } | { kind: 'gsettings'; name: GsName; value: string }
 interface FixSpec {
   label: string
   does: string
   admin: boolean
   confirmSeconds?: number
   firewall?: true
-  gs?: [GsName, string]
+  gs?: [changes.GsName, string]
 }
 
 /** By the part of a finding's key before ':'. */
@@ -265,47 +258,13 @@ export function fixFor(key: string, info: SystemInfo): SecurityFix | null {
   return { label: f.label, does: f.does, admin: f.admin, confirmSeconds: f.confirmSeconds ?? null, unavailable: f.firewall && !info.install.privileged ? info.install.reason : null }
 }
 
-interface Stored extends SecurityChange {
-  undo: Undo
-}
-const RANGES = ['1025-65535/tcp', '1025-65535/udp']
-const changesFile = () => userFile('security-changes.json')
-const timers = new Map<string, NodeJS.Timeout>()
-
-function validStored(c: unknown): c is Stored {
-  const o = c as Stored
-  const u = o?.undo as Undo | undefined
-  return (
-    typeof o?.id === 'string' && typeof o.key === 'string' && typeof o.title === 'string' && typeof o.label === 'string' && typeof o.at === 'number' && (o.note === undefined || typeof o.note === 'string') &&
-    (u?.kind === 'firewall' ? typeof u.key === 'string' && (u.ports === undefined || (Array.isArray(u.ports) && u.ports.every((p) => RANGES.includes(p)))) : u?.kind === 'gsettings' && u.name in GS && typeof u.value === 'string' && GS[u.name][2].test(u.value))
-  )
-}
-async function loadChanges(): Promise<Stored[]> {
-  const raw = await readJson<unknown>(changesFile(), [])
-  return Array.isArray(raw) ? raw.filter(validStored) : []
-}
-const saveChanges = (all: Stored[]) => atomicWrite(changesFile(), JSON.stringify(all.slice(0, 50), null, 2))
-/** What the page shows: a change only reverts by itself while its timer runs (after a restart it simply stays). */
-const shown = ({ undo: _u, ...c }: Stored): SecurityChange => ({ ...c, revertAt: timers.has(c.id) ? c.revertAt : null })
-
-function failed(e: unknown): SecurityOutcome {
-  const cancelled = e instanceof SidecarError && e.code === 'cancelled'
-  return { ok: false, cancelled, message: (e as Error).message }
-}
-
-async function setGs(name: GsName, value: string): Promise<void> {
-  const [schema, key] = GS[name]
-  const r = await runTool('gsettings', ['set', schema, key, value], { timeoutMs: 5000 })
-  if (r?.code !== 0) throw new Error(`gsettings couldn’t change ${key}${r?.stderr ? `: ${r.stderr.trim()}` : ''}.`)
-}
-
 export async function fix(key: string): Promise<SecurityOutcome> {
   // The finding must be there now, with a fix this copy may make
   const f = (await report()).findings.find((x) => x.key === key)
   if (!f?.fix) return { ok: false, cancelled: false, message: 'This finding is no longer found, or has no fix here.' }
   if (f.fix.unavailable) return { ok: false, cancelled: false, message: f.fix.unavailable }
   const spec = FIXES[key.split(':')[0]]
-  let undo: Undo
+  let undo: changes.Undo
   let note: string | undefined
   try {
     if (spec.firewall) {
@@ -314,55 +273,23 @@ export async function fix(key: string): Promise<SecurityOutcome> {
       if (!r.changed) return { ok: true, value: null }
       if (r.partial) note = typeof r.problem === 'string' ? `Only partly done, firewalld refused the rest: ${r.problem.slice(0, 300)}` : 'Changed for now, but not saved for after a restart: firewalld refused the permanent change.'
       // Which of the two ranges were closed, so undo opens exactly those again
-      const ports = Array.isArray(r.ports) ? r.ports.filter((p): p is string => RANGES.includes(p as string)) : undefined
+      const ports = Array.isArray(r.ports) ? r.ports.filter((p): p is string => changes.RANGES.includes(p as string)) : undefined
       undo = { kind: 'firewall', key, ...(ports?.length ? { ports } : {}) }
     } else {
       const [name, value] = spec.gs!
-      const before = await gs(GS[name][0], GS[name][1])
-      if (!before || !GS[name][2].test(before)) throw new Error('GNOME’s current setting couldn’t be read, so it couldn’t be undone later. Nothing changed.')
-      await setGs(name, value)
+      const [schema, gkey, valid] = changes.GS[name]
+      const before = await gs(schema, gkey)
+      if (!before || !valid.test(before)) throw new Error('GNOME’s current setting couldn’t be read, so it couldn’t be undone later. Nothing changed.')
+      await changes.setGs(name, value)
       undo = { kind: 'gsettings', name, value: before }
     }
   } catch (e) {
-    activity.record('security', f.fix.label, e instanceof SidecarError && e.code === 'cancelled' ? 'cancelled' : 'failed', (e as Error).message)
-    return failed(e)
+    activity.record('security', f.fix.label, changes.outcome(e), (e as Error).message)
+    return changes.failed(e)
   }
-  const at = Date.now()
-  const change: Stored = { id: randomUUID(), key, title: f.title, label: f.fix.label, at, revertAt: spec.confirmSeconds ? at + spec.confirmSeconds * 1000 : null, undo, ...(note ? { note } : {}) }
-  await saveChanges([change, ...(await loadChanges())])
-  if (spec.confirmSeconds) timers.set(change.id, setTimeout(() => void undo_(change.id, true), spec.confirmSeconds * 1000))
+  const change = await changes.record({ module: 'security', key, title: f.title, label: f.fix.label, note }, undo, spec.confirmSeconds)
   activity.record('security', f.fix.label, note ? 'info' : 'ok', `${f.title}. ${note ?? f.fix.does}`)
-  return { ok: true, value: shown(change) }
-}
-
-export async function keep(id: string): Promise<void> {
-  clearTimeout(timers.get(id))
-  if (timers.delete(id)) activity.record('security', 'Kept a change', 'ok', (await loadChanges()).find((c) => c.id === id)?.label)
-}
-
-export const undo = (id: string) => undo_(id, false)
-
-async function undo_(id: string, auto: boolean): Promise<SecurityOutcome> {
-  clearTimeout(timers.get(id))
-  timers.delete(id)
-  const all = await loadChanges()
-  const c = all.find((x) => x.id === id)
-  if (!c) return { ok: false, cancelled: false, message: 'That change is no longer recorded.' }
-  const action = `Undo: ${c.label}`
-  try {
-    if (c.undo.kind === 'firewall') {
-      const info = await detect()
-      if (!info.install.privileged) throw new Error(info.install.reason)
-      await call('security.undo', { key: c.undo.key, ...(c.undo.ports ? { ports: c.undo.ports } : {}) }, 180_000)
-    } else await setGs(c.undo.name, c.undo.value)
-  } catch (e) {
-    // Not undone: the change stays, which is the more restrictive state, and can still be undone from the list
-    activity.record('security', action, e instanceof SidecarError && e.code === 'cancelled' ? 'cancelled' : 'failed', `${auto ? 'Not kept in time, but reverting it failed: ' : ''}${(e as Error).message}`)
-    return failed(e)
-  }
-  await saveChanges((await loadChanges()).filter((x) => x.id !== id))
-  activity.record('security', action, 'ok', auto ? `${c.title}: not kept in time, so it was reverted.` : c.title)
-  return { ok: true, value: null }
+  return { ok: true, value: change }
 }
 
 const UNREAD: Record<string, string> = {
@@ -543,6 +470,5 @@ export async function report(): Promise<SecurityReport> {
   const findings = parts.flatMap((p) => p.findings).sort((a, b) => SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity) || a.title.localeCompare(b.title))
   const strs = (k: 'checked' | 'notChecked' | 'problems') => parts.flatMap((p) => p[k])
   for (const f of findings) f.fix = fixFor(f.key, info)
-  const changes = (await loadChanges()).map(shown)
-  return { findings, checked: strs('checked'), notChecked: [...strs('notChecked'), ...OS_LATER[info.os.family], ...ALWAYS_LATER], problems: strs('problems'), changes, checkedAt: Date.now() }
+  return { findings, checked: strs('checked'), notChecked: [...strs('notChecked'), ...OS_LATER[info.os.family], ...ALWAYS_LATER], problems: strs('problems'), changes: await changes.list(), checkedAt: Date.now() }
 }

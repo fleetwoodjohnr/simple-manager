@@ -25,6 +25,7 @@ except (OSError, AttributeError):
 
 import json  # noqa: E402
 import platform  # noqa: E402
+import re  # noqa: E402
 import sys  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -192,6 +193,21 @@ def firewall_summary(_params, done):
         NetworkManagerClient().get_active_connections(connections)
 
     client.connect_async(connected)
+
+
+@method("firewall.services")
+def firewall_services(_params, done):
+    """Every service firewalld defines (its info action: never a prompt), with Fedora Firewall GUI's label where it has one."""
+    from firewall_gui.backend.firewalld import FirewalldClient
+    from firewall_gui.data.services_catalog import SERVICES
+
+    fw = FirewalldClient()
+
+    def listed(names, error):
+        if error:
+            return done(error=Error("unavailable", str(error)))
+        done({"services": [{"name": n, "label": SERVICES[n].label if n in SERVICES else n} for n in sorted(names or [], key=str.lower)]})
+    fw.connect_async(lambda error: done(error=Error("unavailable", str(error))) if error else fw.list_all_services(listed))
 
 
 def _journal_readable():
@@ -445,6 +461,47 @@ def _settled(error):
     return error is not None and any(code in str(error) for code in ("NOT_ENABLED", "ALREADY_ENABLED"))
 
 
+def _finished(done, error):
+    """firewalld's answer to a change: a closed or failed password prompt, another failure, or done."""
+    from firewall_gui.backend.errors import PolkitAuthCancelled
+
+    if isinstance(error, PolkitAuthCancelled):
+        return done(error=Error("cancelled", "No administrator password was given (the prompt was closed, or the password was wrong), so nothing changed."))
+    if error is not None:
+        return done(error=Error("failed", str(error) or type(error).__name__))
+    done({"changed": True, "partial": False})
+
+
+def _in_turn(done, steps, ports=False):
+    """Each change after the last, so the password is asked once and then kept (auth_admin_keep), stopping at the first
+    refusal. What changed before a refusal is still reported, so it can be undone. Already that way (firewalld says
+    NOT_ENABLED / ALREADY_ENABLED) is skipped; nothing changed at all is {"changed": false}."""
+    made, state = [], {"partial": False}
+
+    def report(error=None):
+        if not made:
+            return _finished(done, error) if error is not None else done({"changed": False, "partial": False})
+        extra = {"ports": made} if ports else {}
+        if error is not None:
+            extra["problem"] = str(error) or type(error).__name__
+        done({"changed": True, "partial": state["partial"] or error is not None, **extra})
+
+    def run(i):
+        if i == len(steps):
+            return report()
+        name, step = steps[i]
+
+        def one(ok, error, partial=False):
+            if ok:
+                made.append(name)
+                state["partial"] = state["partial"] or (partial and not _settled(error))
+            elif not _settled(error):
+                return report(error)
+            run(i + 1)
+        step(one)
+    run(0)
+
+
 def _firewall_change(params, done, undo):
     """Fix one firewall finding, or undo that fix, through firewalld's own D-Bus API (its polkit asks for the
     password). Only a finding key is taken (and, to undo 1025-65535, which of its two ranges were closed): the zone
@@ -453,7 +510,6 @@ def _firewall_change(params, done, undo):
     that would be a second prompt. firewalld's answer says what was there instead: closing 1025-65535 reports the
     ranges it closed (Fedora Firewall GUI's fix removes both, and fails halfway when one isn't open), so undo opens
     exactly those again."""
-    from firewall_gui.backend.errors import PolkitAuthCancelled
     from firewall_gui.backend.firewalld import FirewalldClient
     from firewall_gui.data.hardening_rules import WIDE_OPEN_HIGH_PORTS
 
@@ -468,39 +524,10 @@ def _firewall_change(params, done, undo):
     fw = FirewalldClient()
 
     def finished(error):
-        if isinstance(error, PolkitAuthCancelled):
-            return done(error=Error("cancelled", "No administrator password was given (the prompt was closed, or the password was wrong), so nothing changed."))
-        if error is not None:
-            return done(error=Error("failed", str(error) or type(error).__name__))
-        done({"changed": True, "partial": False})
+        _finished(done, error)
 
     def in_turn(steps, ports=False):
-        """Each change after the last, so the password is asked once and then kept (auth_admin_keep), stopping at the
-        first refusal. What changed before a refusal is still reported, so it can be undone."""
-        made, state = [], {"partial": False}
-
-        def report(error=None):
-            if not made:
-                return finished(error) if error is not None else done({"changed": False, "partial": False})
-            extra = {"ports": made} if ports else {}
-            if error is not None:
-                extra["problem"] = str(error) or type(error).__name__
-            done({"changed": True, "partial": state["partial"] or error is not None, **extra})
-
-        def run(i):
-            if i == len(steps):
-                return report()
-            name, step = steps[i]
-
-            def one(ok, error, partial=False):
-                if ok:
-                    made.append(name)
-                    state["partial"] = state["partial"] or (partial and not _settled(error))
-                elif not _settled(error):
-                    return report(error)
-                run(i + 1)
-            step(one)
-        run(0)
+        _in_turn(done, steps, ports)
 
     def change():
         # Already that way: firewalld says NOT_ENABLED / ALREADY_ENABLED, and in_turn skips it.
@@ -521,6 +548,69 @@ def _firewall_change(params, done, undo):
             return done(error=Error("bad-request", f"no fix for {key!r}"))
         fw.get_zones(lambda zones, e: finished(e) if e else change() if zone in (zones or []) else
                      done(error=Error("bad-request", f"firewalld has no zone {zone!r}")))
+
+    fw.connect_async(ready)
+
+
+PORT_SPEC = re.compile(r"^(\d{1,5})(?:-(\d{1,5}))?/(tcp|udp|sctp|dccp)$")
+SERVICE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.+-]{0,63}$")
+
+
+@method("firewall.change")
+def firewall_change(params, done):
+    """Allow, or stop allowing, one service or one port in one zone, now and after restarts (the Firewall page). The
+    zone must be one firewalld has and the service one it defines; a port is a number or range with its protocol."""
+    from firewall_gui.backend.firewalld import FirewalldClient
+
+    zone, op, service, port = params.get("zone"), params.get("op"), params.get("service"), params.get("port")
+    if not isinstance(zone, str) or not SERVICE_NAME.match(zone) or op not in ("add", "remove") or (service is None) == (port is None):
+        return done(error=Error("bad-request", "a zone, add or remove, and one service or port"))
+    if service is not None and not (isinstance(service, str) and SERVICE_NAME.match(service)):
+        return done(error=Error("bad-request", "not a service name"))
+    m = PORT_SPEC.match(port) if isinstance(port, str) else None
+    if port is not None and not (m and 1 <= int(m[1]) <= int(m[2] or m[1]) <= 65535):
+        return done(error=Error("bad-request", "a port is 1-65535, or a range, with tcp, udp, sctp or dccp"))
+    fw = FirewalldClient()
+
+    def change():
+        if service is not None:
+            call = fw.add_service if op == "add" else fw.remove_service
+            return _in_turn(done, [(service, lambda cb: call(zone, service, cb))])
+        number, proto = port.split("/")
+        call = fw.add_port if op == "add" else fw.remove_port
+        _in_turn(done, [(port, lambda cb: call(zone, number, proto, cb))])
+
+    def known(names, error, what, then):
+        if error:
+            return _finished(done, error)
+        if what not in (names or []):
+            return done(error=Error("bad-request", f"firewalld has no {'zone' if what == zone else 'service'} {what!r}"))
+        then()
+
+    def ready(error):
+        if error:
+            return done(error=Error("unavailable", str(error)))
+        fw.get_zones(lambda zones, e: known(zones, e, zone, lambda: fw.list_all_services(
+            lambda names, e2: known(names, e2, service, change)) if service is not None else change()))
+
+    fw.connect_async(ready)
+
+
+@method("firewall.panic")
+def firewall_panic(params, done):
+    """Turn firewalld's panic mode on (every packet in and out dropped) or off. Runtime only: a firewalld restart or
+    a reboot ends it; a reload keeps it (firewall-cmd(1), firewall/core/fw.py)."""
+    from firewall_gui.backend.firewalld import FirewalldClient
+
+    on = params.get("on")
+    if not isinstance(on, bool):
+        return done(error=Error("bad-request", "on: true or false"))
+    fw = FirewalldClient()
+
+    def ready(error):
+        if error:
+            return done(error=Error("unavailable", str(error)))
+        fw.set_panic_mode(on, lambda ok, e: done({"changed": False, "partial": False}) if _settled(e) else _finished(done, e))
 
     fw.connect_async(ready)
 
