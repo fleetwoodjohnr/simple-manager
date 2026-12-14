@@ -26,7 +26,7 @@ function notify(win: () => BrowserWindow | null, title: string, body: string): v
 }
 const names = (xs: string[], n = 3) => (xs.length > n ? `${xs.slice(0, n).join(', ')} and ${xs.length - n} more` : xs.join(', '))
 // Apps first: what people care about, and what history names first when many system packages also wait
-const ORDER = ['custom', 'github', 'flatpak', 'tools', 'brew', 'packagekit']
+const ORDER = ['custom', 'github', 'flatpak', 'tools', 'brew', 'winget', 'packagekit']
 
 export async function runOnce(win: () => BrowserWindow | null): Promise<void> {
   const s = await getSettings()

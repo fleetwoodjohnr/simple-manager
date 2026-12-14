@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { fromBrew, fromFlatpak, fromPackageKit } from '../../src/main/updates'
+import { readFileSync } from 'node:fs'
+import { fromBrew, fromFlatpak, fromPackageKit, fromWinget } from '../../src/main/updates'
 
 describe('update sources', () => {
   it('maps the sidecar’s PackageKit list (Fedora 45, container)', () => {
@@ -27,5 +28,19 @@ describe('update sources', () => {
       ['brew:cask:firefox', 'app', false, true]
     ])
     expect(fromBrew('not json')).toEqual([])
+  })
+
+  it('reads winget upgrade’s table (winget 1.11 on a GitHub Windows runner)', () => {
+    const items = fromWinget(readFileSync('tests/fixtures/winget-upgrade-1.11.txt', 'utf8'))
+    expect(items).toHaveLength(23)
+    expect(items[0]).toMatchObject({ key: 'winget:ImageMagick.ImageMagick', name: 'ImageMagick 7.1.2-25 Q16-HDRI (64-bit) (2026-…', installed: '7.1.2.25', available: '7.1.2.37', blocked: null, experimental: true })
+    expect(items.find((i) => i.key === 'winget:Anaconda.Miniconda3')).toMatchObject({ installed: 'py314_26.9.4-1', available: 'py314_26.10.0-0' })
+    expect(items.find((i) => i.key === 'winget:Microsoft.AppInstaller')?.blocked).toMatch(/winget itself/)
+    // Progress spinners (\r), wide characters, a heading without Source, rows that don't fit, other sources
+    const table = 'Name     Id       Version Available\n' + '-'.repeat(40) + '\n'
+    const odd = fromWinget(`   - \r   \\ \r${table}日本語 アプリ  Jp.App  1.0  1.1\nOld thing  Old.Thing  < 2.0  2.1\nBad  --evil  1  2\n\n2 upgrades available.\n`)
+    expect(odd.map((i) => [i.key, i.name, i.installed, i.available])).toEqual([['winget:Jp.App', '日本語 アプリ', '1.0', '1.1']])
+    expect(fromWinget(`Name Id Version Available Source\n${'-'.repeat(40)}\nSome App  Store.App  1.0  2.0  msstore\n`)).toEqual([])
+    expect(fromWinget('No installed package found matching input criteria.')).toEqual([])
   })
 })

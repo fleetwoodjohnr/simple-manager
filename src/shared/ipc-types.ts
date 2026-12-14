@@ -144,7 +144,7 @@ export interface NftState {
   legacyIptables?: boolean
 }
 
-export type UpdateSource = 'packagekit' | 'flatpak' | 'brew' | 'github' | 'custom' | 'tools'
+export type UpdateSource = 'packagekit' | 'flatpak' | 'brew' | 'winget' | 'github' | 'custom' | 'tools'
 /** An app whose updates come from a GitHub project's releases (added by the user). */
 export interface GithubApp {
   repo: string

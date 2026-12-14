@@ -8,7 +8,7 @@ import * as devtools from './devtools'
 import { inventory, safeArg } from './apps'
 import * as custom from './custom'
 import * as github from './github'
-import { run, systemTool } from './exec'
+import { anyTool, run, systemTool } from './exec'
 import { call, SidecarError } from './sidecar'
 import { getSettings, setSettings } from './store'
 
@@ -106,6 +106,52 @@ async function flatpakItems(): Promise<{ items: UpdateItem[]; problems: string[]
   return { items, problems, checked }
 }
 
+// --- winget (Windows, experimental: run on CI runners only)
+
+const WINGET_ID = /^[A-Za-z0-9][A-Za-z0-9.+_-]*$/
+const WINGET_VERSION = /^[A-Za-z0-9][A-Za-z0-9.+_~-]*$/
+
+/** `winget upgrade`'s first table (tests/fixtures holds a real one). Its headings are translated and names can hold
+ * wide characters, so rows are read from the right: Source (when the heading line has five columns), Available,
+ * Version and Id never hold spaces; the name is what comes before the id. Rows that don't fit are left out. */
+export function fromWinget(text: string): UpdateItem[] {
+  // Progress spinners rewrite a line with \r: what is left after the last one is what was shown
+  const lines = text.split('\n').map((l) => (l.split('\r').pop() ?? '').trimEnd())
+  const dash = lines.findIndex((l) => /^-{20,}$/.test(l))
+  if (dash < 1) return []
+  const withSource = lines[dash - 1].trim().split(/\s+/).length === 5
+  const items: UpdateItem[] = []
+  for (const line of lines.slice(dash + 1)) {
+    const t = line.trim().split(/\s+/)
+    if (!line.trim() || t.length < (withSource ? 5 : 4)) break // the table ends at its summary line or a blank one
+    const source = withSource ? t.pop()! : 'winget'
+    const [id, installed, available] = t.slice(-3)
+    const name = line.slice(0, line.lastIndexOf(` ${id} `)).trim()
+    if (source !== 'winget' || !name || !WINGET_ID.test(id) || !WINGET_VERSION.test(available) || !WINGET_VERSION.test(installed)) continue
+    items.push({
+      id: `winget:${id}@${available}`,
+      key: `winget:${id}`,
+      source: 'winget',
+      name,
+      kind: 'app',
+      installed,
+      available,
+      origin: 'winget',
+      security: 'unknown',
+      restart: 'app',
+      notes: '',
+      issued: null,
+      size: null,
+      links: [],
+      // Replacing winget while it runs would stop the update halfway
+      blocked: id === 'Microsoft.AppInstaller' ? 'This is winget itself: update it through the Microsoft Store.' : null,
+      skipped: false,
+      experimental: true
+    })
+  }
+  return items
+}
+
 // --- Homebrew (macOS, experimental)
 
 export function fromBrew(json: string): UpdateItem[] {
@@ -190,7 +236,18 @@ async function check(force: boolean, refresh: boolean): Promise<Checked<UpdateLi
       } else problems.push(`Homebrew: ${(r.stderr || r.stdout).trim().split('\n').pop()}`)
     }
     notChecked.push('App Store apps', 'apps installed by hand', 'macOS itself')
-  } else notChecked.push('apps from installers and winget', 'Windows itself')
+  } else if (process.platform === 'win32') {
+    const winget = anyTool('winget')
+    if (winget) {
+      const r = await run(winget.path, ['upgrade', '--source', 'winget', '--disable-interactivity'], { timeoutMs: 180_000 })
+      const found = fromWinget(r.stdout)
+      if (r.code === 0 || found.length) {
+        items.push(...found)
+        checked.push('winget')
+      } else problems.push(`winget: ${(r.stderr || r.stdout).trim().split('\n').pop()}`)
+    }
+    notChecked.push('apps from installers winget doesn’t know', 'Microsoft Store apps', 'Windows itself')
+  } else notChecked.push('apps installed by hand')
   // GitHub apps need the installed versions: a fresh scan when checking again (after an update, too)
   const inv = await inventory(refresh)
   if (inv.ok) {
@@ -261,12 +318,12 @@ interface Run {
 }
 const pending = new Map<string, { runs: Run[]; expires: number }>()
 const PLAN_LIFETIME = 15 * 60_000
-const TITLE: Record<UpdateSource, string> = { packagekit: 'System packages', flatpak: 'Flatpak', brew: 'Homebrew', github: 'GitHub', custom: 'Other sources', tools: 'Developer tools' }
+const TITLE: Record<UpdateSource, string> = { packagekit: 'System packages', flatpak: 'Flatpak', brew: 'Homebrew', winget: 'winget', github: 'GitHub', custom: 'Other sources', tools: 'Developer tools' }
 
 const pkg = (i: UpdateItem, role: 'selected' | 'other' = 'selected'): UpdatePlanPackage => ({ name: i.name, version: i.available ?? '', arch: '', repo: i.origin, action: 'update', role })
 
 async function planSource(source: UpdateSource, items: UpdateItem[]): Promise<Run> {
-  const group: UpdatePlanGroup = { source, title: TITLE[source], packages: items.map((i) => pkg(i)), blocked: [], notes: [], access: [], needsPassword: false, experimental: source === 'brew' }
+  const group: UpdatePlanGroup = { source, title: TITLE[source], packages: items.map((i) => pkg(i)), blocked: [], notes: [], access: [], needsPassword: false, experimental: source === 'brew' || source === 'winget' }
   if (source === 'github' || source === 'custom') {
     group.experimental = items.some((i) => i.experimental)
     return { group, items, steps: await github.plan(items, group) }
@@ -297,7 +354,7 @@ async function planSource(source: UpdateSource, items: UpdateItem[]): Promise<Ru
     if (items.some((i) => i.key.startsWith('tools:pipx:'))) group.notes.push('pipx installs the newest version, which may be newer than the one shown.')
     return { group, items, commands }
   }
-  const tool = systemTool(source === 'flatpak' ? 'flatpak' : 'brew')
+  const tool = source === 'winget' ? (anyTool('winget')?.path ?? null) : systemTool(source === 'flatpak' ? 'flatpak' : 'brew')
   if (!tool) {
     group.blocked.push(`${TITLE[source]} is not installed.`)
     return { group, items }
@@ -318,6 +375,10 @@ async function planSource(source: UpdateSource, items: UpdateItem[]): Promise<Ru
       }
     }
     group.notes.push('Flatpak may also update or install the runtimes these apps need. Apps that are open use the new version after they restart.')
+  } else if (source === 'winget') {
+    // Exactly the reviewed version, from the winget source only, one package at a time
+    for (const i of items) commands.push({ tool, args: ['upgrade', '--id', i.key.slice('winget:'.length), '--exact', '--version', i.available!, '--source', 'winget', '--silent', '--disable-interactivity', '--accept-package-agreements', '--accept-source-agreements'] })
+    group.notes.push('Each update runs its publisher’s installer through winget, which may ask for administrator approval. winget accepts each package’s license agreement for you, as `winget upgrade --accept-package-agreements` does.')
   } else {
     for (const kind of ['formula', 'cask'] as const) {
       const names = items.filter((i) => i.key.startsWith(`brew:${kind}:`)).map((i) => i.name)
@@ -334,7 +395,7 @@ export async function plan(ids: unknown): Promise<Checked<UpdatePlan>> {
   const chosen = l.value.items.filter((i) => ids.includes(i.id))
   if (chosen.length !== new Set(ids).size) return { ok: false, message: 'Some of these updates are not in the list any more. Check again.' }
   const runs: Run[] = []
-  for (const source of ['packagekit', 'flatpak', 'brew', 'github', 'custom', 'tools'] as const) {
+  for (const source of ['packagekit', 'flatpak', 'brew', 'winget', 'github', 'custom', 'tools'] as const) {
     const items = chosen.filter((i) => i.source === source)
     if (items.length) runs.push(await planSource(source, items))
   }

@@ -9,7 +9,7 @@ import { updateSettings, useApp } from '../app/store'
 import { waitsBecause } from '../../shared/autoupdate'
 
 type Show = 'all' | 'security' | 'apps' | 'system' | 'tools' | 'skipped'
-const SOURCE: Record<UpdateSource, string> = { packagekit: 'System package', flatpak: 'Flatpak', brew: 'Homebrew', github: 'GitHub release', custom: 'From its publisher', tools: 'Developer tool' }
+const SOURCE: Record<UpdateSource, string> = { packagekit: 'System package', flatpak: 'Flatpak', brew: 'Homebrew', winget: 'winget', github: 'GitHub release', custom: 'From its publisher', tools: 'Developer tool' }
 const RESTART = { app: 'Restart the app afterwards', session: 'Sign out and back in afterwards', system: 'Restart the computer afterwards' }
 const SECURITY = { yes: 'Yes', no: 'Not marked as a security fix', unknown: 'Not said' }
 
