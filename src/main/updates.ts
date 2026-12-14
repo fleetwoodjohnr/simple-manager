@@ -115,8 +115,8 @@ const WINGET_VERSION = /^[A-Za-z0-9][A-Za-z0-9.+_~-]*$/
  * wide characters, so rows are read from the right: Source (when the heading line has five columns), Available,
  * Version and Id never hold spaces; the name is what comes before the id. Rows that don't fit are left out. */
 export function fromWinget(text: string): UpdateItem[] {
-  // Progress spinners rewrite a line with \r: what is left after the last one is what was shown
-  const lines = text.split('\n').map((l) => (l.split('\r').pop() ?? '').trimEnd())
+  // Lines end in \r\n; progress spinners rewrite a line with \r: what is left after the last one is what was shown
+  const lines = text.split('\n').map((l) => (l.replace(/\r$/, '').split('\r').pop() ?? '').trimEnd())
   const dash = lines.findIndex((l) => /^-{20,}$/.test(l))
   if (dash < 1) return []
   const withSource = lines[dash - 1].trim().split(/\s+/).length === 5
@@ -241,7 +241,9 @@ async function check(force: boolean, refresh: boolean): Promise<Checked<UpdateLi
     if (winget) {
       const r = await run(winget.path, ['upgrade', '--source', 'winget', '--disable-interactivity'], { timeoutMs: 180_000 })
       const found = fromWinget(r.stdout)
-      if (r.code === 0 || found.length) {
+      // a table with no row understood is not "no updates"
+      if (!found.length && /^-{20,}\r?$/m.test(r.stdout)) problems.push('winget: its list of updates couldn’t be read.')
+      else if (r.code === 0 || found.length) {
         items.push(...found)
         checked.push('winget')
       } else problems.push(`winget: ${(r.stderr || r.stdout).trim().split('\n').pop()}`)

@@ -36,6 +36,9 @@ describe('update sources', () => {
     expect(items[0]).toMatchObject({ key: 'winget:ImageMagick.ImageMagick', name: 'ImageMagick 7.1.2-25 Q16-HDRI (64-bit) (2026-…', installed: '7.1.2.25', available: '7.1.2.37', blocked: null, experimental: true })
     expect(items.find((i) => i.key === 'winget:Anaconda.Miniconda3')).toMatchObject({ installed: 'py314_26.9.4-1', available: 'py314_26.10.0-0' })
     expect(items.find((i) => i.key === 'winget:Microsoft.AppInstaller')?.blocked).toMatch(/winget itself/)
+    // as Windows prints it, \r\n (the fixture was saved from a log with LF only; on the runner every line came out empty)
+    const crlf = readFileSync('tests/fixtures/winget-upgrade-1.11.txt', 'utf8').replace(/\n/g, '\r\n')
+    expect(fromWinget(crlf)).toEqual(items)
     // Progress spinners (\r), wide characters, a heading without Source, rows that don't fit, other sources
     const table = 'Name     Id       Version Available\n' + '-'.repeat(40) + '\n'
     const odd = fromWinget(`   - \r   \\ \r${table}日本語 アプリ  Jp.App  1.0  1.1\nOld thing  Old.Thing  < 2.0  2.1\nBad  --evil  1  2\n\n2 upgrades available.\n`)

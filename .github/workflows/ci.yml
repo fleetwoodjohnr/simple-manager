@@ -95,8 +95,6 @@ jobs:
           winget list --disable-interactivity --accept-source-agreements | Select-Object -First 25
           winget upgrade --disable-interactivity --accept-source-agreements
           Get-Module -ListAvailable Microsoft.WinGet.Client | Format-List Name, Version
-          # What Node's fs makes of the app execution alias (how Simple Manager finds winget)
-          node -e "const fs = require('fs'), p = require('path').join(process.env.LOCALAPPDATA, 'Microsoft', 'WindowsApps', 'winget.exe'); for (const f of ['existsSync', 'statSync', 'lstatSync']) { try { const r = fs[f](p); console.log(f, typeof r === 'boolean' ? r : { file: r.isFile(), link: r.isSymbolicLink(), dir: r.isDirectory(), size: r.size }) } catch (e) { console.log(f, 'throws', e.code) } }"
 
       - name: Test tools (Linux)
         if: runner.os == 'Linux'
