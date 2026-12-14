@@ -9,6 +9,7 @@ import { detect } from './platform/detect'
 import { liveStats } from './platform/stats'
 import { checkForUpdates, installIfRequested, scheduleUpdateCheck } from './updater'
 import * as firewall from './firewall'
+import * as security from './security'
 import * as apps from './apps'
 import * as github from './github'
 import * as install from './install'
@@ -135,6 +136,7 @@ function registerIpc() {
   handle('system:info', (_e, refresh: unknown) => detect(refresh === true))
   handle('system:stats', () => liveStats())
   handle('firewall:details', () => firewall.details())
+  handle('security:report', () => security.report())
   handle('firewall:check-nft', () => firewall.checkNft())
   handle('apps:inventory', (_e, refresh: unknown) => apps.inventory(refresh === true))
   handle('apps:plan-removal', (_e, id: unknown) => (typeof id === 'string' ? apps.planRemoval(id) : { ok: false as const, message: 'bad request' }))

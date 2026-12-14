@@ -37,6 +37,46 @@ test('sections that are not built say so and have no controls', async () => {
   await quit(app)
 })
 
+test('security center: read-only checks with every finding explained, ignore and show again, on every system', async () => {
+  const { app, page, userData } = await launch()
+  await nav(page, 'Security Center').click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Security Center')
+  const checked = page.getByRole('region', { name: 'What was checked' })
+  await expect(checked).toBeVisible({ timeout: 60_000 })
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  const r = await page.evaluate(() => window.simpleManager.securityReport())
+  // something was checked, and what wasn't is said, so "no findings" is never read as "secure"
+  expect(r.checked.length).toBeGreaterThan(0)
+  await expect(checked.getByRole('list', { name: 'Not checked yet' })).toContainText('Accounts (administrators, guest, automatic login)')
+  expect(r.notChecked).toContain('known vulnerable software (security updates for system packages are marked in Updates)')
+  if (process.platform === 'linux') {
+    const info = await page.evaluate(() => window.simpleManager.systemInfo())
+    if (info.firewall.backend === 'firewalld' && info.firewall.running) expect(r.checked).toContain('firewall zones, open services and SSH (Fedora Firewall GUI’s rules)')
+    // this machine's real disks, through /proc and /sys
+    expect([...r.checked, ...r.notChecked].some((c) => c.startsWith('disk encryption')) || r.findings.some((f) => f.key.startsWith('disk-unencrypted'))).toBe(true)
+  }
+  if (process.platform === 'win32') expect(r.notChecked).toContain('BitLocker')
+  if (process.platform === 'darwin') expect(r.notChecked).toContain('FileVault')
+  for (const f of r.findings) for (const v of Object.values(f)) expect(String(v).length, `${f.key}`).toBeGreaterThan(2)
+  const list = page.getByRole('list', { name: 'Findings' })
+  if (r.findings.length) {
+    await expect(list.getByRole('listitem')).toHaveCount(r.findings.length)
+    const first = list.getByRole('listitem').first()
+    await expect(first).toContainText(r.findings[0].title)
+    await first.getByText('Learn more').click()
+    for (const label of ['Why it matters', 'What could happen', 'Recommended', 'Security benefit', 'Compatibility', 'Performance', 'Administrator rights', 'Restart', 'Can it be undone', 'Recommendation source', 'How it was checked']) await expect(first.getByText(label, { exact: true })).toBeVisible()
+    await first.getByRole('button', { name: 'Ignore' }).click()
+    await expect(page.getByRole('list', { name: 'Ignored findings' })).toContainText(r.findings[0].title)
+    await expect(page.getByRole('status')).toContainText('(1 ignored)')
+    expect(JSON.parse(readFileSync(path.join(userData, 'settings.json'), 'utf8')).ignoredFindings).toEqual([r.findings[0].key])
+    await page.getByRole('list', { name: 'Ignored findings' }).getByRole('button', { name: 'Show again' }).click()
+    await expect(page.getByRole('list', { name: 'Ignored findings' })).toHaveCount(0)
+    await expect(list.getByRole('listitem')).toHaveCount(r.findings.length)
+  } else await expect(page.getByRole('status')).toContainText('No findings')
+  if (shots) await page.screenshot({ path: path.join(shots, 'security.png') })
+  await quit(app)
+})
+
 test('command palette understands plain phrases', async () => {
   const { app, page } = await launch()
   await page.keyboard.press('Control+K')
@@ -77,10 +117,14 @@ test('advanced mode shows raw evidence; settings changes are recorded and export
 for (const theme of ['light', 'dark'] as const) {
   test(`no accessibility violations (${theme})`, async () => {
     const { app, page } = await launch({ settings: { theme } })
-    for (const name of ['Overview', 'Applications', 'Settings', 'Activity & History', 'Firewall']) {
+    for (const name of ['Overview', 'Applications', 'Security Center', 'Settings', 'Activity & History', 'Firewall']) {
       await nav(page, name).click()
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(name)
       if (name === 'Overview') await expect(page.getByRole('meter').first()).toBeVisible()
+      if (name === 'Security Center') {
+        await expect(page.getByRole('region', { name: 'What was checked' })).toBeVisible({ timeout: 60_000 })
+        for (const more of await page.getByText('Learn more').all()) await more.click()
+      }
       if (name === 'Applications') await page.getByRole('list', { name: 'Installed apps' }).getByRole('button').first().click({ timeout: 120_000 })
       const r = await new AxeBuilder({ page }).setLegacyMode(true).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
       expect(r.violations.map((v) => `${name}: ${v.id} — ${v.help} (${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(' | ')})`)).toEqual([])

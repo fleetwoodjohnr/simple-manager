@@ -29,6 +29,8 @@ export interface Settings {
   /** Update keys (UpdateItem.key) never installed automatically. */
   autoExcept: string[]
   lastAutoRun: number
+  /** Security findings (SecurityFinding.key) the user chose to ignore. */
+  ignoredFindings: string[]
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -49,7 +51,8 @@ export const DEFAULT_SETTINGS: Settings = {
   autoFrom: -1,
   autoTo: -1,
   autoExcept: [],
-  lastAutoRun: 0
+  lastAutoRun: 0,
+  ignoredFindings: []
 }
 
 /** The status vocabulary used everywhere (spec §5). No numeric health scores. */
@@ -408,6 +411,46 @@ export interface ActivityEntry {
   detail?: string
 }
 
+/** critical, then serious (shown as High), warning (Medium), low (Suggestion): Fedora Firewall GUI's scale. */
+export type Severity = 'critical' | 'serious' | 'warning' | 'low'
+
+/** One security finding, with everything spec §13 asks a finding to explain. */
+export interface SecurityFinding {
+  /** Stable across checks, for Ignore. */
+  key: string
+  severity: Severity
+  /** What was detected. */
+  title: string
+  detail: string
+  why: string
+  /** Potential consequences. */
+  risk: string
+  recommended: string
+  benefit: string
+  compatibility: string
+  performance: string
+  /** Administrative requirements. */
+  admin: string
+  restart: string
+  reversible: string
+  /** Where the recommendation comes from. Only sources actually read are named. */
+  source: string
+  /** Verification status: how and when it was read. */
+  verified: string
+}
+
+export interface SecurityReport {
+  /** Most severe first. */
+  findings: SecurityFinding[]
+  /** What was checked, so an empty list of findings is read against it. */
+  checked: string[]
+  /** What this version doesn't check (here) yet, so no findings is never read as secure. */
+  notChecked: string[]
+  /** Checks that failed or were only partly done, and why. */
+  problems: string[]
+  checkedAt: number
+}
+
 export interface SimpleManagerApi {
   platform: NodeJS.Platform
   settingsGet(): Promise<Settings>
@@ -418,6 +461,8 @@ export interface SimpleManagerApi {
   firewallDetails(): Promise<Checked<FirewallDetails> | null>
   /** Asks for the administrator password, then reads the nftables ruleset (installed rpm/deb only). */
   firewallCheckNft(): Promise<Checked<NftState>>
+  /** The Security Center's checks: read-only, a few seconds. */
+  securityReport(): Promise<SecurityReport>
   /** Every installed app; `refresh` scans again (a few seconds). */
   appsInventory(refresh?: boolean): Promise<Checked<Inventory>>
   /** Finds out what removing an app would do, without changing anything. */

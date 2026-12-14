@@ -8,6 +8,7 @@ const api: SimpleManagerApi = {
   systemInfo: (refresh) => ipcRenderer.invoke('system:info', refresh === true),
   liveStats: () => ipcRenderer.invoke('system:stats'),
   firewallDetails: () => ipcRenderer.invoke('firewall:details'),
+  securityReport: () => ipcRenderer.invoke('security:report'),
   firewallCheckNft: () => ipcRenderer.invoke('firewall:check-nft'),
   appsInventory: (refresh?: boolean) => ipcRenderer.invoke('apps:inventory', refresh === true),
   appsPlanRemoval: (appId: string) => ipcRenderer.invoke('apps:plan-removal', appId),

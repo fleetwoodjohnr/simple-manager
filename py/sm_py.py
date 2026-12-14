@@ -246,6 +246,98 @@ def flatpak_reset(params, done):
     flatpak_perms.reset(params, done)
 
 
+def firewall_snapshot(parts):
+    """Fedora Firewall GUI's dashboard (_evaluate), without GTK: what was read -> the Snapshot its evaluate() judges.
+
+    Interfaces NetworkManager doesn't know count as virtual, as there. hardening stays None (not checked), so the
+    DNS and crypto-policy findings are left out until their helper verbs arrive."""
+    from firewall_gui.data.security_findings import Snapshot, classify_connection
+
+    zones, settings = parts["active"]
+    by_device = {c["device"]: c for c in parts.get("connections") or [] if c["device"]}
+    interfaces = []
+    for zone, info in sorted(zones.items()):
+        for iface in info.get("interfaces", []):
+            conn = by_device.get(iface)
+            interfaces.append({
+                "iface": iface, "zone": zone, "name": conn["name"] if conn else iface, "type": conn["type"] if conn else "",
+                "kind": classify_connection(conn["type"]) if conn else "virtual",
+            })
+    return Snapshot(panic=bool(parts.get("panic")), default_zone=parts.get("default"), interfaces=interfaces,
+                    zone_settings=settings, log_mode=parts.get("log"), hardening=None, sshd=parts.get("sshd"),
+                    ssh_key_present=parts.get("ssh_key"))
+
+
+@method("security.firewall")
+def security_firewall(_params, done):
+    """Fedora Firewall GUI's findings for this computer: firewalld zones, NetworkManager connections, sshd.
+    `unread` names what couldn't be read (findings that depend on it may be missing or understated)."""
+    from firewall_gui.backend.firewalld import FirewalldClient
+    from firewall_gui.backend.networkmanager import NetworkManagerClient
+    from firewall_gui.backend.systemd import SystemdClient
+    from firewall_gui.data.security_findings import evaluate
+
+    fw, nm, sd = FirewalldClient(), NetworkManagerClient(), SystemdClient()
+    parts = {}
+    tasks = ("active", "default", "connections", "panic", "log", "sshd")
+
+    def put(key, value):
+        if key in parts:
+            return
+        parts[key] = value
+        if all(k in parts for k in tasks):
+            if parts["active"] is None:
+                return done(error=Error("unavailable", "firewalld didn't answer"))
+            try:
+                parts["ssh_key"] = os.path.getsize(os.path.expanduser("~/.ssh/authorized_keys")) > 0
+            except OSError:
+                parts["ssh_key"] = False
+            _headline, findings = evaluate(firewall_snapshot(parts))
+            done({"findings": [{"id": f.id, "severity": f.severity, "title": f.title, "detail": f.detail} for f in findings],
+                  "unread": [k for k in tasks if parts[k] is None]})
+
+    def on_active(zones, error):
+        if error or zones is None:
+            return put("active", None)
+        settings, left = {}, {"n": len(zones)}
+        if not zones:
+            return put("active", ({}, {}))
+
+        def reader(name):
+            def one(result, read_error):
+                if result is not None and not read_error:
+                    settings[name] = result
+                left["n"] -= 1
+                if not left["n"]:
+                    put("active", (zones, settings))
+            return one
+
+        for name in sorted(zones):
+            fw.get_zone_settings(name, reader(name))
+
+    def sshd(unit, fallback=None):
+        # Debian and Ubuntu name it ssh.service
+        def got(state, error):
+            if not error and state and not state.get("exists") and fallback:
+                return sshd(fallback)
+            put("sshd", None if error else state)
+        sd.get_service_state(unit, got)
+
+    def fw_ready(error):
+        if error:
+            for k in ("active", "default", "panic", "log"):
+                put(k, None)
+            return
+        fw.get_active_zones(on_active)
+        fw.get_default_zone(lambda zone, e: put("default", None if e else zone))
+        fw.query_panic_mode(lambda panic, e: put("panic", None if e else bool(panic)))
+        fw.get_log_denied(lambda mode, e: put("log", None if e else mode))
+
+    fw.connect_async(fw_ready)
+    nm.get_active_connections(lambda conns, e: put("connections", None if e else conns))
+    sd.ensure_connected(lambda e: put("sshd", None) if e else sshd("sshd.service", "ssh.service"))
+
+
 def dispatch(line):
     try:
         req = json.loads(line)

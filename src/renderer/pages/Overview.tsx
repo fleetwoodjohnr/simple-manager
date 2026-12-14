@@ -3,7 +3,7 @@ import { RefreshCw } from 'lucide-react'
 import type { Checked, FirewallDetails, LiveStats, NftState, SystemInfo } from '../../shared/ipc-types'
 import { firewalldFinding, macFinding, nftFinding, secureBootFinding, zoneOpenings, type Finding } from '../../shared/status'
 import { Btn, Card, PageHeader, StatusChip } from '../ui'
-import { useApp, updateSettings } from '../app/store'
+import { go, useApp, updateSettings } from '../app/store'
 import { bytes, duration } from './format'
 
 const INSTALL_LABEL: Record<string, string> = {
@@ -230,7 +230,13 @@ export function Overview() {
             {fw && <OpenToNetwork fw={fw} />}
             <FindingRow name="App confinement" f={macFinding(info)} />
             <FindingRow name="Secure Boot" f={secureBootFinding(info)} />
-            <p className="mt-3 text-[12px] leading-relaxed text-text-3">A full security audit arrives with the Security Center. These are only the settings Simple Manager could read directly.</p>
+            <p className="mt-3 text-[12px] leading-relaxed text-text-3">
+              These are only the settings Simple Manager could read directly.{' '}
+              <button type="button" className="text-accent-ink underline" onClick={() => go('security')}>
+                Open the Security Center
+              </button>{' '}
+              for every check, what it found and why it matters.
+            </p>
           </Card>
 
           <Card title="Where your software comes from">

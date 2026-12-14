@@ -67,3 +67,32 @@ class HelperTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SecurityFirewallTests(unittest.TestCase):
+    def test_snapshot_judged_by_firewall_guis_rules(self):
+        import sm_py
+        from firewall_gui.data.security_findings import evaluate
+
+        zones = {"public": {"interfaces": ["wlp3s0", "tun0"]}}
+        settings = {"public": {"services": ["ssh", "dhcpv6-client"], "ports": []}}
+        parts = {"active": (zones, settings), "default": "public", "panic": False, "log": "off",
+                 "sshd": {"exists": True, "active": True, "enabled": True}, "ssh_key": False,
+                 "connections": [{"name": "Cafe", "type": "802-11-wireless", "uuid": "u", "device": "wlp3s0"}]}
+        snap = sm_py.firewall_snapshot(parts)
+        self.assertEqual([(i["iface"], i["kind"], i["name"]) for i in snap.interfaces],
+                         [("wlp3s0", "physical", "Cafe"), ("tun0", "virtual", "tun0")])
+        self.assertIsNone(snap.hardening)
+        ids = {f.id: f.severity for f in evaluate(snap)[1]}
+        # on Wi-Fi, with no SSH key: password logins from the café
+        self.assertEqual(ids["sshd-reachable"], "serious")
+        self.assertEqual(ids["logging-off"], "low")
+        self.assertNotIn("dns-plaintext", ids)
+        # NetworkManager unread: the same Wi-Fi counts as virtual and the finding is gone, which is why the
+        # sidecar reports what it couldn't read and the Security Center says findings may be missing
+        parts["connections"] = None
+        self.assertNotIn("sshd-reachable", {f.id for f in evaluate(sm_py.firewall_snapshot(parts))[1]})
+
+    def test_listed(self):
+        hello, = ask('{"id":1,"method":"hello"}')
+        self.assertIn("security.firewall", hello["result"]["methods"])

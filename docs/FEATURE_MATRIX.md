@@ -21,7 +21,8 @@ Legend: **✅ Implemented** (tested on that platform) · **🧪 Implemented, CI-
 | Activity history, CSV/JSON export | ✅ | 🧪 | 🧪 |
 | Self-update with signed release information | ✅ AppImage (real update 0.1.0 → 0.2.0 from GitHub) · deb/rpm through pkexec: 🧪 | 🧪 NSIS | 👁 opens the download page (no Developer ID) |
 | **Sections** | | | |
-| Security Center | ⬜ M5 | ⬜ M5 | ⬜ M5 |
+| Security Center: read-only checks | ✅ firewalld zones and SSH (Fedora Firewall GUI's rules), SELinux/AppArmor, Secure Boot, LUKS, screen lock (GNOME), automatic updates (dnf, apt) | 🧪 firewall on/off only | 🧪 firewall on/off only |
+| Security Center: fixes | ⬜ M5 | ⬜ M5 | ⬜ M5 |
 | Firewall | ⬜ M5 | ⬜ M5 | ⬜ M5 |
 | Network & Internet, DNS | ⬜ M5 | ⬜ M5 | ⬜ M5 |
 | Privacy | ⬜ M5 | ⬜ M5 | ⬜ M5 |
