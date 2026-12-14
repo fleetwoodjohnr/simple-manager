@@ -590,7 +590,10 @@ test('install wizard: a dropped AppImage, and one from a download address (https
   await expect.poll(() => existsSync(path.join(home, 'opened-env')), { timeout: 30_000 }).toBe(true)
   const env = readFileSync(path.join(home, 'opened-env'), 'utf8')
   expect(env).toContain(`HOME=${home}\n`)
-  expect(env).not.toMatch(/^(SIMPLE_MANAGER_USER_DATA|SM_UPDATE_URL|ELECTRON_\w*|APPIMAGE)=/m)
+  expect(env).not.toMatch(/^(SIMPLE_MANAGER_USER_DATA|SM_UPDATE_URL|ELECTRON_\w*|APPIMAGE|APPDIR|OWD|ARGV0)=/m)
+  // run as an AppImage (SM_PACKAGED=….AppImage), Simple Manager itself has them, so the line above means something.
+  // (OWD is set only when the AppImage is mounted, not with APPIMAGE_EXTRACT_AND_RUN=1, used where FUSE 2 is missing.)
+  if (process.env.SM_PACKAGED?.endsWith('.AppImage')) expect(await app.evaluate(() => ['APPIMAGE', 'APPDIR', 'ARGV0'].filter((k) => process.env[k]))).toEqual(['APPIMAGE', 'APPDIR', 'ARGV0'])
   await app.evaluate(({ shell }) => {
     const g = globalThis as unknown as { smShown: string[] }
     g.smShown = []
