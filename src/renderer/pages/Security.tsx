@@ -44,14 +44,25 @@ export function SecurityPage() {
     return () => clearInterval(t)
   }, [pending.length])
   useEffect(() => {
-    if (pending.some((c) => c.revertAt! + 3000 < now)) void load()
+    const late = pending.filter((c) => c.revertAt! + 3000 < now)
+    if (!late.length || busy) return
+    void load().then((r) => {
+      if (!r) return // the check failed (shown): whether it reverted isn't known
+      const left = new Set(r?.changes.map((c) => c.id))
+      const back = late.filter((c) => !left.has(c.id)).map((c) => c.label)
+      const stuck = late.filter((c) => left.has(c.id)).map((c) => c.label)
+      if (back.length) setSaid(`Reverted: ${back.join(', ')} (not kept in time).`)
+      if (stuck.length) setSaid(`Not kept in time, but reverting failed, so it stays: ${stuck.join(', ')}. Undo it under “Changes made here”, or see the activity log.`)
+    })
   }, [now])
 
   async function load() {
     setBusy(true)
     setError(null)
     try {
-      setReport(await window.simpleManager.securityReport())
+      const r = await window.simpleManager.securityReport()
+      setReport(r)
+      return r
     } catch (e) {
       setError(`Couldn’t run the checks: ${(e as Error).message}`)
     } finally {
@@ -66,7 +77,7 @@ export function SecurityPage() {
     const r = await what.catch((e: Error) => ({ ok: false as const, cancelled: false, message: e.message }))
     setWorking(false)
     setReview(null)
-    setSaid(r.ok ? done(r.value) : r.cancelled ? 'The password prompt was closed, so nothing changed.' : `Not changed: ${r.message}`)
+    setSaid(r.ok ? done(r.value) : r.cancelled ? 'No administrator password was given (the prompt was closed, or the password was wrong), so nothing changed.' : `Not changed: ${r.message}`)
     await load()
   }
 
@@ -159,6 +170,7 @@ export function SecurityPage() {
                   <li key={c.id} className="flex flex-wrap items-center gap-3">
                     <span className="min-w-0 flex-1">
                       <b>{c.label}</b> · {c.title} · {new Date(c.at).toLocaleString()}
+                      {c.note && <span className="block text-text-2">{c.note}</span>}
                     </span>
                     <Btn disabled={working} aria-label={`Restore: ${c.label}`} onClick={() => void act(window.simpleManager.securityUndo(c.id), () => `Restored what “${c.label}” changed.`)}>
                       Restore
@@ -189,7 +201,7 @@ export function SecurityPage() {
             <Btn disabled={working} onClick={() => setReview(null)}>
               Cancel
             </Btn>
-            <Btn variant="primary" disabled={working} onClick={() => review && void act(window.simpleManager.securityFix(review.key), (c) => (c ? `Done: ${c.label}.` : 'Nothing needed changing: it was already fixed.'))}>
+            <Btn variant="primary" disabled={working} onClick={() => review && void act(window.simpleManager.securityFix(review.key), (c) => (c ? `Done: ${c.label}.${c.note ? ` ${c.note}` : ''}` : 'Nothing needed changing: it was already fixed.'))}>
               {working && <Loader2 className="size-3.5 animate-spin" />}
               {working ? 'Changing…' : 'Fix now'}
             </Btn>
@@ -205,7 +217,7 @@ export function SecurityPage() {
             <dt className="text-text-3">Undo</dt>
             <dd className="leading-relaxed">From “Changes made here” on this page, at any time.{review.fix.confirmSeconds ? ` It also reverts by itself after ${review.fix.confirmSeconds} seconds unless you keep it.` : ''}</dd>
             <dt className="text-text-3">Password</dt>
-            <dd className="leading-relaxed">{review.fix.admin ? 'Your system will ask for an administrator password.' : 'Not needed: this is your own setting.'}</dd>
+            <dd className="leading-relaxed">{review.fix.admin ? 'Needs administrator rights: your system asks for an administrator password, unless it already lets you make this change (Fedora Workstation and KDE let administrators change the firewall without one).' : 'Not needed: this is your own setting.'}</dd>
           </dl>
         )}
       </Modal>

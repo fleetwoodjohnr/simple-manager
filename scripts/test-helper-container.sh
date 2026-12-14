@@ -4,7 +4,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 image=${SM_TEST_IMAGE:-registry.fedoraproject.org/fedora:45}
-podman run --rm --cap-add NET_ADMIN --network private -v "$PWD/packaging/helper:/helper:ro,Z" "$image" sh -euc '
+podman run --rm --cap-add NET_ADMIN --network private -v "$PWD/packaging/helper:/helper:ro,z" "$image" sh -euc '
   dnf install -y -q nftables python3 > /dev/null
   h=/helper/simple-manager-helper
   check() { out=$($h nft-state); echo "$1: $out"; echo "$out" | python3 -c "import json,sys; d=json.load(sys.stdin); assert $2, d"; }

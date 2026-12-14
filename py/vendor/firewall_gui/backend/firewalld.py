@@ -107,12 +107,16 @@ class FirewalldClient(GObject.Object):
                 state["error"] = translate_dbus_error(e)
             maybe_finish()
 
+        # Simple Manager: properties aren't loaded (none is read). firewalld guards
+        # GetAll with its write action (org.fedoraproject.FirewallD1.config, its
+        # default for methods without their own), so loading them asked for an
+        # administrator password just to connect, wherever that action isn't free.
         Gio.DBusProxy.new_for_bus(
-            Gio.BusType.SYSTEM, Gio.DBusProxyFlags.NONE, None,
+            Gio.BusType.SYSTEM, Gio.DBusProxyFlags.DO_NOT_LOAD_PROPERTIES, None,
             BUS_NAME, MAIN_PATH, IFACE_ROOT, None, on_root, None,
         )
         Gio.DBusProxy.new_for_bus(
-            Gio.BusType.SYSTEM, Gio.DBusProxyFlags.NONE, None,
+            Gio.BusType.SYSTEM, Gio.DBusProxyFlags.DO_NOT_LOAD_PROPERTIES, None,
             BUS_NAME, MAIN_PATH, IFACE_ZONE, None, on_zone, None,
         )
         # Config proxies are method-call channels only -- no g-signal handler

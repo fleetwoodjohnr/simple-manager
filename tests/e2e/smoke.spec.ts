@@ -113,15 +113,20 @@ test('security center: a fix that could cut a connection is reviewed, then kept 
   const { app, page } = await launch()
   // Main's handlers replaced, test-only: the real ones are covered by scripts/test-firewall-container.sh and the unit tests
   await app.evaluate(({ ipcMain }) => {
-    const g = globalThis as unknown as { sm: { calls: string[]; change: Record<string, unknown> | null } }
-    g.sm = { calls: [], change: null }
+    const g = globalThis as unknown as { sm: { calls: string[]; change: Record<string, unknown> | null; seconds: number; reports: number } }
+    g.sm = { calls: [], change: null, seconds: 60, reports: 0 }
     const fix = { label: 'Close ports 1025–65535', does: 'Removes the 1025–65535 TCP and UDP ranges from this zone.', admin: true, confirmSeconds: 60, unavailable: null }
     const finding = { key: 'wide-open:public', severity: 'serious', title: 'Ports 1025–65535 are open in “public”', detail: 'Every unprivileged port accepts incoming connections on wlp3s0.', why: 'w', risk: 'r', recommended: 'r', benefit: 'b', compatibility: 'Apps that relied on the open range need their own service allowed.', performance: 'p', admin: 'a', restart: 'r', reversible: 'v', source: 's', verified: 'v', fix }
     for (const c of ['security:report', 'security:fix', 'security:keep', 'security:undo']) ipcMain.removeHandler(c)
-    ipcMain.handle('security:report', () => ({ findings: g.sm.change ? [] : [finding], checked: ['firewall zones'], notChecked: ['accounts'], problems: [], changes: g.sm.change ? [g.sm.change] : [], checkedAt: Date.now() }))
+    ipcMain.handle('security:report', () => {
+      g.sm.reports++
+      // As main does when a change isn't kept in time
+      if (g.sm.change?.revertAt && Date.now() > (g.sm.change.revertAt as number)) (g.sm.calls.push('reverted'), (g.sm.change = null))
+      return { findings: g.sm.change ? [] : [finding], checked: ['firewall zones'], notChecked: ['accounts'], problems: [], changes: g.sm.change ? [g.sm.change] : [], checkedAt: Date.now() }
+    })
     ipcMain.handle('security:fix', (_e, key) => {
       g.sm.calls.push(`fix ${key}`)
-      g.sm.change = { id: 'c1', key, title: finding.title, label: fix.label, at: Date.now(), revertAt: Date.now() + 60_000 }
+      g.sm.change = { id: 'c1', key, title: finding.title, label: fix.label, at: Date.now(), revertAt: Date.now() + g.sm.seconds * 1000 }
       return { ok: true, value: g.sm.change }
     })
     ipcMain.handle('security:keep', (_e, id) => void (g.sm.calls.push(`keep ${id}`), (g.sm.change!.revertAt = null)))
@@ -134,18 +139,20 @@ test('security center: a fix that could cut a connection is reviewed, then kept 
   }
   await nav(page, 'Security Center').click()
   const fixIt = page.getByRole('button', { name: 'Close ports 1025–65535…' })
-  for (const ending of ['keep', 'undo']) {
+  for (const ending of ['keep', 'undo', 'wait']) {
+    // Waited out: a short countdown in the stand-in
+    if (ending === 'wait') await app.evaluate(() => void ((globalThis as unknown as { sm: { seconds: number } }).sm.seconds = 2))
     const before = (await calls()).length
     await fixIt.click()
     const dialog = page.getByRole('dialog', { name: 'Close ports 1025–65535' })
-    await expect(dialog).toContainText('Your system will ask for an administrator password.')
+    await expect(dialog).toContainText('Needs administrator rights: your system asks for an administrator password, unless it already lets you make this change')
     await expect(dialog).toContainText('It also reverts by itself after 60 seconds unless you keep it.')
     await expect(dialog).toContainText('Apps that relied on the open range need their own service allowed.')
     if (ending === 'keep') await axe('review')
     expect(await calls()).toHaveLength(before) // reviewing changes nothing
     await dialog.getByRole('button', { name: 'Fix now' }).click()
     const banner = page.getByRole('group', { name: 'Keep this change?' })
-    await expect(banner).toContainText(/Close ports 1025–65535 is done\. It reverts by itself in (59|60) s unless you keep it/)
+    await expect(banner).toContainText(ending === 'wait' ? /It reverts by itself in [0-2] s/ : /Close ports 1025–65535 is done\. It reverts by itself in (59|60) s unless you keep it/)
     await expect(page.getByRole('list', { name: 'Changes made here' })).toContainText('Close ports 1025–65535 · Ports 1025–65535 are open in “public”')
     if (ending === 'keep') {
       await axe('keep this change')
@@ -153,14 +160,19 @@ test('security center: a fix that could cut a connection is reviewed, then kept 
       await expect(banner).toHaveCount(0)
       await page.getByRole('button', { name: 'Restore: Close ports 1025–65535' }).click()
       await expect(page.getByRole('status', { name: 'Result' })).toHaveText('Restored what “Close ports 1025–65535” changed.')
-    } else {
+    } else if (ending === 'undo') {
       await banner.getByRole('button', { name: 'Undo now' }).click()
       await expect(page.getByRole('status', { name: 'Result' })).toHaveText('Undone: Close ports 1025–65535.')
+    } else {
+      const reports = await app.evaluate(() => (globalThis as unknown as { sm: { reports: number } }).sm.reports)
+      await expect(page.getByRole('status', { name: 'Result' })).toHaveText('Reverted: Close ports 1025–65535 (not kept in time).', { timeout: 15_000 })
+      // Checked again once it was due, not over and over
+      expect(await app.evaluate(() => (globalThis as unknown as { sm: { reports: number } }).sm.reports)).toBeLessThanOrEqual(reports + 2)
     }
     await expect(banner).toHaveCount(0)
     await expect(fixIt).toBeVisible()
   }
-  expect(await calls()).toEqual(['fix wide-open:public', 'keep c1', 'undo c1', 'fix wide-open:public', 'undo c1'])
+  expect(await calls()).toEqual(['fix wide-open:public', 'keep c1', 'undo c1', 'fix wide-open:public', 'undo c1', 'fix wide-open:public', 'reverted'])
   await quit(app)
 })
 

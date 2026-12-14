@@ -1,36 +1,47 @@
 #!/bin/sh
 # The Security Center's firewall fixes and their undo, through the sidecar, against a real firewalld in a throwaway
-# Fedora container with its own network namespace and system bus. Root there, so firewalld's polkit doesn't prompt.
+# Fedora container with its own network namespace and system bus: first as root there (polkit doesn't prompt), then as
+# an administrator who types a password (scripts/firewall-polkit-check.py).
 # Never on the host: docs/TESTING.md.   scripts/test-firewall-container.sh
 set -eu
 cd "$(dirname "$0")/.."
 image=${SM_TEST_IMAGE:-registry.fedoraproject.org/fedora:45}
-podman run --rm --cap-add NET_ADMIN --cap-add NET_RAW --network private -v "$PWD/py:/py:ro,Z" "$image" sh -euc '
-  dnf install -y -q firewalld python3-gobject dbus-daemon iproute > /dev/null
+podman run --rm --cap-add NET_ADMIN --cap-add NET_RAW --network private -v "$PWD/py:/src/py:ro,z" -v "$PWD/scripts:/src/scripts:ro,z" "$image" sh -euc '
+  dnf install -y -q firewalld python3-gobject dbus-daemon iproute polkit util-linux passwd procps-ng > /dev/null
   mkdir -p /run/dbus && dbus-daemon --system --fork
+  /usr/lib/polkit-1/polkitd --no-debug > /dev/null 2>&1 &
   firewalld --nofork --nopid &
   for i in $(seq 60); do firewall-cmd --state > /dev/null 2>&1 && break; sleep 1; done
   firewall-cmd --state
   dev=$(ip -o link show | awk -F": " "\$2 != \"lo\" {print \$2; exit}" | cut -d@ -f1)
   fw() { firewall-cmd "$@" > /dev/null && firewall-cmd --permanent "$@" > /dev/null; }
-  firewall-cmd --zone=public --change-interface="$dev" > /dev/null
+  fw --zone=public --change-interface="$dev"  # permanent too: turning on logging reloads firewalld
   fw --zone=public --add-port=1025-65535/tcp --add-port=1025-65535/udp --add-port=80/tcp
   fw --zone=public --add-service=samba-client --add-service=ssh
   firewall-cmd --set-log-denied=off > /dev/null
-  ask() { printf "%s\n" "{\"id\":1,\"method\":\"$1\",\"params\":{\"key\":\"$2\"}}" | python3 -I /py/sm_py.py; }
-  expect() { out=$(ask "$1" "$2"); echo "$1 $2: $out"; echo "$out" | python3 -c "import json,sys; d=json.load(sys.stdin); assert $3, d"; }
+  ask() { printf "%s\n" "{\"id\":1,\"method\":\"$1\",\"params\":{\"key\":\"$2\"${4:-}}}" | python3 -I /src/py/sm_py.py; }
+  expect() { out=$(ask "$1" "$2" "" "${4:-}"); echo "$1 $2: $out"; echo "$out" | python3 -c "import json,sys; d=json.load(sys.stdin); assert $3, d"; }
   same() { echo "  $1: $(eval "$2")"; [ "$(eval "$2")" = "$3" ] || { echo "expected: $3"; exit 1; }; }
   ports() { firewall-cmd ${1:-} --zone=public --list-ports; }
   services() { firewall-cmd ${1:-} --zone=public --list-services; }
 
   expect security.firewall "" "\"wide-open:public\" in [f[\"id\"] for f in d[\"result\"][\"findings\"]] and \"logging-off\" in [f[\"id\"] for f in d[\"result\"][\"findings\"]]"
-  expect security.fix wide-open:public "d[\"result\"] == {\"changed\": True, \"partial\": False}"
+  expect security.fix wide-open:public "d[\"result\"] == {\"changed\": True, \"partial\": False, \"ports\": [\"1025-65535/tcp\", \"1025-65535/udp\"]}"
   same "runtime ports" "ports" "80/tcp"
   same "permanent ports" "ports --permanent" "80/tcp"
   expect security.fix wide-open:public "d[\"result\"][\"changed\"] is False"
-  expect security.undo wide-open:public "d[\"result\"][\"changed\"] is True"
+  expect security.undo wide-open:public "d[\"result\"][\"changed\"] is True" ",\"ports\":[\"1025-65535/tcp\",\"1025-65535/udp\"]"
   same "runtime ports after undo" "ports | tr \" \" \"\n\" | sort | xargs" "1025-65535/tcp 1025-65535/udp 80/tcp"
   same "permanent ports after undo" "ports --permanent | tr \" \" \"\n\" | sort | xargs" "1025-65535/tcp 1025-65535/udp 80/tcp"
+
+  # only the TCP range open: only that is closed, and only that comes back
+  fw --zone=work --add-port=1025-65535/tcp
+  expect security.fix wide-open:work "d[\"result\"][\"ports\"] == [\"1025-65535/tcp\"]"
+  same "work ports" "firewall-cmd --zone=work --list-ports" ""
+  same "work ports, permanent" "firewall-cmd --permanent --zone=work --list-ports" ""
+  expect security.undo wide-open:work "d[\"result\"][\"changed\"] is True" ",\"ports\":[\"1025-65535/tcp\"]"
+  same "work ports after undo" "firewall-cmd --zone=work --list-ports" "1025-65535/tcp"
+  same "work ports after undo, permanent" "firewall-cmd --permanent --zone=work --list-ports" "1025-65535/tcp"
 
   expect security.fix samba-client:public "d[\"result\"][\"changed\"] is True"
   same "runtime services" "services" "dhcpv6-client mdns ssh"
@@ -45,6 +56,24 @@ podman run --rm --cap-add NET_ADMIN --cap-add NET_RAW --network private -v "$PWD
 
   expect security.fix wide-open:nosuchzone "d[\"error\"][\"code\"] == \"bad-request\""
   expect security.fix sshd-reachable "d[\"error\"][\"code\"] == \"bad-request\""
-  expect security.undo "wide-open:public;rm -rf /" "d[\"error\"][\"code\"] == \"bad-request\""
-  echo "firewall container test passed"
+  expect security.undo "wide-open:public;rm -rf /" "d[\"error\"][\"code\"] == \"bad-request\"" ",\"ports\":[\"1025-65535/tcp\"]"
+  expect security.undo wide-open:public "d[\"error\"][\"code\"] == \"bad-request\"" ",\"ports\":[\"22/tcp\"]"
+  expect security.undo wide-open:public "d[\"error\"][\"code\"] == \"bad-request\""
+  echo "firewall container test (as root) passed"
+  useradd -m -G wheel tester && echo "tester:pw-for-the-test" | chpasswd 2> /dev/null
+  as_tester() { setpriv --reuid=tester --regid=tester --init-groups env HOME=/home/tester python3 -I /src/scripts/firewall-polkit-check.py pw-for-the-test "$1"; }
+  a=/usr/share/polkit-1/actions/org.fedoraproject.FirewallD1
+  [ "$(readlink $a.policy)" = org.fedoraproject.FirewallD1.server.policy.choice ]  # the container is not Workstation
+  # as root: the fix by tester, and its undo, left the zone as it was
+  restored() {
+    same "ports after the fix and undo by tester" "ports | tr \" \" \"\n\" | sort | xargs" "1025-65535/tcp 1025-65535/udp 80/tcp"
+    same "permanent ports after the fix and undo by tester" "ports --permanent | tr \" \" \"\n\" | sort | xargs" "1025-65535/tcp 1025-65535/udp 80/tcp"
+  }
+  as_tester server
+  restored
+  ln -sf $a.desktop.policy.choice $a.policy
+  pkill -x polkitd; /usr/lib/polkit-1/polkitd --no-debug > /dev/null 2>&1 & sleep 2
+  same "interface still in the zone after the reloads" "firewall-cmd --get-zone-of-interface=$dev" "public"
+  as_tester desktop
+  restored
 '

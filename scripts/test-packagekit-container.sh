@@ -8,13 +8,13 @@
 set -eu
 cd "$(dirname "$0")/.."
 run() {  # image, setup commands, admin group, then packagekit-check.py's packages
-  podman run --rm --network private -v "$PWD/py:/src/py:ro,Z" -v "$PWD/scripts/packagekit-check.py:/src/check.py:ro,Z" "$1" sh -euc "
+  podman run --rm --network private -v "$PWD/py:/src/py:ro,z" -v "$PWD/scripts:/src/scripts:ro,z" "$1" sh -euc "
     $2
     mkdir -p /run/dbus && dbus-daemon --system --fork
     /usr/lib/polkit-1/polkitd --no-debug > /dev/null 2>&1 &
     sleep 1
     useradd -m -G $3 tester && echo 'tester:pw-for-the-test' | chpasswd 2> /dev/null
-    setpriv --reuid=tester --regid=tester --init-groups env HOME=/home/tester python3 -I /src/check.py pw-for-the-test $4 $5 $6 $7 $8
+    setpriv --reuid=tester --regid=tester --init-groups env HOME=/home/tester python3 -I /src/scripts/packagekit-check.py pw-for-the-test $4 $5 $6 $7 $8
   "
 }
 which=${1:-all}

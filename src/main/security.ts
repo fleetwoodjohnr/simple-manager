@@ -94,8 +94,8 @@ export const ADVICE: Record<string, Advice> = {
     risk: 'Probes and attacks go unnoticed.',
     recommended: 'Log refused unicast connections (firewalld’s LogDenied setting “unicast”).',
     benefit: 'You can see how often, and on which ports, something tries to get in.',
-    compatibility: 'None.',
-    reversible: 'Yes: turn logging off again.'
+    compatibility: 'firewalld reloads to apply it (firewall-cmd(1)), so firewall changes made only for this session, not saved for after a restart, are dropped. Saved settings are kept.',
+    reversible: 'Yes: turn logging off again (firewalld reloads again).'
   },
   'crypto-legacy': {
     source: 'crypto-policies(7), the system’s own manual, which calls LEGACY “less secure”.',
@@ -233,7 +233,7 @@ const GS: Record<GsName, [schema: string, key: string, valid: RegExp]> = {
   'idle-delay': ['org.gnome.desktop.session', 'idle-delay', /^(uint32 )?\d{1,6}$/],
   'lock-enabled': ['org.gnome.desktop.screensaver', 'lock-enabled', /^(true|false)$/]
 }
-type Undo = { kind: 'firewall'; key: string } | { kind: 'gsettings'; name: GsName; value: string }
+type Undo = { kind: 'firewall'; key: string; ports?: string[] } | { kind: 'gsettings'; name: GsName; value: string }
 interface FixSpec {
   label: string
   does: string
@@ -250,10 +250,10 @@ export const FIXES: Record<string, FixSpec> = {
     admin: true,
     confirmSeconds: 60,
     label: 'Close ports 1025–65535',
-    does: 'Removes the 1025–65535 TCP and UDP ranges from this zone, now and after restarts (Fedora Firewall GUI’s fix). Services and single ports the zone allows stay open. Remote desktop and VNC often use ports in this range, so the change reverts by itself unless you keep it.'
+    does: 'Removes the 1025–65535 TCP and UDP ranges this zone allows, now and after restarts (Fedora Firewall GUI’s fix). Services and single ports the zone allows stay open. Remote desktop and VNC often use ports in this range, so the change reverts by itself unless you keep it.'
   },
   'samba-client': { firewall: true, admin: true, label: 'Remove Samba client', does: 'Removes the Samba client service from this zone, now and after restarts (Fedora Firewall GUI’s fix). Nothing else in the zone changes.' },
-  'logging-off': { firewall: true, admin: true, label: 'Log refused connections', does: 'Sets firewalld’s LogDenied to “unicast”: refused connections addressed to this computer are written to the system journal.' },
+  'logging-off': { firewall: true, admin: true, label: 'Log refused connections', does: 'Sets firewalld’s LogDenied to “unicast”: refused connections addressed to this computer are written to the system journal. firewalld reloads to apply it, which drops firewall changes made only for this session (ones not saved for after a restart).' },
   'screen-never-locks': { gs: ['idle-delay', '300'], admin: false, label: 'Blank after 5 minutes', does: 'Sets GNOME’s “Blank screen” to 5 minutes. With screen lock on, the screen then locks when it blanks.' },
   'screen-lock-off': { gs: ['lock-enabled', 'true'], admin: false, label: 'Turn on screen lock', does: 'Turns on GNOME’s automatic screen lock: the screen locks when it blanks.' }
 }
@@ -268,6 +268,7 @@ export function fixFor(key: string, info: SystemInfo): SecurityFix | null {
 interface Stored extends SecurityChange {
   undo: Undo
 }
+const RANGES = ['1025-65535/tcp', '1025-65535/udp']
 const changesFile = () => userFile('security-changes.json')
 const timers = new Map<string, NodeJS.Timeout>()
 
@@ -275,8 +276,8 @@ function validStored(c: unknown): c is Stored {
   const o = c as Stored
   const u = o?.undo as Undo | undefined
   return (
-    typeof o?.id === 'string' && typeof o.key === 'string' && typeof o.title === 'string' && typeof o.label === 'string' && typeof o.at === 'number' &&
-    (u?.kind === 'firewall' ? typeof u.key === 'string' : u?.kind === 'gsettings' && u.name in GS && typeof u.value === 'string' && GS[u.name][2].test(u.value))
+    typeof o?.id === 'string' && typeof o.key === 'string' && typeof o.title === 'string' && typeof o.label === 'string' && typeof o.at === 'number' && (o.note === undefined || typeof o.note === 'string') &&
+    (u?.kind === 'firewall' ? typeof u.key === 'string' && (u.ports === undefined || (Array.isArray(u.ports) && u.ports.every((p) => RANGES.includes(p)))) : u?.kind === 'gsettings' && u.name in GS && typeof u.value === 'string' && GS[u.name][2].test(u.value))
   )
 }
 async function loadChanges(): Promise<Stored[]> {
@@ -305,13 +306,16 @@ export async function fix(key: string): Promise<SecurityOutcome> {
   if (f.fix.unavailable) return { ok: false, cancelled: false, message: f.fix.unavailable }
   const spec = FIXES[key.split(':')[0]]
   let undo: Undo
+  let note: string | undefined
   try {
     if (spec.firewall) {
       // Up to 3 minutes: the system's password prompt
-      const r = await call<{ changed: boolean; partial: boolean }>('security.fix', { key }, 180_000)
+      const r = await call<{ changed: boolean; partial: boolean; ports?: unknown; problem?: unknown }>('security.fix', { key }, 180_000)
       if (!r.changed) return { ok: true, value: null }
-      if (r.partial) activity.record('security', f.fix.label, 'info', 'Changed for now, but not saved for after a restart: firewalld refused the permanent change.')
-      undo = { kind: 'firewall', key }
+      if (r.partial) note = typeof r.problem === 'string' ? `Only partly done, firewalld refused the rest: ${r.problem.slice(0, 300)}` : 'Changed for now, but not saved for after a restart: firewalld refused the permanent change.'
+      // Which of the two ranges were closed, so undo opens exactly those again
+      const ports = Array.isArray(r.ports) ? r.ports.filter((p): p is string => RANGES.includes(p as string)) : undefined
+      undo = { kind: 'firewall', key, ...(ports?.length ? { ports } : {}) }
     } else {
       const [name, value] = spec.gs!
       const before = await gs(GS[name][0], GS[name][1])
@@ -324,10 +328,10 @@ export async function fix(key: string): Promise<SecurityOutcome> {
     return failed(e)
   }
   const at = Date.now()
-  const change: Stored = { id: randomUUID(), key, title: f.title, label: f.fix.label, at, revertAt: spec.confirmSeconds ? at + spec.confirmSeconds * 1000 : null, undo }
+  const change: Stored = { id: randomUUID(), key, title: f.title, label: f.fix.label, at, revertAt: spec.confirmSeconds ? at + spec.confirmSeconds * 1000 : null, undo, ...(note ? { note } : {}) }
   await saveChanges([change, ...(await loadChanges())])
   if (spec.confirmSeconds) timers.set(change.id, setTimeout(() => void undo_(change.id, true), spec.confirmSeconds * 1000))
-  activity.record('security', f.fix.label, 'ok', `${f.title}. ${f.fix.does}`)
+  activity.record('security', f.fix.label, note ? 'info' : 'ok', `${f.title}. ${note ?? f.fix.does}`)
   return { ok: true, value: shown(change) }
 }
 
@@ -349,7 +353,7 @@ async function undo_(id: string, auto: boolean): Promise<SecurityOutcome> {
     if (c.undo.kind === 'firewall') {
       const info = await detect()
       if (!info.install.privileged) throw new Error(info.install.reason)
-      await call('security.undo', { key: c.undo.key }, 180_000)
+      await call('security.undo', { key: c.undo.key, ...(c.undo.ports ? { ports: c.undo.ports } : {}) }, 180_000)
     } else await setGs(c.undo.name, c.undo.value)
   } catch (e) {
     // Not undone: the change stays, which is the more restrictive state, and can still be undone from the list
@@ -364,6 +368,8 @@ async function undo_(id: string, auto: boolean): Promise<SecurityOutcome> {
 const UNREAD: Record<string, string> = {
   connections: 'NetworkManager: Wi-Fi and wired connections are treated as virtual, so findings about them may be missing',
   sshd: 'the SSH server’s state: whether it can be reached isn’t judged',
+  zones: 'firewalld’s zone settings: on this system firewalld shows them only after an administrator password, and checks never ask for one, so findings about open ports and services are missing',
+  'zone-settings': 'a firewalld zone’s settings, so findings about that zone may be missing',
   log: 'firewalld’s logging setting',
   default: 'firewalld’s default zone',
   panic: 'firewalld’s panic mode'

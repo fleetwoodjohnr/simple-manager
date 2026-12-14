@@ -463,6 +463,8 @@ export interface SecurityChange {
   at: number
   /** Reverts by itself at this time unless kept. */
   revertAt: number | null
+  /** Set when only part of it was done. */
+  note?: string
 }
 
 export interface SecurityReport {

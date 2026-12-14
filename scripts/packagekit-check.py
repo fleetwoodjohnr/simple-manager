@@ -1,81 +1,19 @@
 """Drives the real sidecar against a real PackageKit, as an ordinary user, inside a throwaway container.
 
-A text polkit agent (pkttyagent) registered for the sidecar's process stands in for the desktop's password prompt;
-this script answers it with whatever password the current step wants. Run by scripts/test-packagekit-container.sh,
+A text polkit agent stands in for the desktop's password prompt (scripts/sidecar_check.py); this script answers it
+with whatever password the current step wants. Run by scripts/test-packagekit-container.sh,
 never on the host.
 Usage: packagekit-check.py <user password> <package the manager refuses> <a package cowsay needs> <package only our check protects>
                            <package with a signed update> <package with an update from a repository without signature checks>
 """
-import json
 import os
-import pty
-import signal
 import subprocess
 import sys
-import termios
-import threading
-import time
 
-sys.stdout.reconfigure(line_buffering=True)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from sidecar_check import answer, ask, check, finish  # noqa: E402
+
 password, protected, needed, ours, signed, unsigned = sys.argv[1:7]
-sidecar = subprocess.Popen([sys.executable, "-I", "/src/py/sm_py.py"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
-answer = {"password": "", "prompts": 0}
-
-agent, fd = pty.fork()
-if agent == 0:
-    os.execv("/usr/bin/pkttyagent", ["pkttyagent", "--process", str(sidecar.pid)])
-
-
-def answer_prompts():
-    buf = b""
-    while True:
-        try:
-            chunk = os.read(fd, 1024)
-        except OSError:
-            return
-        if not chunk:
-            return
-        buf += chunk
-        sys.stderr.write("agent: " + chunk.decode(errors="replace").replace("\r", "").replace("\n", "\n       ") + "\n")
-        if b"assword" in buf:
-            answer["prompts"] += 1
-            # The agent may print the prompt before turning echo off, which flushes anything typed sooner:
-            # wait until echo is off (the master reports the terminal's settings).
-            deadline = time.time() + 30
-            while termios.tcgetattr(fd)[3] & termios.ECHO and time.time() < deadline:
-                time.sleep(0.02)
-            os.write(fd, answer["password"].encode() + b"\n")
-            buf = b""
-
-
-threading.Thread(target=answer_prompts, daemon=True).start()
-time.sleep(1.5)  # let the agent register
-next_id = [0]
-
-
-def too_slow(_sig, _frame):
-    print(f"FAIL request {next_id[0]} had no answer within 10 minutes")
-    os._exit(1)
-
-
-signal.signal(signal.SIGALRM, too_slow)
-
-
-def ask(method, **params):
-    next_id[0] += 1
-    sidecar.stdin.write(json.dumps({"id": next_id[0], "method": method, "params": params}) + "\n")
-    sidecar.stdin.flush()
-    signal.alarm(600)
-    reply = json.loads(sidecar.stdout.readline())
-    signal.alarm(0)
-    assert reply["id"] == next_id[0], reply
-    return reply
-
-
-def check(label, ok, detail):
-    print(("ok   " if ok else "FAIL ") + label + ("" if ok else f": {json.dumps(detail)[:1500]}"))
-    if not ok:
-        sys.exit(1)
 
 
 def version(name):
@@ -247,6 +185,4 @@ if os.path.exists("/usr/bin/dnf"):
     q = lambda n: subprocess.run(["dnf", "repoquery", "--installed", "--qf", "%{from_repo}", n], capture_output=True, text=True).stdout.strip()
     check("dnf records both files PackageKit installed (sm-gh 3, sm-new) as @commandline", (q("sm-gh"), q("sm-new")) == ("@commandline", "@commandline"), (q("sm-gh"), q("sm-new")))
 
-sidecar.stdin.close()
-sidecar.wait(timeout=30)
-print("packagekit container test passed")
+finish("packagekit container test")

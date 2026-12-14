@@ -81,6 +81,32 @@ def system_metered(_params, done):
     done({"metered": True if m in (1, 3) else False if m in (2, 4) else None})  # NMMetered: yes, no, guess-yes, guess-no
 
 
+def _firewalld_reads_quietly(callback):
+    """Whether firewalld answers zone-settings and logging reads (its config.info action) for this process without a
+    password prompt, asked of polkit without one. Fedora gives Workstation and KDE a policy where it does, and its other
+    editions one where reading needs an administrator password: checks must never prompt. True when polkit can't be
+    asked: firewalld then checks the user id itself, and never prompts either."""
+    from gi.repository import Gio
+
+    try:
+        bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+    except GLib.Error:
+        return callback(True)
+    subject = ("system-bus-name", {"name": GLib.Variant("s", bus.get_unique_name())})
+
+    def got(conn, res):
+        try:
+            callback(bool(conn.call_finish(res).unpack()[0][0]))
+        except GLib.Error:
+            callback(True)
+    bus.call("org.freedesktop.PolicyKit1", "/org/freedesktop/PolicyKit1/Authority", "org.freedesktop.PolicyKit1.Authority",
+             "CheckAuthorization", GLib.Variant("((sa{sv})sa{ss}us)", (subject, "org.fedoraproject.FirewallD1.config.info", {}, 0, "")),
+             GLib.VariantType("((bba{ss}))"), Gio.DBusCallFlags.NONE, 5000, None, got)
+
+
+NEEDS_PASSWORD = "firewalld on this system shows its zone settings only after an administrator password, so they weren't read."
+
+
 @method("firewall.summary")
 def firewall_summary(_params, done):
     """firewalld: default zone, panic mode, and for each active zone its interfaces, sources, services and ports."""
@@ -126,6 +152,9 @@ def firewall_summary(_params, done):
     def connected(error):
         if error:
             return fail(error)
+        _firewalld_reads_quietly(lambda quiet: read() if quiet else done(error=Error("needs-password", NEEDS_PASSWORD)))
+
+    def read():
         pending["n"] = 3
         client.get_default_zone(step("default_zone"))
         client.query_panic_mode(step("panic_mode"))
@@ -278,7 +307,7 @@ def security_firewall(_params, done):
     from firewall_gui.data.security_findings import evaluate
 
     fw, nm, sd = FirewalldClient(), NetworkManagerClient(), SystemdClient()
-    parts = {}
+    parts, skipped = {}, []  # skipped: "zones" when reading their settings would ask for a password
     tasks = ("active", "default", "connections", "panic", "log", "sshd")
 
     def put(key, value):
@@ -294,19 +323,21 @@ def security_firewall(_params, done):
                 parts["ssh_key"] = False
             _headline, findings = evaluate(firewall_snapshot(parts))
             done({"findings": [{"id": f.id, "severity": f.severity, "title": f.title, "detail": f.detail} for f in findings],
-                  "unread": [k for k in tasks if parts[k] is None]})
+                  "unread": skipped + [k for k in tasks if parts[k] is None]})
 
     def on_active(zones, error):
         if error or zones is None:
             return put("active", None)
         settings, left = {}, {"n": len(zones)}
-        if not zones:
-            return put("active", ({}, {}))
+        if not zones or "zones" in skipped:
+            return put("active", (zones, {}))
 
         def reader(name):
             def one(result, read_error):
                 if result is not None and not read_error:
                     settings[name] = result
+                elif "zone-settings" not in skipped:
+                    skipped.append("zone-settings")  # findings about that zone would be missing: say so
                 left["n"] -= 1
                 if not left["n"]:
                     put("active", (zones, settings))
@@ -328,74 +359,108 @@ def security_firewall(_params, done):
             for k in ("active", "default", "panic", "log"):
                 put(k, None)
             return
+        _firewalld_reads_quietly(lambda quiet: read(quiet))
+
+    def read(quiet):
+        if not quiet:
+            skipped.append("zones")
         fw.get_active_zones(on_active)
         fw.get_default_zone(lambda zone, e: put("default", None if e else zone))
         fw.query_panic_mode(lambda panic, e: put("panic", None if e else bool(panic)))
-        fw.get_log_denied(lambda mode, e: put("log", None if e else mode))
+        if quiet:
+            fw.get_log_denied(lambda mode, e: put("log", None if e else mode))
+        else:
+            put("log", None)
 
     fw.connect_async(fw_ready)
     nm.get_active_connections(lambda conns, e: put("connections", None if e else conns))
     sd.ensure_connected(lambda e: put("sshd", None) if e else sshd("sshd.service", "ssh.service"))
 
 
-# Finding key prefix -> Fedora Firewall GUI's hardening rule that fixes it (data/hardening_rules.py)
-FIXABLE = {"wide-open": "wide-open-high-ports", "samba-client": "samba-client-enabled"}
+# Finding key prefixes with a fix: Fedora Firewall GUI's hardening rules wide-open-high-ports and samba-client-enabled
+FIXABLE = {"wide-open", "samba-client"}
+
+
+def _settled(error):
+    """firewalld saying it's already that way (in the runtime or the permanent copy) means done, not failed."""
+    return error is not None and any(code in str(error) for code in ("NOT_ENABLED", "ALREADY_ENABLED"))
 
 
 def _firewall_change(params, done, undo):
     """Fix one firewall finding, or undo that fix, through firewalld's own D-Bus API (its polkit asks for the
-    password). Only a finding key is taken: its zone must be one firewalld has, and the rule must apply (or, to undo,
-    no longer apply), so nothing else in the zone is touched."""
+    password). Only a finding key is taken (and, to undo 1025-65535, which of its two ranges were closed): the zone
+    must be one firewalld has, and only what the rule names is changed, so nothing else in the zone is touched.
+    The zone's settings aren't read first: where reading them needs a password of its own (firewalld's server policy),
+    that would be a second prompt. firewalld's answer says what was there instead: closing 1025-65535 reports the
+    ranges it closed (Fedora Firewall GUI's fix removes both, and fails halfway when one isn't open), so undo opens
+    exactly those again."""
     from firewall_gui.backend.errors import PolkitAuthCancelled
     from firewall_gui.backend.firewalld import FirewalldClient
-    from firewall_gui.data.hardening_rules import RULES, WIDE_OPEN_HIGH_PORTS
+    from firewall_gui.data.hardening_rules import WIDE_OPEN_HIGH_PORTS
 
     key = params.get("key")
     if not isinstance(key, str) or len(key) > 200:
         return done(error=Error("bad-request", "a finding key is required"))
     kind, _, zone = key.partition(":")
+    ranges = {f"{p}/{pr}": (p, pr) for p, pr in WIDE_OPEN_HIGH_PORTS}
+    asked = params.get("ports")
+    if undo and kind == "wide-open" and not (isinstance(asked, list) and asked and all(a in ranges for a in asked)):
+        return done(error=Error("bad-request", "which of 1025-65535/tcp and /udp to open again"))
     fw = FirewalldClient()
 
-    def finished(_ok, error, partial=False):
+    def finished(error):
         if isinstance(error, PolkitAuthCancelled):
-            return done(error=Error("cancelled", "The password prompt was closed, so nothing changed."))
+            return done(error=Error("cancelled", "No administrator password was given (the prompt was closed, or the password was wrong), so nothing changed."))
         if error is not None:
             return done(error=Error("failed", str(error) or type(error).__name__))
-        done({"changed": True, "partial": bool(partial)})
+        done({"changed": True, "partial": False})
 
-    def all_of(calls):
-        state = {"left": len(calls), "error": None, "partial": False}
+    def in_turn(steps, ports=False):
+        """Each change after the last, so the password is asked once and then kept (auth_admin_keep), stopping at the
+        first refusal. What changed before a refusal is still reported, so it can be undone."""
+        made, state = [], {"partial": False}
 
-        def one(ok, error, partial=False):
-            state["left"] -= 1
-            state["error"] = state["error"] or error
-            state["partial"] = state["partial"] or partial
-            if not state["left"]:
-                finished(state["error"] is None, state["error"], state["partial"])
-        for call in calls:
-            call(one)
+        def report(error=None):
+            if not made:
+                return finished(error) if error is not None else done({"changed": False, "partial": False})
+            extra = {"ports": made} if ports else {}
+            if error is not None:
+                extra["problem"] = str(error) or type(error).__name__
+            done({"changed": True, "partial": state["partial"] or error is not None, **extra})
 
-    def with_settings(settings, error):
-        if error:
-            return finished(False, error)
-        rule = next(r for r in RULES if r.id == FIXABLE[kind])
-        if rule.applies_to(settings) == undo:
-            return done({"changed": False, "partial": False})  # already the way it should end up
-        if not undo:
-            return rule.fix(fw, zone, finished)
+        def run(i):
+            if i == len(steps):
+                return report()
+            name, step = steps[i]
+
+            def one(ok, error, partial=False):
+                if ok:
+                    made.append(name)
+                    state["partial"] = state["partial"] or (partial and not _settled(error))
+                elif not _settled(error):
+                    return report(error)
+                run(i + 1)
+            step(one)
+        run(0)
+
+    def change():
+        # Already that way: firewalld says NOT_ENABLED / ALREADY_ENABLED, and in_turn skips it.
+        # ponytail: runtime and permanent drift isn't handled. A range open only until restart comes back permanently on
+        # undo; one open only in the permanent config survives the fix (firewalld skips the permanent write once the
+        # runtime one says NOT_ENABLED). Read the permanent settings (config.info) where reading is free if it matters.
         if kind == "wide-open":
-            return all_of([lambda cb, p=p, pr=pr: fw.add_port(zone, p, pr, cb) for p, pr in WIDE_OPEN_HIGH_PORTS])
-        fw.add_service(zone, "samba-client", finished)
+            step = fw.add_port if undo else fw.remove_port
+            return in_turn([(r, lambda cb, r=r: step(zone, *ranges[r], cb)) for r in (asked if undo else ranges)], ports=True)
+        in_turn([("samba-client", lambda cb: (fw.add_service if undo else fw.remove_service)(zone, "samba-client", cb))])
 
     def ready(error):
         if error:
             return done(error=Error("unavailable", str(error)))
         if key == "logging-off":
-            return fw.set_log_denied("off" if undo else "unicast", lambda ok, e: finished(ok, e))
+            return fw.set_log_denied("off" if undo else "unicast", lambda ok, e: finished(None if _settled(e) else e))
         if kind not in FIXABLE or not zone:
             return done(error=Error("bad-request", f"no fix for {key!r}"))
-        fw.get_zones(lambda zones, e: finished(False, e) if e else
-                     fw.get_zone_settings(zone, with_settings) if zone in (zones or []) else
+        fw.get_zones(lambda zones, e: finished(e) if e else change() if zone in (zones or []) else
                      done(error=Error("bad-request", f"firewalld has no zone {zone!r}")))
 
     fw.connect_async(ready)

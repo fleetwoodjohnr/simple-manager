@@ -15,7 +15,9 @@ vi.mock('../../src/main/sidecar', () => ({
   call: async (method: string, params: unknown) => {
     calls.push([method, params])
     if (method === 'security.firewall') return { findings: [{ id: 'wide-open:public', severity: 'warning', title: 'Ports 1025–65535 are open in “public”', detail: 'd' }, { id: 'sshd-reachable', severity: 'warning', title: 'SSH', detail: 'd' }], unread: [] }
-    if (method === 'security.fix' || method === 'security.undo') return { changed: true, partial: false }
+    // Only the TCP range was open: undo must open only that again
+    if (method === 'security.fix') return { changed: true, partial: false, ports: ['1025-65535/tcp', '../etc'] }
+    if (method === 'security.undo') return { changed: true, partial: false }
     throw new Error(method)
   }
 }))
@@ -59,7 +61,7 @@ describe('security center fixes', () => {
     await vi.advanceTimersByTimeAsync(59_000)
     expect(fixes()).toHaveLength(1)
     await vi.advanceTimersByTimeAsync(1_000)
-    expect(fixes()).toEqual([['security.fix', { key: 'wide-open:public' }], ['security.undo', { key: 'wide-open:public' }]])
+    expect(fixes()).toEqual([['security.fix', { key: 'wide-open:public' }], ['security.undo', { key: 'wide-open:public', ports: ['1025-65535/tcp'] }]])
     expect((await security.report()).changes).toEqual([])
     expect(log.at(-1)).toMatch(/^Undo: Close ports 1025–65535 \| ok \| .*not kept in time, so it was reverted\.$/)
   })
@@ -72,7 +74,7 @@ describe('security center fixes', () => {
     expect(fixes()).toHaveLength(1)
     expect((await security.report()).changes).toMatchObject([{ id, revertAt: null }])
     expect(await security.undo(id)).toEqual({ ok: true, value: null })
-    expect(fixes().at(-1)).toEqual(['security.undo', { key: 'wide-open:public' }])
+    expect(fixes().at(-1)).toEqual(['security.undo', { key: 'wide-open:public', ports: ['1025-65535/tcp'] }])
     expect((await security.report()).changes).toEqual([])
   })
 
@@ -92,7 +94,7 @@ describe('security center fixes', () => {
   })
 
   it('ignores a tampered record of changes', async () => {
-    files.set('/mem/security-changes.json', JSON.stringify([{ id: 'x', key: 'k', title: 't', label: 'l', at: 1, revertAt: null, undo: { kind: 'gsettings', name: 'idle-delay', value: "0; rm -rf /" } }, { id: 'y', key: 'k', title: 't', label: 'l', at: 1, revertAt: null, undo: { kind: 'shell', cmd: 'x' } }]))
+    files.set('/mem/security-changes.json', JSON.stringify([{ id: 'x', key: 'k', title: 't', label: 'l', at: 1, revertAt: null, undo: { kind: 'gsettings', name: 'idle-delay', value: "0; rm -rf /" } }, { id: 'y', key: 'k', title: 't', label: 'l', at: 1, revertAt: null, undo: { kind: 'shell', cmd: 'x' } }, { id: 'z', key: 'k', title: 't', label: 'l', at: 1, revertAt: null, undo: { kind: 'firewall', key: 'wide-open:public', ports: ['22/tcp'] } }]))
     expect((await security.report()).changes).toEqual([])
   })
 
