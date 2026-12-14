@@ -111,8 +111,8 @@ test(`a signed update is downloaded, verified and offered for restart (${variant
       dialog.showMessageBox = (async (...args: { message: string; buttons?: string[] }[]) => {
         const o = args[args.length - 1]
         log.push(o.message)
-        // Install, then Later: the window stays open and nothing is installed.
-        return { response: o.buttons?.[0] === 'Restart now' ? 1 : 0, checkboxChecked: false }
+        // Install, then Later: the window stays open and nothing is installed. An error: OK, not the download page.
+        return { response: o.buttons?.[0] === 'Restart now' || o.buttons?.includes('OK') ? 1 : 0, checkboxChecked: false }
       }) as never
     })
     await page.evaluate(() => window.simpleManager.checkForUpdates())
@@ -125,6 +125,7 @@ test(`a signed update is downloaded, verified and offered for restart (${variant
       expect(log).toEqual(['Simple Manager 99.0.0 is available', 'Couldn’t update Simple Manager'])
       expect(entries[0]).toMatchObject({ module: 'updates', action: 'Refused Simple Manager 99.0.0', outcome: 'failed' })
       expect(entries[0].detail).toMatch(/does not match the signed release/)
+      expect(await app.evaluate(() => (globalThis as { smOpened?: string[] }).smOpened)).toEqual([])
     }
     if (variant === 'good' && appImage.APPIMAGE) {
       // "Later": closing the window installs the verified update (here: replaces the stand-in AppImage) and quits.

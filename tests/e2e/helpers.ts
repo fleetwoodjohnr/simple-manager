@@ -51,6 +51,12 @@ export async function launch(opts: { userData?: string; settings?: Record<string
     ...(packaged ? { executablePath: packaged, args: [] } : { args: ['.'] }),
     env: { ...process.env, SM_UPDATE_URL: 'http://127.0.0.1:9', ...opts.env, SIMPLE_MANAGER_USER_DATA: userData }
   })
+  // Links are recorded, never opened: the test desktop's portal would start the real browser (a rehearsal did)
+  await app.evaluate(({ shell }) => {
+    const g = globalThis as { smOpened?: string[] }
+    g.smOpened = []
+    shell.openExternal = (async (url: string) => void g.smOpened!.push(url)) as never
+  })
   const page = await app.firstWindow()
   const violations: string[] = []
   page.on('console', (m) => {
