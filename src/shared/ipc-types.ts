@@ -237,10 +237,11 @@ export interface PrivacyStatus {
   switches: Record<PrivacyName, boolean | null> | null
   /** What the desktop portal let each app do, or refused; a kind is null where unread. */
   apps: Record<PortalKind, { app: string; allowed: boolean }[] | null> | null
-  /** GNOME's "Automatic problem reporting", and ABRT's own automatic reporting (null: ABRT isn't there). */
-  reports: { gnome: boolean | null; abrt: boolean | null }
-  /** Avahi announcing this computer on the local network; on how many networks GNOME shares files, media, the screen. */
-  discovery: { avahi: boolean | null; sharing: Record<'files' | 'media' | 'screen', number | null> | null }
+  /** GNOME's "Automatic problem reporting", and ABRT's own automatic reporting (null: ABRT isn't there). Null off Linux. */
+  reports: { gnome: boolean | null; abrt: boolean | null } | null
+  /** Avahi announcing this computer on the local network; on how many networks GNOME shares files, media, the screen.
+   * Null off Linux. */
+  discovery: { avahi: boolean | null; sharing: Record<'files' | 'media' | 'screen', number | null> | null } | null
   /** Why the switches can't be changed here; null when they can. */
   unavailable: string | null
   changes: SecurityChange[]

@@ -53,7 +53,7 @@ export async function status(): Promise<PrivacyStatus> {
   const notChecked = linux
     ? ['browser privacy settings', 'online accounts and cloud sync', 'search history', 'screen recording permissions', 'Fedora’s weekly anonymous count of systems (countme)', 'what individual apps send']
     : ['telemetry and diagnostic data', 'advertising ID', 'camera, microphone and location permissions', 'background apps', 'network discovery and file sharing']
-  if (!linux) return { switches: null, apps: null, reports: { gnome: null, abrt: null }, discovery: { avahi: null, sharing: null }, unavailable: 'Privacy settings are read on Linux only so far.', changes: [], notChecked }
+  if (!linux) return { switches: null, apps: null, reports: null, discovery: null, unavailable: 'Privacy settings are read on Linux only so far.', changes: [], notChecked }
   const [switches, apps, reportsGnome, abrt, avahi, sharing] = await Promise.all([
     gnome ? Promise.all(NAMES.map(async (n) => [n, await read(n)] as const)).then((e) => Object.fromEntries(e) as Record<PrivacyName, boolean | null>) : null,
     call('privacy.permissions', {}, 10_000).then(toApps, () => null),

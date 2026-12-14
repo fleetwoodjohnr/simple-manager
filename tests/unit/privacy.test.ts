@@ -56,7 +56,7 @@ describe('privacy', () => {
       background: null
     })
     expect(s.reports).toEqual({ gnome: true, abrt: false })
-    expect(s.discovery.avahi).toBe(false)
+    expect(s.discovery?.avahi).toBe(false)
     expect(s.unavailable).toBeNull()
   })
 

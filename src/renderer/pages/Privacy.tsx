@@ -149,36 +149,7 @@ export function PrivacyPage() {
               </dl>
             </Card>
           )}
-          <Card title="Problem reports" className="mb-3">
-            <p className="text-[12.5px] leading-relaxed">
-              {d.reports.abrt === true
-                ? 'ABRT sends a short report of each crash to your distribution automatically: what crashed and where, without its memory or your files.'
-                : d.reports.abrt === false
-                  ? `Crashes are recorded on this computer (ABRT) and sent only if you report them yourself.${d.reports.gnome ? ' GNOME’s “Automatic problem reporting” is on, but ABRT’s own automatic reporting is off, and that is what decides.' : ''}`
-                  : 'ABRT, the crash reporter, isn’t installed or couldn’t be asked.'}
-            </p>
-            {d.reports.abrt !== null && <p className="mt-1 text-[12px] text-text-3">Only an administrator can change ABRT’s automatic reporting: abrt-auto-reporting enabled or disabled, in a terminal.</p>}
-          </Card>
-          <Card title="On the local network" className="mb-3">
-            <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1.5 text-[12.5px]">
-              <Item name="Found by name">
-                {d.discovery.avahi === null ? 'Couldn’t be read.' : d.discovery.avahi ? 'Yes: Avahi is running, so devices on the same network can find this computer by name and see the services it announces.' : 'No: Avahi isn’t running.'}
-              </Item>
-              {d.discovery.sharing && (
-                <Item name="GNOME Sharing">
-                  {(['files', 'media', 'screen'] as const).every((k) => d.discovery.sharing![k] === 0)
-                    ? 'Off on every network.'
-                    : (['files', 'media', 'screen'] as const)
-                        .map((k) => {
-                          const n = d.discovery.sharing![k]
-                          const what = { files: 'Files', media: 'Media', screen: 'Screen' }[k]
-                          return `${what}: ${n === null ? 'couldn’t be read' : n === 0 ? 'off' : `on ${n === 1 ? 'one network' : `${n} networks`}`}`
-                        })
-                        .join('; ') + '. Change these in GNOME Settings → Sharing.'}
-                </Item>
-              )}
-            </dl>
-          </Card>
+          {d.reports && d.discovery && <PrivacyLinux reports={d.reports} discovery={d.discovery} />}
           {list}
           <Card title="Not checked yet" className="mb-3">
             <ul aria-label="Not checked yet" className="list-disc pl-5 text-[12.5px] text-text-2">
@@ -215,6 +186,44 @@ export function PrivacyPage() {
           </dl>
         )}
       </Modal>
+    </>
+  )
+}
+
+/** Crash reporting and the local network: Linux only. */
+function PrivacyLinux({ reports, discovery }: { reports: NonNullable<PrivacyStatus['reports']>; discovery: NonNullable<PrivacyStatus['discovery']> }) {
+  return (
+    <>
+      <Card title="Problem reports" className="mb-3">
+        <p className="text-[12.5px] leading-relaxed">
+          {reports.abrt === true
+            ? 'ABRT sends a short report of each crash to your distribution automatically: what crashed and where, without its memory or your files.'
+            : reports.abrt === false
+              ? `Crashes are recorded on this computer (ABRT) and sent only if you report them yourself.${reports.gnome ? ' GNOME’s “Automatic problem reporting” is on, but ABRT’s own automatic reporting is off, and that is what decides.' : ''}`
+              : 'ABRT, the crash reporter, isn’t installed or couldn’t be asked.'}
+        </p>
+        {reports.abrt !== null && <p className="mt-1 text-[12px] text-text-3">Only an administrator can change ABRT’s automatic reporting: abrt-auto-reporting enabled or disabled, in a terminal.</p>}
+      </Card>
+      <Card title="On the local network" className="mb-3">
+        <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1.5 text-[12.5px]">
+          <Item name="Found by name">
+            {discovery.avahi === null ? 'Couldn’t be read.' : discovery.avahi ? 'Yes: Avahi is running, so devices on the same network can find this computer by name and see the services it announces.' : 'No: Avahi isn’t running.'}
+          </Item>
+          {discovery.sharing && (
+            <Item name="GNOME Sharing">
+              {(['files', 'media', 'screen'] as const).every((k) => discovery.sharing![k] === 0)
+                ? 'Off on every network.'
+                : (['files', 'media', 'screen'] as const)
+                    .map((k) => {
+                      const n = discovery.sharing![k]
+                      const what = { files: 'Files', media: 'Media', screen: 'Screen' }[k]
+                      return `${what}: ${n === null ? 'couldn’t be read' : n === 0 ? 'off' : `on ${n === 1 ? 'one network' : `${n} networks`}`}`
+                    })
+                    .join('; ') + '. Change these in GNOME Settings → Sharing.'}
+            </Item>
+          )}
+        </dl>
+      </Card>
     </>
   )
 }

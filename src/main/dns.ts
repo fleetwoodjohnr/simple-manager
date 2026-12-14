@@ -44,9 +44,9 @@ export function toDnsStatus(raw: unknown): DnsStatus {
 }
 
 export async function status(): Promise<Checked<DnsStatus>> {
-  if (process.platform !== 'linux') return { ok: false, message: 'Reading DNS settings is available on Linux only, so far.' }
   try {
     const info = await detect()
+    if (info.os.family !== 'linux') return { ok: false, message: 'Reading DNS settings is available on Linux only, so far.' }
     return { ok: true, value: { ...toDnsStatus(await call('dns.status', {}, 20_000)), unavailable: info.install.privileged ? null : info.install.reason, changes: await changes.list() } }
   } catch (e) {
     return { ok: false, message: (e as Error).message }
