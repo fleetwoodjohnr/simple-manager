@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased (0.4.0)
+## 0.4.0 — 2026-12-13 (beta)
+
+Updates: every app's updates in one place, installing apps, and automatic updates for verified ones.
 
 - **Updates**: every available update from the package manager or store that installed each app: system packages on Linux (through PackageKit), Flatpak apps and runtimes, and Homebrew on macOS (experimental). Release notes, advisory links, security fixes, what to restart. Review shows exactly what each update would do, including other packages it brings or removes. Updates that would remove protected or essential packages, downgrade anything, or come from a repository or Flatpak remote with signature checking turned off are refused, with the reason: PackageKit itself installs those. Sources run one at a time and a failure doesn't stop the others; afterwards Simple Manager checks again before saying anything was installed. Skip a version; *Check again* downloads fresh package lists.
 - **GitHub apps**: add any app whose updates come from a GitHub project's releases, and Simple Suite apps are checked automatically. Simple Manager chooses the right file for your system with Simple Setup's rules, checks it against GitHub's published checksum, and installs RPM and deb files through your package manager (password every time; only as an update of the same package) or replaces AppImages (the old one goes to the Trash). No GitHub sign-in is used unless you add a token for private projects. Releases of Simple Vault, Simple Budget, SimpleCAD and Simple Pod are used only when their checksum list carries a valid signature by the project's own key, built into Simple Manager. An old release re-tagged as newer is refused. A GitHub update is reported as installed only with proof, and an AppImage stays tracked under its new file name. Release files are refused for packages a repository also offers, so the two never compete.

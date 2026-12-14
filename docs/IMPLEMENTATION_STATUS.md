@@ -2,7 +2,7 @@
 
 The persistent checklist for the milestones in the plan. ✅ = built and verified by the tests named; 🟡 = built, not verified on that platform; ⬜ = not built yet. Nothing is ticked without a test or a recorded manual check.
 
-Last updated: 2026-12-13, version 0.3.0 (0.4.0 in progress).
+Last updated: 2026-12-13, version 0.4.0.
 
 ## M0 — Foundation ✅
 
@@ -46,7 +46,7 @@ Last updated: 2026-12-13, version 0.3.0 (0.4.0 in progress).
 - Not removable here, with the reason shown: hand-installed programs, source checkouts, Chocolatey (needs an administrator prompt), Scoop, and Simple Manager itself.
 - ✅ **Flatpak permissions** (`py/flatpak_perms.py`, parsing by Package Center's `override_parser`, unchanged): what the app came with, your own overrides, and the result; take one away, give back one you took away, undo all your changes, all with `flatpak override --user`. It can never widen a sandbox: “give back” is refused unless your own override removed it and the app came with it. Your overrides' environment variables and your own grants are shown, so “undo” hides nothing. e2e against a real system Flatpak with overrides in a throwaway home (this machine's own overrides are compared before and after); real overrides read back (OrcaSlicer's). D-Bus names are shown, not editable. System-wide and global overrides are counted in the result but not editable.
 - Supply chain: `native/Cargo.lock` with `--locked`; RustSec audit in CI (`scripts/audit-native.sh`), with two advisories ignored in crypto crates the binary doesn't contain (unstripped build checked for their symbols).
-## M4 — Universal updates (in progress)
+## M4 — Universal updates ✅ (0.4.0)
 
 Part 1, updates from the sources that installed each app:
 
@@ -82,7 +82,7 @@ Part 2, GitHub and Simple Suite apps:
 - ⬜ Not in §9 yet: Sparkle appcasts, Tauri `latest.json`, vendor APIs, launching an app's own updater. Custom install commands are not supported.
 - ✅ Automatic app updates (§10), opt-in in Settings: do nothing, tell me (a desktop notification), or install verified ones. Installed by themselves, at most: Flatpaks installed just for you that ask for no new access, and release files whose publisher signs them (signed Simple Suite apps, signed manifests), in the same major version and needing no password. Everything else waits, with its reason in the update's details; each app can be kept for yourself. Conditions: also on battery (off by default), only on unmetered networks (NetworkManager; waits when it can't tell), only while idle, a maintenance window. Runs every six hours while Simple Manager is open; nothing is ever closed; one install run at a time (yours or automatic). Every run is in Activity & History. Tested: unit (rules, conditions, windows across midnight); e2e (a signed AppImage installed by itself; a new major version, an unsigned one, this computer's system Flatpaks and packages left waiting).
 - ⬜ Not in automatic updates yet: runs while Simple Manager is closed (M8 timers), download-only, automatic security updates of system packages (left to the system's own tools, e.g. dnf-automatic), system-wide Flatpaks.
-- ⬜ Next (still M4): Windows (winget), then release 0.4.0.
+- ⬜ Moved to later: Windows (winget, scoop, choco: listed in M3's plan; CI-only here, and to be probed on a runner before any parser is written).
 ## M5 — Security Center, Firewall, DNS, Encryption, Privacy ⬜
 ## M6 — Storage, Performance, Hardware, Startup ⬜
 ## M7 — Desktop & CLIVE ⬜
