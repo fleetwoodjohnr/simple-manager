@@ -37,7 +37,8 @@ describe('firewalld details from the sidecar', () => {
       zones: { public: { ...empty, interfaces: ['eth0'], target: 'default', services: ['ssh'], ports: ['8080/tcp'], protocols: ['gre'], forwardPorts: ['80/tcp'], richRules: 1 }, odd: empty },
       logDenied: null,
       services: {},
-      connections: null
+      connections: null,
+      otherZones: {}
     })
   })
 })

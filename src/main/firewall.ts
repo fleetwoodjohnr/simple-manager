@@ -1,5 +1,5 @@
 // Firewall reads beyond detection: firewalld through the sidecar, nftables through the administrator helper.
-import type { Checked, FirewallDetails, FirewallEvents, FirewallPage, FirewallService, FirewallZone, ListeningSocket, NftState, SecurityOutcome, ZoneChange } from '../shared/ipc-types'
+import type { Checked, FirewallDetails, FirewallEvents, FirewallPage, FirewallService, FirewallZone, ListeningSocket, NetworkZone, NftState, SecurityOutcome, ZoneChange } from '../shared/ipc-types'
 import * as activity from './activity'
 import * as changes from './changes'
 import { runTool } from './exec'
@@ -12,8 +12,37 @@ const strs = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is st
 /** The sidecar's answer, checked field by field (it relays what firewalld said). */
 export function toFirewallDetails(raw: unknown): FirewallDetails {
   const r = (raw ?? {}) as Record<string, unknown>
+  const zones = toZones(r.zones)
+  const otherZones = toZones(r.others)
+  const services: Record<string, FirewallService> = {}
+  for (const [name, v] of Object.entries((r.services ?? {}) as Record<string, Record<string, unknown> | null>)) {
+    if (!v) continue
+    services[name] = {
+      label: typeof v.label === 'string' ? v.label : name,
+      summary: typeof v.summary === 'string' ? v.summary : '',
+      risk: v.risk === 'low' || v.risk === 'high' ? v.risk : 'medium',
+      ports: Array.isArray(v.ports) ? strs(v.ports) : null
+    }
+  }
+  const connections = Array.isArray(r.connections)
+    ? (r.connections as Record<string, unknown>[])
+        .filter((c) => typeof c?.device === 'string')
+        .map((c) => ({ name: String(c.name ?? ''), type: String(c.type ?? ''), device: String(c.device), uuid: typeof c.uuid === 'string' && changes.UUID.test(c.uuid) ? c.uuid : null, zone: typeof c.zone === 'string' ? c.zone : null }))
+    : null
+  return {
+    defaultZone: typeof r.default_zone === 'string' ? r.default_zone : '',
+    panicMode: r.panic_mode === true,
+    zones,
+    logDenied: typeof r.log_denied === 'string' ? r.log_denied : null,
+    services,
+    connections,
+    otherZones
+  }
+}
+
+function toZones(raw: unknown): Record<string, FirewallZone> {
   const zones: Record<string, FirewallZone> = {}
-  for (const [name, z] of Object.entries((r.zones ?? {}) as Record<string, Record<string, unknown>>)) {
+  for (const [name, z] of Object.entries((raw ?? {}) as Record<string, Record<string, unknown>>)) {
     zones[name] = {
       interfaces: strs(z?.interfaces),
       sources: strs(z?.sources),
@@ -28,27 +57,7 @@ export function toFirewallDetails(raw: unknown): FirewallDetails {
       trust: typeof z?.trust === 'string' ? z.trust : ''
     }
   }
-  const services: Record<string, FirewallService> = {}
-  for (const [name, v] of Object.entries((r.services ?? {}) as Record<string, Record<string, unknown> | null>)) {
-    if (!v) continue
-    services[name] = {
-      label: typeof v.label === 'string' ? v.label : name,
-      summary: typeof v.summary === 'string' ? v.summary : '',
-      risk: v.risk === 'low' || v.risk === 'high' ? v.risk : 'medium',
-      ports: Array.isArray(v.ports) ? strs(v.ports) : null
-    }
-  }
-  const connections = Array.isArray(r.connections)
-    ? (r.connections as Record<string, unknown>[]).filter((c) => typeof c?.device === 'string').map((c) => ({ name: String(c.name ?? ''), type: String(c.type ?? ''), device: String(c.device) }))
-    : null
-  return {
-    defaultZone: typeof r.default_zone === 'string' ? r.default_zone : '',
-    panicMode: r.panic_mode === true,
-    zones,
-    logDenied: typeof r.log_denied === 'string' ? r.log_denied : null,
-    services,
-    connections
-  }
+  return zones
 }
 
 /** ss -H -tulnp: one line per listening socket. Other users' programs aren't named (ss shows them to root only). */
@@ -284,4 +293,32 @@ export async function panic(on: unknown): Promise<SecurityOutcome> {
   await changes.forget((u) => u.kind === 'panic')
   activity.record('firewall', label, 'ok', res.changed ? undefined : 'It was already off.')
   return { ok: true, value: null }
+}
+
+/** Put a network in a zone, saved with its NetworkManager connection (Fedora Firewall GUI's zone assignment). It
+ * reverts by itself after 60 s unless kept: the new zone may not allow what the old one did. */
+export async function networkZone(req: unknown): Promise<SecurityOutcome> {
+  const r = (req ?? {}) as NetworkZone
+  if (typeof r.uuid !== 'string' || !changes.UUID.test(r.uuid) || typeof r.zone !== 'string' || (r.zone !== '' && !changes.NAME.test(r.zone))) return refuse('That isn’t a change Simple Manager makes.')
+  const why = await mayChange()
+  if (why) return refuse(why)
+  const d = await details()
+  const conn = d?.ok ? d.value.connections?.find((c) => c.uuid === r.uuid) : undefined
+  if (!conn) return refuse('That network isn’t connected now.')
+  const label = `Put “${conn.name}” in ${r.zone ? `zone “${r.zone}”` : 'the default zone'}`
+  let res: { changed: boolean; partial: boolean; previous?: unknown; problem?: unknown }
+  try {
+    res = await call('network.zone', { uuid: r.uuid, zone: r.zone }, 180_000)
+  } catch (e) {
+    activity.record('firewall', label, changes.outcome(e), (e as Error).message)
+    return changes.failed(e)
+  }
+  if (!res.changed) return { ok: true, value: null }
+  const previous = typeof res.previous === 'string' && (res.previous === '' || changes.NAME.test(res.previous)) ? res.previous : null
+  const note = res.partial && typeof res.problem === 'string' ? res.problem.slice(0, 300) : undefined
+  activity.record('firewall', label, note ? 'info' : 'ok', note ?? `Was ${previous ? `“${previous}”` : 'the default zone'}.`)
+  // The sidecar refuses to change a zone it couldn't put back, so previous is known
+  if (previous === null) return { ok: true, value: null }
+  const c = await changes.record({ module: 'firewall', key: `network:${r.uuid}`, title: `${conn.name} (${conn.device})`, label, note }, { kind: 'network-zone', uuid: r.uuid, zone: previous }, 60)
+  return { ok: true, value: c }
 }

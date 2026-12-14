@@ -117,8 +117,8 @@ describe('firewalld zones', () => {
   it('a running firewall with a trusted (ACCEPT) zone is only partly a protection', () => {
     const info = { firewall: { backend: 'firewalld', running: true } } as Parameters<typeof firewalldFinding>[0]
     expect(firewalldFinding(info, null)).toMatchObject({ status: 'protected' })
-    expect(firewalldFinding(info, { defaultZone: 'public', panicMode: false, logDenied: null, services: {}, connections: null, zones: { public: zone() } })).toMatchObject({ status: 'protected' })
-    expect(firewalldFinding(info, { defaultZone: 'public', panicMode: false, logDenied: null, services: {}, connections: null, zones: { trusted: zone({ target: 'ACCEPT', interfaces: ['wlan0'] }) } })).toMatchObject({
+    expect(firewalldFinding(info, { defaultZone: 'public', panicMode: false, logDenied: null, services: {}, connections: null, otherZones: {}, zones: { public: zone() } })).toMatchObject({ status: 'protected' })
+    expect(firewalldFinding(info, { defaultZone: 'public', panicMode: false, logDenied: null, services: {}, connections: null, otherZones: {}, zones: { trusted: zone({ target: 'ACCEPT', interfaces: ['wlan0'] }) } })).toMatchObject({
       status: 'attention',
       detail: expect.stringContaining('“trusted” lets every incoming connection in (on wlan0)')
     })

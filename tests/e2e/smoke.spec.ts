@@ -222,8 +222,8 @@ test('firewall: stop allowing a service, allow a port, panic mode, each reviewed
   // Main's handlers replaced, test-only: the real ones are covered by scripts/test-firewall-container.sh and the unit tests
   await app.evaluate(({ ipcMain }) => {
     type Change = { id: string; key: string; title: string; label: string; at: number; revertAt: number | null }
-    const g = globalThis as unknown as { sm: { calls: string[]; changes: Change[]; panic: boolean; services: string[]; ports: string[] } }
-    g.sm = { calls: [], changes: [], panic: false, services: ['ssh', 'mdns'], ports: [] }
+    const g = globalThis as unknown as { sm: { calls: string[]; changes: Change[]; panic: boolean; services: string[]; ports: string[]; zone: string } }
+    g.sm = { calls: [], changes: [], panic: false, services: ['ssh', 'mdns'], ports: [], zone: '' }
     const svc = (label: string, ports: string[]) => ({ label, summary: `${label} summary`, risk: 'medium', ports })
     const page = () => ({
       details: {
@@ -232,8 +232,9 @@ test('firewall: stop allowing a service, allow a port, panic mode, each reviewed
           defaultZone: 'public',
           panicMode: g.sm.panic,
           logDenied: 'off',
-          connections: [{ name: 'Home Wi-Fi', type: '802-11-wireless', device: 'wlp3s0' }],
-          services: { ssh: svc('SSH', ['22/tcp']), mdns: svc('mDNS', ['5353/udp']) },
+          connections: [{ name: 'Home Wi-Fi', type: '802-11-wireless', device: 'wlp3s0', uuid: '1733dc8a-d35e-4fd6-95e4-c5d9a8c36348', zone: g.sm.zone }],
+          services: { ssh: svc('SSH', ['22/tcp']), mdns: svc('mDNS', ['5353/udp']), 'samba-client': svc('Samba client', ['137/udp', '138/udp']) },
+          otherZones: { home: { interfaces: [], sources: [], target: 'default', services: ['samba-client', 'ssh'], ports: [], protocols: [], sourcePorts: [], forwardPorts: [], richRules: 0, description: 'For use in home areas.', trust: 'Trusting' } },
           zones: { public: { interfaces: ['wlp3s0'], sources: [], target: 'default', services: [...g.sm.services], ports: [...g.sm.ports], protocols: [], sourcePorts: [], forwardPorts: [], richRules: 0, description: 'For use in public areas.', trust: 'Low trust' } }
         }
       },
@@ -243,7 +244,14 @@ test('firewall: stop allowing a service, allow a port, panic mode, each reviewed
       unavailable: null,
       allServices: [{ name: 'http', label: 'Web server (HTTP)' }, { name: 'ssh', label: 'SSH' }]
     })
-    for (const c of ['firewall:page', 'firewall:change', 'firewall:panic', 'changes:keep', 'changes:undo']) ipcMain.removeHandler(c)
+    for (const c of ['firewall:page', 'firewall:change', 'firewall:panic', 'firewall:networkZone', 'changes:keep', 'changes:undo']) ipcMain.removeHandler(c)
+    ipcMain.handle('firewall:networkZone', (_e, c: { uuid: string; zone: string }) => {
+      g.sm.calls.push(`network ${c.zone}`)
+      const change = { id: 'n', key: `network:${c.uuid}`, title: 'Home Wi-Fi (wlp3s0)', label: `Put “Home Wi-Fi” in zone “${c.zone}”`, at: Date.now(), revertAt: Date.now() + 60_000 }
+      g.sm.zone = c.zone
+      g.sm.changes.unshift(change)
+      return { ok: true, value: change }
+    })
     ipcMain.handle('firewall:page', () => page())
     ipcMain.handle('firewall:change', (_e, c: { zone: string; op: string; service?: string; port?: string }) => {
       g.sm.calls.push(`${c.op} ${c.zone} ${c.service ?? c.port}`)
@@ -264,7 +272,7 @@ test('firewall: stop allowing a service, allow a port, panic mode, each reviewed
       return { ok: true, value: change }
     })
     ipcMain.handle('changes:keep', (_e, id) => void (g.sm.calls.push(`keep ${id}`), g.sm.changes.forEach((c) => c.id === id && (c.revertAt = null))))
-    ipcMain.handle('changes:undo', (_e, id) => (g.sm.calls.push(`undo ${id}`), (g.sm.changes = g.sm.changes.filter((c) => c.id !== id)), { ok: true, value: null }))
+    ipcMain.handle('changes:undo', (_e, id) => (g.sm.calls.push(`undo ${id}`), id === 'n' && (g.sm.zone = ''), (g.sm.changes = g.sm.changes.filter((c) => c.id !== id)), { ok: true, value: null }))
   })
   const calls = () => app.evaluate(() => (globalThis as unknown as { sm: { calls: string[] } }).sm.calls)
   const axe = async (what: string) => {
@@ -318,7 +326,24 @@ test('firewall: stop allowing a service, allow a port, panic mode, each reviewed
   await page.getByRole('button', { name: 'Turn off' }).click()
   await expect(page.getByRole('status', { name: 'Result' })).toHaveText('Panic mode is off: network traffic flows again.')
   await expect(banner).toHaveCount(0)
-  expect(await calls()).toEqual(['remove public ssh', 'keep c1', 'add public 8443/tcp', 'undo c3', 'panic true', 'panic false'])
+
+  // A network to another zone: what each lets in, side by side; then undone
+  const nets = page.getByRole('region', { name: 'Networks' })
+  await expect(nets).toContainText('The default zone (“public”)')
+  await nets.getByRole('button', { name: 'Change the zone of “Home Wi-Fi”…' }).click()
+  dialog = page.getByRole('dialog', { name: 'Change the zone of “Home Wi-Fi”' })
+  await expect(dialog.getByRole('button', { name: 'Change zone' })).toBeDisabled()
+  await expect(dialog).toContainText('“public”: mDNS')
+  await dialog.getByLabel('Zone').selectOption('home')
+  await expect(dialog).toContainText('“home”: Samba client, SSH')
+  await expect(dialog).toContainText('It goes back by itself after 60 seconds unless you keep it')
+  await axe('network zone')
+  await dialog.getByRole('button', { name: 'Change zone' }).click()
+  await expect(banner).toContainText(/Put “Home Wi-Fi” in zone “home” is done\. It reverts by itself in (59|60) s/)
+  await expect(nets).toContainText('Zone “home”')
+  await banner.getByRole('button', { name: 'Undo now' }).click()
+  await expect(nets).toContainText('The default zone (“public”)')
+  expect(await calls()).toEqual(['remove public ssh', 'keep c1', 'add public 8443/tcp', 'undo c3', 'panic true', 'panic false', 'network home', 'undo n'])
   await quit(app)
 })
 

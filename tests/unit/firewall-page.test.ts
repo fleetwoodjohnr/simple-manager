@@ -24,7 +24,8 @@ const details = toFirewallDetails({
     trusted: { interfaces: [], sources: ['10.0.0.0/8'], target: 'ACCEPT', services: [], ports: [], protocols: [], source_ports: [], forward_ports: [], rich_rules: 0 }
   },
   services: { 'dhcpv6-client': { label: 'DHCPv6 client', summary: 's', risk: 'low', ports: ['546/udp'] }, ssh: { label: 'SSH', summary: 's', risk: 'medium', ports: ['22/tcp'] } },
-  connections: [{ name: 'Home Wi-Fi', type: '802-11-wireless', uuid: 'u', device: 'wlp3s0' }, { name: 'x', type: 'y', device: 3 }]
+  connections: [{ name: 'Home Wi-Fi', type: '802-11-wireless', uuid: 'u', device: 'wlp3s0', zone: '' }, { name: 'x', type: 'y', device: 3 }],
+  others: { home: { interfaces: [], sources: [], target: 'default', services: ['samba-client'], ports: [], protocols: [], source_ports: [], forward_ports: [], rich_rules: 0, trust: 'Trusting', description: 'h' } }
 })
 
 describe('the Firewall page', () => {
@@ -74,7 +75,9 @@ describe('the Firewall page', () => {
   })
 
   it('keeps well-typed details and events only', () => {
-    expect(details.connections).toEqual([{ name: 'Home Wi-Fi', type: '802-11-wireless', device: 'wlp3s0' }])
+    // a NetworkManager id that isn't a UUID is never sent back for a change
+    expect(details.connections).toEqual([{ name: 'Home Wi-Fi', type: '802-11-wireless', device: 'wlp3s0', uuid: null, zone: '' }])
+    expect(details.otherZones.home).toMatchObject({ services: ['samba-client'], trust: 'Trusting', interfaces: [] })
     expect(details.zones.FedoraWorkstation.trust).toBe('Balanced')
     expect(details.logDenied).toBe('unicast')
     expect(toEvents({ total: 7, hourly: [1, -2, 'x', 6], top_ports: [['5353', 6, 'mDNS'], ['0', 1, null], 'bad'], limited: true })).toEqual({

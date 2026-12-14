@@ -140,6 +140,7 @@ function registerIpc() {
   handle('firewall:page', () => firewall.page())
   handle('firewall:change', (_e, c: unknown) => firewall.change(c))
   handle('firewall:panic', (_e, on: unknown) => firewall.panic(on))
+  handle('firewall:networkZone', (_e, c: unknown) => firewall.networkZone(c))
   handle('security:report', () => security.report())
   handle('security:fix', (_e, key: unknown) => (typeof key === 'string' ? security.fix(key) : { ok: false as const, cancelled: false, message: 'No finding given.' }))
   handle('changes:keep', (_e, id: unknown) => (typeof id === 'string' ? changes.keep(id) : undefined))

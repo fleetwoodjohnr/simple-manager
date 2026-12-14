@@ -105,6 +105,7 @@ def _firewalld_reads_quietly(callback):
              GLib.VariantType("((bba{ss}))"), Gio.DBusCallFlags.NONE, 5000, None, got)
 
 
+NO_PASSWORD = "No administrator password was given (the prompt was closed, or the password was wrong), so nothing changed."
 NEEDS_PASSWORD = "firewalld on this system shows its zone settings only after an administrator password, so they weren't read."
 
 
@@ -112,14 +113,16 @@ NEEDS_PASSWORD = "firewalld on this system shows its zone settings only after an
 def firewall_summary(_params, done):
     """firewalld as the Overview and the Firewall page show it: default zone, panic mode, logging, and for each active zone
     its interfaces, sources, settings and Fedora Firewall GUI's words for it; the services those zones allow, with their
-    ports (firewalld's definitions) and words; and NetworkManager's active connections (null if it can't be asked)."""
+    ports (firewalld's definitions) and words; the zones no network uses, the same way (for moving a network); and
+    NetworkManager's active connections with the zone each is saved with ("" for the default zone, null if unread),
+    or null if NetworkManager can't be asked."""
     from firewall_gui.backend.firewalld import FirewalldClient
     from firewall_gui.backend.networkmanager import NetworkManagerClient
     from firewall_gui.data.services_catalog import get_service_info
     from firewall_gui.data.zones_catalog import get_zone_info
 
     client = FirewalldClient()
-    out = {"zones": {}, "services": {}}
+    out = {"zones": {}, "others": {}, "services": {}}
     pending = {"n": 0, "failed": False}
 
     def fail(error):
@@ -141,7 +144,7 @@ def firewall_summary(_params, done):
             finish_one()
         return cb
 
-    def step(key=None, zone=None):
+    def step(key=None, zone=None, into="zones"):
         def cb(value, error):
             if pending["failed"]:
                 return
@@ -149,7 +152,7 @@ def firewall_summary(_params, done):
                 return fail(error)
             if zone is not None:
                 about = get_zone_info(zone)
-                out["zones"][zone].update(
+                out[into][zone].update(
                     target=value.get("target"),
                     description=value.get("description") or "",
                     trust=about.trust_label,  # its guidance describes the zone's defaults, not this zone: left out
@@ -170,6 +173,14 @@ def firewall_summary(_params, done):
                     out["zones"][name] = {"interfaces": sorted(members.get("interfaces", [])), "sources": sorted(members.get("sources", []))}
                     pending["n"] += 1
                     client.get_zone_settings(name, step(zone=name))
+                pending["n"] += 1
+                client.get_zones(step("all"))
+            elif key == "all":
+                for name in value:
+                    if name not in out["zones"]:
+                        out["others"][name] = {"interfaces": [], "sources": []}
+                        pending["n"] += 1
+                        client.get_zone_settings(name, step(zone=name, into="others"))
             else:
                 out[key] = value
             finish_one()
@@ -182,6 +193,9 @@ def firewall_summary(_params, done):
 
     def connections(conns, error):
         out["connections"] = None if error else [c for c in conns if c.get("device")]
+        for c in out["connections"] or []:
+            pending["n"] += 1
+            nm.get_connection_zone(c["uuid"], lambda zone, e, c=c: (c.update(zone=None if e else zone or ""), finish_one()))
         finish_one()
 
     def read():
@@ -190,8 +204,9 @@ def firewall_summary(_params, done):
         client.query_panic_mode(step("panic_mode"))
         client.get_log_denied(step("log_denied"))
         client.get_active_zones(step("active"))
-        NetworkManagerClient().get_active_connections(connections)
+        nm.get_active_connections(connections)
 
+    nm = NetworkManagerClient()
     client.connect_async(connected)
 
 
@@ -466,7 +481,7 @@ def _finished(done, error):
     from firewall_gui.backend.errors import PolkitAuthCancelled
 
     if isinstance(error, PolkitAuthCancelled):
-        return done(error=Error("cancelled", "No administrator password was given (the prompt was closed, or the password was wrong), so nothing changed."))
+        return done(error=Error("cancelled", NO_PASSWORD))
     if error is not None:
         return done(error=Error("failed", str(error) or type(error).__name__))
     done({"changed": True, "partial": False})
@@ -611,6 +626,112 @@ def firewall_panic(params, done):
         if error:
             return done(error=Error("unavailable", str(error)))
         fw.set_panic_mode(on, lambda ok, e: done({"changed": False, "partial": False}) if _settled(e) else _finished(done, e))
+
+    fw.connect_async(ready)
+
+
+NM_UUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+
+
+def _with_zone(settings, zone):
+    """A connection's settings (a{sa{sv}}, as GetSettings gave them) with connection.zone replaced, or removed for "".
+    The rest goes back as it came, with its D-Bus types; NetworkManager keeps the secrets it isn't sent."""
+    out = []
+    for i in range(settings.n_children()):
+        entry = settings.get_child_value(i)
+        name, props = entry.get_child_value(0), entry.get_child_value(1)
+        if name.get_string() == "connection":
+            kept = [props.get_child_value(j) for j in range(props.n_children()) if props.get_child_value(j).get_child_value(0).get_string() != "zone"]
+            if zone:
+                kept.append(GLib.Variant.new_dict_entry(GLib.Variant("s", "zone"), GLib.Variant("v", GLib.Variant("s", zone))))
+            props = GLib.Variant.new_array(GLib.VariantType("{sv}"), kept)
+        out.append(GLib.Variant.new_dict_entry(name, props))
+    return GLib.Variant.new_array(GLib.VariantType("{sa{sv}}"), out)
+
+
+@method("network.zone")
+def network_zone(params, done):
+    """Put a NetworkManager connection in a firewalld zone, or "" for firewalld's default zone, saved with the connection
+    (Fedora Firewall GUI's zone assignment). Through NetworkManager's D-Bus API rather than nmcli, so the password it
+    may ask (settings.modify.system: free for administrators at the computer) is kept for this process and the revert
+    a minute later asks for none. NetworkManager moves the network's interfaces itself; this checks that it did."""
+    from gi.repository import Gio
+    from firewall_gui.backend.firewalld import FirewalldClient
+    from firewall_gui.backend.networkmanager import NetworkManagerClient
+
+    uuid, zone = params.get("uuid"), params.get("zone")
+    if not (isinstance(uuid, str) and NM_UUID.match(uuid) and isinstance(zone, str) and (zone == "" or SERVICE_NAME.match(zone))):
+        return done(error=Error("bad-request", 'a connection UUID, and a zone or "" for the default zone'))
+    fw, bus = FirewalldClient(), Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+    state = {"tries": 0}
+
+    def nm(path, iface, name, args, reply, then, interactive=False):
+        def got(conn, res):
+            try:
+                r = conn.call_finish(res)
+            except GLib.Error as e:
+                if "PermissionDenied" in e.message:
+                    return done(error=Error("cancelled", NO_PASSWORD))
+                if "InvalidConnection" in e.message:
+                    return done(error=Error("bad-request", "NetworkManager has no such connection"))
+                return done(error=Error("failed", e.message))
+            then(r)
+        flags = Gio.DBusCallFlags.ALLOW_INTERACTIVE_AUTHORIZATION if interactive else Gio.DBusCallFlags.NONE
+        bus.call("org.freedesktop.NetworkManager", path, "org.freedesktop.NetworkManager." + iface, name, args,
+                 GLib.VariantType(reply), flags, 180_000, None, got)
+
+    def ready(error):
+        if error:
+            return done(error=Error("unavailable", str(error)))
+        fw.get_default_zone(lambda default, e: _finished(done, e) if e else fw.get_zones(lambda zones, e2: known(default, zones, e2)))
+
+    def known(default, zones, error):
+        if error:
+            return _finished(done, error)
+        if zone and zone not in zones:
+            return done(error=Error("bad-request", f"firewalld has no zone {zone!r}"))
+        state["want"] = zone or default
+        nm("/org/freedesktop/NetworkManager/Settings", "Settings", "GetConnectionByUuid", GLib.Variant("(s)", (uuid,)), "(o)",
+           lambda r: nm(r.unpack()[0], "Settings.Connection", "GetSettings", None, "(a{sa{sv}})", lambda s: got(r.unpack()[0], s.get_child_value(0))))
+
+    def got(path, settings):
+        con = settings.lookup_value("connection", GLib.VariantType("a{sv}"))
+        was = con.lookup_value("zone", GLib.VariantType("s")) if con else None
+        state["previous"] = was.get_string() if was else ""
+        if state["previous"] == zone:
+            return done({"changed": False, "partial": False, "previous": zone})
+        if state["previous"] and not SERVICE_NAME.match(state["previous"]):
+            return done(error=Error("failed", "The network's current zone has a name Simple Manager couldn't put back, so nothing changed."))
+        # 0x1: saved to disk, as nmcli connection modify does
+        nm(path, "Settings.Connection", "Update2", GLib.Variant.new_tuple(_with_zone(settings, zone), GLib.Variant("u", 1), GLib.Variant("a{sv}", {})),
+           "(a{sv})", lambda _r: NetworkManagerClient().get_active_connections(moved), interactive=True)
+
+    def moved(conns, error):
+        devices = sorted({c["device"] for c in conns or [] if c["uuid"] == uuid and c["device"]})
+        if error or not devices:
+            return done({"changed": True, "partial": False, "previous": state["previous"]})
+        left = {}
+
+        def check():
+            left.clear()
+            for d in devices:
+                fw.get_zone_of_interface(d, lambda a, e, d=d: one(d, a, e))
+            return False
+
+        def one(dev, actual, e):
+            left[dev] = None if not e and (actual == state["want"] or (not zone and actual == "")) else actual or "no zone"
+            if len(left) < len(devices):
+                return
+            wrong = {d: z for d, z in left.items() if z}
+            if not wrong:
+                return done({"changed": True, "partial": False, "previous": state["previous"]})
+            # NetworkManager tells firewalld a moment after it saves
+            state["tries"] += 1
+            if state["tries"] < 10:
+                return GLib.timeout_add(300, check)
+            done({"changed": True, "partial": True, "previous": state["previous"],
+                  "problem": "Saved for this network, but firewalld still has " + ", ".join(f"{d} in “{z}”" for d, z in wrong.items()) + ": it applies when the network next connects."})
+        check()
 
     fw.connect_async(ready)
 

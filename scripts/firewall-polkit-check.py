@@ -7,9 +7,12 @@ the automatic revert 60 seconds later, which runs while nobody may be at the scr
            password needs a local, active logind session, which the container doesn't have, so the fix still asks.)
 With "changes": the Firewall page's changes instead, in a sidecar of their own, so no earlier prompt is kept: one
 prompt for a change (its zone and service reads are free), none more for its undo or panic mode within a few minutes.
+With "network": a zone for a network (NetworkManager's connection "t7", in "work"), through NetworkManager's own
+polkit action: a wrong password changes nothing, the change asks once, and its revert 60 seconds later asks for none.
 Run by scripts/test-firewall-container.sh, never on the host.
-Usage: firewall-polkit-check.py <user password> server|desktop [changes]"""
+Usage: firewall-polkit-check.py <user password> server|desktop [changes|network]"""
 import os
+import subprocess
 import sys
 import time
 
@@ -40,6 +43,25 @@ if sys.argv[3:] == ["changes"]:
     done = [ask("firewall.change", zone="public", op="remove", port="990/tcp"), ask("firewall.panic", on=True), ask("firewall.panic", on=False)]
     check("its undo, and panic mode on and off, ask for none", all(x.get("result", {}).get("changed") is True for x in done) and answer["prompts"] == 1, (done, answer))
     finish(f"firewall page polkit check ({policy} policy)")
+    sys.exit(0)
+
+if sys.argv[3:] == ["network"]:
+    def saved(field="connection.zone"):
+        return subprocess.run(["nmcli", "-g", field, "connection", "show", "t7"], capture_output=True, text=True).stdout.strip()
+    uuid = saved("connection.uuid")
+    answer["password"] = "wrong"
+    r = ask("network.zone", uuid=uuid, zone="home")
+    check("wrong password: refused, nothing changed", r.get("error", {}).get("code") == "cancelled" and answer["prompts"] >= 1 and saved() == "work", (r, answer))
+    before = answer["prompts"]
+    answer["password"] = password
+    r = ask("network.zone", uuid=uuid, zone="home")
+    check("right password: saved with the network, its interface moved", r.get("result") == {"changed": True, "partial": False, "previous": "work"} and saved() == "home", r)
+    check("one password prompt", answer["prompts"] == before + 1, answer)
+    answer["password"] = ""  # a prompt from here on would go unanswered
+    time.sleep(60)
+    r = ask("network.zone", uuid=uuid, zone="work")
+    check("60 s later the revert asks for no password", r.get("result", {}).get("changed") is True and answer["prompts"] == before + 1 and saved() == "work", (r, answer))
+    finish("network zone polkit check")
     sys.exit(0)
 
 r = ask("security.firewall")

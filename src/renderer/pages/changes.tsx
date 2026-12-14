@@ -10,6 +10,7 @@ export const NO_PASSWORD = 'No administrator password was given (the prompt was 
 export function useChanges({ changes, load, busy, settled }: { changes: SecurityChange[]; load: () => Promise<{ changes: SecurityChange[] } | undefined>; busy: boolean; settled?: () => void }) {
   const [working, setWorking] = useState(false)
   const [said, setSaid] = useState<string | null>(null)
+  // Ticks while something counts down, so the page renders each second; the count itself reads the clock
   const [now, setNow] = useState(Date.now())
   const pending = changes.filter((c) => c.revertAt)
   // A change that reverts by itself: count down, and check again once it has
@@ -51,7 +52,7 @@ export function useChanges({ changes, load, busy, settled }: { changes: Security
       {pending.map((c) => (
         <div key={c.id} role="group" aria-label="Keep this change?" className="mb-3 flex flex-wrap items-center gap-3 rounded-lg border border-[var(--st-warn)] bg-panel p-3 text-[13px]">
           <p className="min-w-0 flex-1">
-            <b>{c.label}</b> is done. It reverts by itself in {Math.max(0, Math.ceil((c.revertAt! - now) / 1000))} s unless you keep it, in case it cut a connection you rely on.
+            <b>{c.label}</b> is done. It reverts by itself in {Math.max(0, Math.ceil((c.revertAt! - Date.now()) / 1000))} s unless you keep it, in case it cut a connection you rely on.
           </p>
           <Btn variant="primary" onClick={() => void window.simpleManager.keepChange(c.id).then(load)}>
             Keep

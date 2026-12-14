@@ -18,6 +18,7 @@ export const RANGES = ['1025-65535/tcp', '1025-65535/udp']
 // The sidecar checks these again, and that firewalld has the zone and the service
 export const NAME = /^[A-Za-z0-9][A-Za-z0-9_.+-]{0,63}$/
 export const PORT = /^(\d{1,5})(?:-(\d{1,5}))?\/(tcp|udp|sctp|dccp)$/
+export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export type Undo =
   /** A Security Center firewall fix: the sidecar's security.undo. */
@@ -27,6 +28,8 @@ export type Undo =
   | { kind: 'zone'; zone: string; op: 'add' | 'remove'; service?: string; port?: string }
   /** Panic mode: undone by turning it off. */
   | { kind: 'panic' }
+  /** A network's zone, saved with its NetworkManager connection: undone by putting the old one back ("" = default). */
+  | { kind: 'network-zone'; uuid: string; zone: string }
 
 interface Stored extends SecurityChange {
   undo: Undo
@@ -48,6 +51,8 @@ function validUndo(u: Undo | undefined): boolean {
       return typeof u.zone === 'string' && NAME.test(u.zone) && (u.op === 'add' || u.op === 'remove') && (typeof u.service === 'string' ? NAME.test(u.service) && u.port === undefined : typeof u.port === 'string' && PORT.test(u.port))
     case 'panic':
       return true
+    case 'network-zone':
+      return typeof u.uuid === 'string' && UUID.test(u.uuid) && typeof u.zone === 'string' && (u.zone === '' || NAME.test(u.zone))
     default:
       return false
   }
@@ -121,6 +126,7 @@ async function undo_(id: string, auto: boolean): Promise<SecurityOutcome> {
       // Up to 3 minutes: the system's password prompt, if it asks
       if (u.kind === 'firewall') await call('security.undo', { key: u.key, ...(u.ports ? { ports: u.ports } : {}) }, 180_000)
       else if (u.kind === 'zone') await call('firewall.change', { zone: u.zone, op: u.op === 'add' ? 'remove' : 'add', ...(u.service ? { service: u.service } : { port: u.port }) }, 180_000)
+      else if (u.kind === 'network-zone') await call('network.zone', { uuid: u.uuid, zone: u.zone }, 180_000)
       else await call('firewall.panic', { on: false }, 180_000)
     }
   } catch (e) {

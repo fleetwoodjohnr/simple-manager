@@ -7,7 +7,7 @@ set -eu
 cd "$(dirname "$0")/.."
 image=${SM_TEST_IMAGE:-registry.fedoraproject.org/fedora:45}
 podman run --rm --cap-add NET_ADMIN --cap-add NET_RAW --network private -v "$PWD/py:/src/py:ro,z" -v "$PWD/scripts:/src/scripts:ro,z" "$image" sh -euc '
-  dnf install -y -q firewalld python3-gobject dbus-daemon iproute polkit util-linux passwd procps-ng > /dev/null
+  dnf install -y -q firewalld python3-gobject dbus-daemon iproute polkit util-linux passwd procps-ng NetworkManager > /dev/null
   mkdir -p /run/dbus && dbus-daemon --system --fork
   /usr/lib/polkit-1/polkitd --no-debug > /dev/null 2>&1 &
   firewalld --nofork --nopid &
@@ -106,4 +106,33 @@ podman run --rm --cap-add NET_ADMIN --cap-add NET_RAW --network private -v "$PWD
   restored
   as_tester desktop changes
   restored
+
+  # A zone per network: saved with the NetworkManager connection, which moves its interface
+  NetworkManager --no-daemon > /tmp/nm.log 2>&1 &
+  for i in $(seq 30); do nmcli general status > /dev/null 2>&1 && break; sleep 1; done
+  nmcli con add type dummy ifname dummy7 con-name t7 ipv4.method manual ipv4.addresses 10.77.0.1/24 ipv6.method disabled connection.zone work > /dev/null
+  nmcli con add type wifi ifname wlan9 con-name w9 ssid test-net wifi-sec.key-mgmt wpa-psk wifi-sec.psk secret-for-the-test connection.autoconnect no > /dev/null
+  for i in $(seq 20); do [ "$(firewall-cmd --get-zone-of-interface=dummy7 2>&1)" = work ] && break; sleep 0.5; done
+  same "dummy7 starts in" "firewall-cmd --get-zone-of-interface=dummy7" "work"
+  u=$(nmcli -g connection.uuid con show t7); w=$(nmcli -g connection.uuid con show w9)
+  expectp network.zone "{\"uuid\":\"$u\",\"zone\":\"home\"}" "d[\"result\"] == {\"changed\": True, \"partial\": False, \"previous\": \"work\"}"
+  same "saved with the network" "nmcli -g connection.zone con show t7" "home"
+  same "dummy7 moved" "firewall-cmd --get-zone-of-interface=dummy7" "home"
+  same "its other settings kept" "nmcli -g ipv4.addresses con show t7" "10.77.0.1/24"
+  expectp network.zone "{\"uuid\":\"$u\",\"zone\":\"home\"}" "d[\"result\"][\"changed\"] is False"
+  expectp network.zone "{\"uuid\":\"$u\",\"zone\":\"\"}" "d[\"result\"] == {\"changed\": True, \"partial\": False, \"previous\": \"home\"}"
+  same "the default zone: nothing saved" "nmcli -g connection.zone con show t7" ""
+  same "dummy7 in the default zone" "firewall-cmd --get-zone-of-interface=dummy7" "public"
+  expectp network.zone "{\"uuid\":\"$u\",\"zone\":\"work\"}" "d[\"result\"][\"previous\"] == \"\""
+  # a saved Wi-Fi password survives: NetworkManager keeps the secrets it is not sent
+  expectp network.zone "{\"uuid\":\"$w\",\"zone\":\"home\"}" "d[\"result\"] == {\"changed\": True, \"partial\": False, \"previous\": \"\"}"
+  same "Wi-Fi password kept" "nmcli -s -g 802-11-wireless-security.psk con show w9" "secret-for-the-test"
+  same "Wi-Fi network in" "nmcli -g connection.zone con show w9" "home"
+  for bad in "{\"uuid\":\"$u\",\"zone\":\"nosuch\"}" "{\"uuid\":\"00000000-0000-0000-0000-000000000000\",\"zone\":\"home\"}" "{\"uuid\":\"$u\",\"zone\":\"--all\"}" "{\"uuid\":\"$u;x\",\"zone\":\"home\"}" "{\"uuid\":\"$u\"}"; do
+    expectp network.zone "$bad" "d[\"error\"][\"code\"] == \"bad-request\""
+  done
+  echo "network zone test (as root) passed"
+  as_tester desktop network
+  same "after the zone change and revert by tester" "nmcli -g connection.zone con show t7" "work"
+  same "dummy7 back in" "firewall-cmd --get-zone-of-interface=dummy7" "work"
 '

@@ -152,7 +152,11 @@ export interface FirewallDetails {
   logDenied: string | null
   services: Record<string, FirewallService>
   /** NetworkManager's active connections; null if it couldn't be asked. */
-  connections: { name: string; type: string; device: string }[] | null
+  /** uuid: null when NetworkManager's id didn't look like one. zone: the zone saved with the connection, "" for the
+   * default zone, null when it couldn't be read. */
+  connections: { name: string; type: string; device: string; uuid: string | null; zone: string | null }[] | null
+  /** Zones no network or source uses now, read the same way: what a network moved there would get. */
+  otherZones: Record<string, FirewallZone>
 }
 
 /** A program waiting for connections (ss), and whether other computers can reach it through the firewall. */
@@ -184,6 +188,12 @@ export interface ZoneChange {
   service?: string
   /** "8443/tcp", "990-995/tcp". */
   port?: string
+}
+
+/** A network (a NetworkManager connection) put in a firewalld zone; "" for the default zone. */
+export interface NetworkZone {
+  uuid: string
+  zone: string
 }
 
 export interface FirewallPage {
@@ -557,6 +567,7 @@ export interface SimpleManagerApi {
   firewallPage(): Promise<FirewallPage>
   firewallChange(change: ZoneChange): Promise<SecurityOutcome>
   firewallPanic(on: boolean): Promise<SecurityOutcome>
+  firewallNetworkZone(change: NetworkZone): Promise<SecurityOutcome>
   /** Asks for the administrator password, then reads the nftables ruleset (installed rpm/deb only). */
   firewallCheckNft(): Promise<Checked<NftState>>
   /** The Security Center's checks: read-only, a few seconds. */
