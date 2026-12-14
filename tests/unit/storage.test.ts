@@ -2,7 +2,7 @@
 // made again before anything is moved.
 import { spawn } from 'node:child_process'
 import { EventEmitter } from 'node:events'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -65,8 +65,10 @@ const storage = await import('../../src/main/storage')
 
 // A program named like a browser, so its cache counts as in use
 const bin = mkdtempSync(path.join(os.tmpdir(), 'sm-bin-'))
-copyFileSync('/bin/sleep', path.join(bin, 'firefox'))
-const firefox = spawn(path.join(bin, 'firefox'), ['60'], { stdio: 'ignore' })
+// A script: its process is named after its file (a copied /bin/sleep may be a multi-call coreutils that exits when
+// called by another name)
+writeFileSync(path.join(bin, 'firefox'), '#!/bin/sh\nwhile :; do sleep 1; done\n', { mode: 0o755 })
+const firefox = spawn(path.join(bin, 'firefox'), [], { stdio: 'ignore' })
 afterAll(() => {
   firefox.kill()
   rmSync(home, { recursive: true, force: true })
