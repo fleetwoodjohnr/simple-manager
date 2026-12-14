@@ -732,6 +732,13 @@ test('automatic updates: a signed AppImage update installs by itself; a new majo
   await page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: /^Updates/ }).click()
   await page.getByRole('button', { name: /^SmMajor/ }).click({ timeout: 300_000 })
   await expect(page.getByText('It is a new major version, or one Simple Manager can’t compare: approve it yourself.')).toBeVisible()
+  // A slow save (on CI main was still busy with the runner) mustn't make the box spring back: settings are shown at
+  // once. Wraps the app's own handler (sender check included) through Electron's internal map, test-only.
+  await app.evaluate(({ ipcMain }) => {
+    const h = (ipcMain as unknown as { _invokeHandlers: Map<string, (...a: unknown[]) => unknown> })._invokeHandlers.get('settings:set')!
+    ipcMain.removeHandler('settings:set')
+    ipcMain.handle('settings:set', async (...a) => { await new Promise((r) => setTimeout(r, 1500)); return h(...a) })
+  })
   await page.getByRole('checkbox', { name: 'I’ll update SmMajor myself' }).check()
   await expect.poll(async () => (await page.evaluate(() => window.simpleManager.settingsGet())).autoExcept).toEqual([expect.stringMatching(/SmMajor|appimage:/)])
   await app.close()
