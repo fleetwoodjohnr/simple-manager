@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Install**: drop an RPM, deb or AppImage on the dialog, or give its https download address (every redirect must stay on https; at most 4 GiB). Like a file you choose, it is shown with its SHA-256 to compare with the publisher's, and history says where it came from.
 - **Install**: the Simple Suite list says it is looking for installed apps while it does (about 5 s), and says why if it can't be listed, instead of staying blank.
 
 ## 0.4.0 — 2026-12-13 (beta)

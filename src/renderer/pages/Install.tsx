@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { InstallCatalogEntry, InstallLookup, InstallPlan } from '../../shared/ipc-types'
+import type { Checked, InstallCatalogEntry, InstallLookup, InstallPlan } from '../../shared/ipc-types'
 import { Btn, Field, Modal, Segmented, cx, inputCls } from '../ui'
 import { Loader2 } from 'lucide-react'
 
@@ -10,6 +10,8 @@ export function InstallDialog({ open, onOpenChange, onInstalled }: { open: boole
   const [from, setFrom] = useState<'suite' | 'github' | 'file'>('suite')
   const [suite, setSuite] = useState<InstallCatalogEntry[] | string | null>(null) // string: why it couldn't be read
   const [repo, setRepo] = useState('')
+  const [url, setUrl] = useState('')
+  const [over, setOver] = useState(false)
   const [pattern, setPattern] = useState('')
   const [found, setFound] = useState<InstallLookup | null>(null)
   const [sure, setSure] = useState(false)
@@ -41,14 +43,16 @@ export function InstallDialog({ open, onOpenChange, onInstalled }: { open: boole
     if (!res.ok) return setMessage({ ok: false, text: res.message })
     setPlan(res.value)
   }
-  const chooseFile = async () => {
-    setBusy('Reading the file…')
+  const fromFile = async (what: string, get: () => Promise<Checked<InstallPlan | null>>) => {
+    setBusy(what)
     setMessage(null)
-    const res = await window.simpleManager.installChooseFile()
+    const res = await get()
     setBusy(null)
     if (!res.ok) return setMessage({ ok: false, text: res.message })
     if (res.value) setPlan(res.value)
   }
+  const chooseFile = () => fromFile('Reading the file…', () => window.simpleManager.installChooseFile())
+  const download = () => url.trim() && !busy && void fromFile('Downloading…', () => window.simpleManager.installFromUrl(url))
   const go = async () => {
     setBusy('Installing…')
     const res = await window.simpleManager.installRun(plan!.token)
@@ -107,10 +111,31 @@ export function InstallDialog({ open, onOpenChange, onInstalled }: { open: boole
             <Segmented label="Install from" value={from} onChange={(v) => (setFrom(v), setMessage(null))} options={[{ value: 'suite', label: 'Simple Suite' }, { value: 'github', label: 'A GitHub project' }, { value: 'file', label: 'A file' }]} />
             {from === 'file' ? (
               <section aria-label="From a file" className="space-y-3">
-                <p className="text-text-2">An RPM or deb package, or an AppImage, that you downloaded yourself. Simple Manager can’t check where it came from, so get it from the app’s own website.</p>
-                <Btn onClick={() => void chooseFile()} disabled={!!busy}>
-                  Choose a file…
-                </Btn>
+                <p className="text-text-2">An RPM or deb package, or an AppImage, from the app’s own website. Simple Manager can’t check where it came from.</p>
+                <div
+                  onDragOver={(e) => (e.preventDefault(), setOver(true))}
+                  onDragLeave={() => setOver(false)}
+                  onDrop={(e) => {
+                    e.preventDefault()
+                    setOver(false)
+                    const f = e.dataTransfer.files[0]
+                    if (f && !busy) void fromFile('Reading the file…', () => window.simpleManager.installDropFile(f))
+                  }}
+                  className={cx('flex items-center gap-3 rounded-lg border border-dashed p-4', over ? 'border-accent bg-accent-soft' : 'border-border')}
+                >
+                  <Btn onClick={() => void chooseFile()} disabled={!!busy}>
+                    Choose a file…
+                  </Btn>
+                  <span className="text-text-2">or drop it here</span>
+                </div>
+                <Field label="Or its download address" hint="https only. It is downloaded, then you see what installing it does.">
+                  <div className="flex gap-2">
+                    <input className={inputCls} value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://" onKeyDown={(e) => e.key === 'Enter' && download()} />
+                    <Btn onClick={() => download()} disabled={!url.trim() || !!busy}>
+                      Download
+                    </Btn>
+                  </div>
+                </Field>
               </section>
             ) : from === 'suite' && suite === null ? (
               <p role="status" className="flex items-center gap-2 text-text-2">

@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { SimpleManagerApi } from '../shared/ipc-types'
 
 const api: SimpleManagerApi = {
@@ -32,6 +32,9 @@ const api: SimpleManagerApi = {
   installPlan: (q: unknown) => ipcRenderer.invoke('install:plan', q),
   installRun: (token: unknown) => ipcRenderer.invoke('install:run', token),
   installChooseFile: () => ipcRenderer.invoke('install:choose-file'),
+  // Pages can't see a dropped file's path; only this file is read, and main copies it before reading it
+  installDropFile: (file: File) => ipcRenderer.invoke('install:drop-file', webUtils.getPathForFile(file)),
+  installFromUrl: (url: string) => ipcRenderer.invoke('install:from-url', url),
   githubSetToken: (token: unknown) => ipcRenderer.invoke('github:set-token', token),
   activityList: () => ipcRenderer.invoke('activity:list'),
   activityExport: (format) => ipcRenderer.invoke('activity:export', format),

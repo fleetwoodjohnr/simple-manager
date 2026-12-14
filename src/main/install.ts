@@ -9,6 +9,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { Checked, InstallCatalogEntry, InstallLookup, InstallPlan, UpdatePlanPackage } from '../shared/ipc-types'
 import * as activity from './activity'
+import * as custom from './custom'
 import { inventory } from './apps'
 import * as github from './github'
 import { call } from './sidecar'
@@ -113,19 +114,61 @@ export async function chooseFile(win: BrowserWindow | null): Promise<Checked<Ins
   const pick = await (win ? dialog.showOpenDialog(win, opts) : dialog.showOpenDialog(opts))
   const src = pick.filePaths[0]
   if (pick.canceled || !src) return { ok: true, value: null }
-  const name = path.basename(src)
+  return fromPath(src)
+}
+
+/** A file dropped on the dialog. Like a chosen one, it is copied into Simple Manager's folder before anything reads it. */
+export async function dropFile(src: unknown): Promise<Checked<InstallPlan>> {
+  if (process.platform !== 'linux') return { ok: false, message: 'Installing a file is only available on Linux so far.' }
+  if (typeof src !== 'string' || !path.isAbsolute(src)) return { ok: false, message: 'Only a file from this computer can be dropped here.' }
+  return fromPath(src)
+}
+
+const kind = (name: string): { how: How; ext: string } | null => {
   const ext = path.extname(name).toLowerCase()
-  const how: How | null = ext === '.rpm' || ext === '.deb' ? 'packagekit' : ext === '.appimage' ? 'appimage' : null
-  if (!how) return { ok: false, message: `${name} isn’t an RPM or deb package or an AppImage.` }
-  // The extension in lower case: the sidecar takes only .rpm and .deb
-  const copy = path.join(github.downloads(), `${randomUUID().slice(0, 8)}-${name.slice(0, -ext.length).replace(/[^A-Za-z0-9._+-]/g, '_')}${ext}`)
+  return ext === '.rpm' || ext === '.deb' ? { how: 'packagekit', ext } : ext === '.appimage' ? { how: 'appimage', ext } : null
+}
+/** Where a file is kept until it is installed: the extension in lower case (the sidecar takes only .rpm and .deb). */
+const keep = (name: string, ext: string) => path.join(github.downloads(), `${randomUUID().slice(0, 8)}-${name.slice(0, -ext.length).replace(/[^A-Za-z0-9._+-]/g, '_')}${ext}`)
+const unchecked = (sha256: string) => `Simple Manager can’t check where it came from: if its publisher gives a SHA-256 checksum, compare it with ${sha256}.`
+
+async function fromPath(src: string): Promise<Checked<InstallPlan>> {
+  const name = path.basename(src)
+  const k = kind(name)
+  if (!k) return { ok: false, message: `${name} isn’t an RPM or deb package or an AppImage.` }
+  const copy = keep(name, k.ext)
   try {
     if (!(await fs.stat(src)).isFile()) return { ok: false, message: `${name} isn’t a file.` }
     await fs.mkdir(github.downloads(), { recursive: true, mode: 0o700 })
     await fs.copyFile(src, copy)
     await fs.chmod(copy, 0o600)
     const sha256 = await github.sha256Of(copy)
-    return { ok: true, value: await prepare(copy, name, sha256, 'nothing (you chose it)', how, null, `You chose ${src}. Simple Manager can’t check where it came from: if its publisher gives a SHA-256 checksum, compare it with ${sha256}.`) }
+    return { ok: true, value: await prepare(copy, name, sha256, `a file you chose (${src})`, k.how, null, `You chose ${src}. ${unchecked(sha256)}`) }
+  } catch (e) {
+    await fs.rm(copy, { force: true })
+    return { ok: false, message: (e as Error).message }
+  }
+}
+
+/** A file at an https address the user gave: downloaded over https only (every redirect too), at most 4 GiB. */
+export async function fromUrl(input: unknown): Promise<Checked<InstallPlan>> {
+  if (process.platform !== 'linux') return { ok: false, message: 'Installing a file is only available on Linux so far.' }
+  let url: URL
+  let name: string
+  try {
+    url = new URL(String(input ?? '').trim())
+    name = decodeURIComponent(url.pathname.split('/').pop() ?? '')
+  } catch {
+    return { ok: false, message: 'That isn’t a web address.' }
+  }
+  if (url.protocol !== 'https:') return { ok: false, message: 'Only https addresses are used, so nothing can change the file on its way.' }
+  const k = kind(name)
+  // ponytail: the name comes from the address only; a Content-Disposition name isn't read
+  if (!k) return { ok: false, message: `The address doesn’t end in an RPM or deb package or an AppImage file name (${name || 'none'}).` }
+  const copy = keep(name, k.ext)
+  try {
+    const got = await github.saveDownload(await custom.get(url.href), name, 4 * 1024 ** 3, copy)
+    return { ok: true, value: await prepare(copy, name, got.sha256, `downloaded from ${url.href}`, k.how, null, `Downloaded from ${url.href}. ${unchecked(got.sha256)}`) }
   } catch (e) {
     await fs.rm(copy, { force: true })
     return { ok: false, message: (e as Error).message }
@@ -199,7 +242,7 @@ export async function run(token: unknown): Promise<Checked<{ name: string; messa
     }
     const tracked = !!(repo && appId)
     if (repo && appId) await github.track({ repo, appId, name, channel: p.channel, pattern: p.pattern, version: null })
-    activity.record('applications', `Installed ${name}`, 'ok', repo ? `${file} from github.com/${repo}, checked against ${p.plan.by}` : `${file}, a file you chose (SHA-256 ${p.sha256})`)
+    activity.record('applications', `Installed ${name}`, 'ok', repo ? `${file} from github.com/${repo}, checked against ${p.plan.by}` : `${file}, ${p.plan.by} (SHA-256 ${p.sha256})`)
     const why = repo && !tracked ? ' Its updates aren’t checked: it installs no app or command that Simple Manager lists.' : ''
     return { ok: true, value: { name, message: `${name} is installed${tracked ? ', and its updates are checked under Updates' : ''}.${why}` } }
   } catch (e) {

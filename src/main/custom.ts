@@ -60,7 +60,7 @@ const store = (s: CustomSource[]) => atomicWrite(FILE(), JSON.stringify(s, null,
 
 /** GET over https only, with no cookies and no token. Each redirect is checked before it is followed: net.fetch's
  * Response keeps the first address as its url, and it refuses manual redirects outright. */
-function get(url: string): Promise<Response> {
+export function get(url: string): Promise<Response> {
   if (!https(url)) return Promise.reject(new Error(`${url} isn’t an https address.`))
   return new Promise((resolve, reject) => {
     const req = net.request({ url, redirect: 'manual', credentials: 'omit', cache: 'no-store' })

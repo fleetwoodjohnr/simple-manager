@@ -203,9 +203,10 @@ export interface InstallLookup {
 /** The reviewed install: the file was downloaded and checked already. */
 export interface InstallPlan {
   token: string
-  /** null: a file the user chose */
+  /** null: a file the user chose, dropped, or gave the address of */
   repo: string | null
   file: string
+  /** What checked it (GitHub), or where the file came from */
   by: string
   how: 'packagekit' | 'appimage'
   packages: UpdatePlanPackage[]
@@ -448,6 +449,10 @@ export interface SimpleManagerApi {
   installLookup(q: { repo: string; channel?: 'stable' | 'beta'; pattern?: string }): Promise<Checked<InstallLookup>>
   installPlan(q: { repo: string; channel?: 'stable' | 'beta'; pattern?: string; sure?: boolean; tag?: string; file?: string }): Promise<Checked<InstallPlan>>
   installChooseFile(): Promise<Checked<InstallPlan | null>>
+  /** A file dropped on the dialog (its path is read in the preload) */
+  installDropFile(file: File): Promise<Checked<InstallPlan>>
+  /** An https address of an RPM, deb or AppImage */
+  installFromUrl(url: string): Promise<Checked<InstallPlan>>
   installRun(token: string): Promise<Checked<{ name: string; message: string }>>
   /** Keeps a token for private projects (null removes it); write-only: it is never sent back. */
   githubSetToken(token: string | null): Promise<Checked<GithubTokenStatus>>
