@@ -6,7 +6,13 @@ set -eu
 cd "$(dirname "$0")/.."
 work=$(mktemp -d "${TMPDIR:-/tmp}/sm-rehearsal.XXXXXX")
 cp src/main/update-keys.ts "$work/update-keys.ts"
-restore() { cp "$work/update-keys.ts" src/main/update-keys.ts; rm -rf "$work"; }
+restore() {
+  cp "$work/update-keys.ts" src/main/update-keys.ts
+  rm -rf "$work"
+  # Leave no package that trusts the throwaway key behind, also when a test failed.
+  npm run build > /dev/null
+  npx electron-builder --linux dir --publish never > /dev/null
+}
 trap restore EXIT
 node scripts/release-meta.ts keygen "$work/key" > /dev/null
 node -e '
@@ -17,7 +23,4 @@ npm run build > /dev/null
 npx electron-builder --linux dir --publish never > /dev/null
 cp "$work/update-keys.ts" src/main/update-keys.ts
 SM_REHEARSAL_KEY="$work/key/release.key" SM_PACKAGED="$PWD/release/linux-unpacked/simple-manager" xvfb-run -a npx playwright test tests/e2e/update.spec.ts
-# Leave no package that trusts the throwaway key behind.
-npm run build > /dev/null
-npx electron-builder --linux dir --publish never > /dev/null
-echo "Rehearsal passed; release/linux-unpacked was rebuilt with the real key only."
+echo "Rehearsal passed; release/linux-unpacked is now rebuilt with the real key only."
