@@ -26,6 +26,7 @@ export const RANGES = ['1025-65535/tcp', '1025-65535/udp']
 // The sidecar checks these again, and that firewalld has the zone and the service
 export const NAME = /^[A-Za-z0-9][A-Za-z0-9_.+-]{0,63}$/
 export const PORT = /^(\d{1,5})(?:-(\d{1,5}))?\/(tcp|udp|sctp|dccp)$/
+export const UNIT = /^[A-Za-z0-9@._:-]{1,200}\.(service|timer|socket)$/
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 /** A NetworkManager connection's own DNS, as the sidecar's network.dns takes and returns it. */
@@ -57,6 +58,10 @@ export type Undo =
   | { kind: 'hardening'; verb: 'dns-level' | 'crypto-level' | 'local-names'; value: string }
   /** A network's own DNS, as it was: undone by setting it back. */
   | { kind: 'network-dns'; uuid: string; dns: NetworkDns }
+  /** A login app turned off in your autostart folder: what was written, and the file before (null: there was none). */
+  | { kind: 'autostart'; id: string; wrote: string; original: string | null }
+  /** A service of yours disabled: undone by enabling it again. */
+  | { kind: 'user-unit'; unit: string }
 
 interface Stored extends SecurityChange {
   undo: Undo
@@ -84,6 +89,10 @@ function validUndo(u: Undo | undefined): boolean {
       return typeof u.uuid === 'string' && UUID.test(u.uuid) && validDns(u.dns)
     case 'network-zone':
       return typeof u.uuid === 'string' && UUID.test(u.uuid) && typeof u.zone === 'string' && (u.zone === '' || NAME.test(u.zone))
+    case 'autostart':
+      return typeof u.id === 'string' && /^[A-Za-z0-9][A-Za-z0-9 _.+@-]{0,200}\.desktop$/.test(u.id) && typeof u.wrote === 'string' && u.wrote.length < 65536 && (u.original === null || (typeof u.original === 'string' && u.original.length < 65536))
+    case 'user-unit':
+      return typeof u.unit === 'string' && UNIT.test(u.unit)
     default:
       return false
   }
@@ -92,7 +101,7 @@ function valid(c: unknown): c is Stored {
   const o = c as Stored
   return (
     typeof o?.id === 'string' && typeof o.key === 'string' && typeof o.title === 'string' && typeof o.label === 'string' && typeof o.at === 'number' &&
-    (o.note === undefined || typeof o.note === 'string') && (o.module === undefined || ['security', 'firewall', 'network', 'privacy'].includes(o.module)) && validUndo(o.undo)
+    (o.note === undefined || typeof o.note === 'string') && (o.module === undefined || ['security', 'firewall', 'network', 'privacy', 'startup'].includes(o.module)) && validUndo(o.undo)
   )
 }
 async function load(): Promise<Stored[]> {
@@ -151,7 +160,11 @@ async function undo_(id: string, auto: boolean): Promise<SecurityOutcome> {
   const u = c.undo
   try {
     if (u.kind === 'gsettings') await setGs(u.name, u.value)
-    else {
+    else if (u.kind === 'autostart') await (await import('./startup')).restoreAutostart(u.id, u.wrote, u.original)
+    else if (u.kind === 'user-unit') {
+      const r = await runTool('systemctl', ['--user', 'enable', '--', u.unit], { timeoutMs: 15_000 })
+      if (r?.code !== 0) throw new Error(r?.stderr.trim() || 'systemctl isn’t available.')
+    } else {
       const info = await detect()
       if (!info.install.privileged) throw new Error(info.install.reason)
       // Up to 3 minutes: the system's password prompt, if it asks

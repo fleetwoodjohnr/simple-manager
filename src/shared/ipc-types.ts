@@ -251,6 +251,51 @@ export interface PerfAdvice {
   notChecked: string[]
 }
 
+/** can-turn-off: offered, reversible, no password. protected: breaks something if off. review: shown, not offered. */
+export type StartupVerdict = 'can-turn-off' | 'protected' | 'review'
+
+export interface LoginApp {
+  /** The entry's file name, which user and system entries are matched by. */
+  id: string
+  name: string
+  comment: string | null
+  command: string | null
+  from: string
+  file: string
+  on: boolean
+  verdict: StartupVerdict
+  why: string
+  /** Turned off from here, so it can be restored under Changes made here. */
+  changedHere: boolean
+}
+
+export interface UnitInfo {
+  unit: string
+  description: string
+  state: string
+  trigger: string
+  memory: number | null
+  package: string | null
+  file: string | null
+  verdict: StartupVerdict
+  why: string
+  changedHere: boolean
+  /** systemd-analyze blame: how long it took to start this boot (services start side by side). */
+  startSeconds?: number | null
+}
+
+export interface StartupStatus {
+  unavailable: string | null
+  /** systemd-analyze's total, e.g. "48.650s". */
+  boot: string | null
+  loginApps: LoginApp[]
+  userServices: UnitInfo[] | null
+  systemServices: UnitInfo[] | null
+  timers: { unit: string; activates: string | null; next: number | null; last: number | null }[]
+  userTimers: { unit: string; activates: string | null; next: number | null; last: number | null }[]
+  notChecked: string[]
+}
+
 export type Outcome = 'ok' | 'failed' | 'cancelled' | 'info'
 
 /** A read that can fail with a reason worth showing. */
@@ -853,6 +898,9 @@ export interface SimpleManagerApi {
   perfAdvice(): Promise<PerfAdvice>
   powerProfiles(): Promise<PowerProfiles | null>
   powerSetProfile(profile: string): Promise<SecurityOutcome>
+  startupStatus(): Promise<StartupStatus & { changes: SecurityChange[] }>
+  /** Turns off a login app (Hidden=true in your autostart folder) or disables a service of yours (systemctl --user). */
+  startupTurnOff(item: { kind: 'login' | 'user-unit'; id: string }): Promise<SecurityOutcome>
   privacySet(change: { name: PrivacyName; on: boolean }): Promise<SecurityOutcome>
   /** Asks for the administrator password, then reads the nftables ruleset (installed rpm/deb only). */
   firewallCheckNft(): Promise<Checked<NftState>>

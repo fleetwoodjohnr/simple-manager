@@ -13,6 +13,7 @@ import * as dns from './dns'
 import * as privacy from './privacy'
 import * as hardware from './hardware'
 import * as performance from './performance'
+import * as startup from './startup'
 import * as kev from './kev'
 import * as hardening from './hardening'
 import * as firewall from './firewall'
@@ -164,6 +165,8 @@ function registerIpc() {
   handle('perf:advice', () => performance.advice())
   handle('power:profiles', () => performance.powerProfiles())
   handle('power:set', (_e, p: unknown) => performance.setPowerProfile(p))
+  handle('startup:status', async () => ({ ...(await startup.status()), changes: (await changes.list()).filter((c) => /^(autostart|user-unit):/.test(c.key)) }))
+  handle('startup:turn-off', (_e, item: unknown) => startup.turnOff(item))
   handle('security:report', () => security.report())
   handle('security:fix', (_e, key: unknown) => (typeof key === 'string' ? security.fix(key) : { ok: false as const, cancelled: false, message: 'No finding given.' }))
   handle('changes:keep', (_e, id: unknown) => (typeof id === 'string' ? changes.keep(id) : undefined))

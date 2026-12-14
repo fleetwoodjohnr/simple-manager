@@ -87,5 +87,6 @@ Status: ✅ done · ⬜ planned (milestone).
 | Universal update engine, GitHub/custom providers, install wizard | ⬜ M4 |
 | Hardware and drive health | ✅ M6 |
 | Performance monitor, processes, power profiles | ✅ M6 |
+| Startup items and services | ✅ M6 |
 | Cleanup engine, storage analysis | ⬜ M6 |
 | Recommendation engine, checkup, troubleshooting, automation | ⬜ M8 |

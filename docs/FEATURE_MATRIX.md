@@ -46,7 +46,7 @@ Legend: **✅ Implemented** (tested on that platform) · **🧪 Implemented, CI-
 | Storage & Cleanup | ⬜ M6 | ⬜ M6 | ⬜ M6 |
 | Performance | ✅ live processor (per core, speed, temperature, throttling), memory, swap and pressure, drives (rates, busy, latency), network, AMD graphics, battery power, with 1–15 minute graphs; processes (details, the package that installed each, its connections; ending and lowering priority for your own); power profiles (power-profiles-daemon, tuned-ppd); advice from measurements (memory pressure, free space, crashes, profile on battery, throttling, busy background programs) | 🧪 processor per core and memory only | 🧪 processor per core and memory only |
 | Hardware | ✅ 👁 drive health (udisks2's SMART data, NVMe and SATA, no password), TRIM, battery health, charge rate and time left, temperatures, processor, memory, graphics, firmware, TPM, virtualization, displays, network adapters, USB, sound, Bluetooth | 🧪 processor and memory only | 🧪 processor and memory only |
-| Startup & Services | ⬜ M6 | ⬜ M6 | ⬜ M6 |
+| Startup & Services | ✅ login apps (XDG autostart: turned off with a Hidden=true entry in your folder, restorable), your systemd user services (disable/enable), system services and timers 👁, start-up time; the desktop's own parts protected, unknown items review-only | ⬜ listed as not read | ⬜ listed as not read |
 | Desktop & Customization | ⬜ M7 (GNOME first) | ⬜ M7 | ⬜ M7 |
 | Backup & Recovery | ⬜ M8 | ⬜ M8 | ⬜ M8 |
 | Troubleshooting | ⬜ M8 | ⬜ M8 | ⬜ M8 |

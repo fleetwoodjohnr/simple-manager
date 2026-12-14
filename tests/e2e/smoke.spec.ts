@@ -286,6 +286,57 @@ test('performance: a process of yours ended after review; the power profile swit
   }
 })
 
+test('startup: read-only on every system; each item says whether turning it off is appropriate', async () => {
+  const { app, page } = await launch()
+  await nav(page, 'Startup & Services').click()
+  const s = await page.evaluate(() => window.simpleManager.startupStatus())
+  const seen = JSON.stringify({ unavailable: s.unavailable, apps: s.loginApps.length, user: s.userServices?.length, system: s.systemServices?.length })
+  if (process.platform !== 'linux') expect(s.unavailable, seen).not.toBeNull()
+  else {
+    const apps = page.getByRole('list', { name: 'Login apps' })
+    if (s.loginApps.length) await expect(apps.getByRole('listitem')).toHaveCount(s.loginApps.length)
+    for (const a of s.loginApps) expect(a.why.length, a.id).toBeGreaterThan(20)
+    // Only what can be turned off has a button; the desktop's own parts and unknown items have none
+    await expect(page.getByRole('button', { name: 'Turn off…' })).toHaveCount(s.loginApps.filter((a) => a.on && a.verdict === 'can-turn-off').length)
+    expect(s.systemServices?.every((u) => u.verdict !== 'can-turn-off'), seen).toBe(true)
+    if (s.systemServices?.length) {
+      await page.getByRole('button', { name: /^Show all/ }).click()
+      await expect(page.getByRole('list', { name: 'System services' }).getByRole('button')).toHaveCount(0)
+    }
+  }
+  const axe = await new AxeBuilder({ page }).setLegacyMode(true).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
+  expect(axe.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([])
+  await quit(app)
+})
+
+test('startup: a login app of yours turned off after review, then restored (throwaway home)', async () => {
+  test.skip(process.platform !== 'linux', 'startup items are read on Linux only')
+  const home = tempDir('sm-home-')
+  const config = path.join(home, '.config')
+  mkdirSync(path.join(config, 'autostart'), { recursive: true })
+  const entry = path.join(config, 'autostart', 'sm-test-notes.desktop')
+  const text = '[Desktop Entry]\nType=Application\nName=Test notes\nComment=Opens a notes window\nExec=/bin/true\n'
+  writeFileSync(entry, text)
+  const { app, page } = await launch({ env: { HOME: home, XDG_CONFIG_HOME: config } })
+  await nav(page, 'Startup & Services').click()
+  const item = page.getByRole('list', { name: 'Login apps' }).getByRole('listitem').filter({ hasText: 'Test notes' })
+  await expect(item).toContainText('Your autostart folder', { timeout: 30_000 })
+  await item.getByRole('button', { name: 'Turn off…' }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toContainText('Hidden=true')
+  expect(readFileSync(entry, 'utf8')).toBe(text) // reviewing changes nothing
+  await dialog.getByRole('button', { name: 'Turn off' }).click()
+  await expect(page.getByRole('status', { name: 'Result' })).toContainText('won’t start at your next sign-in', { timeout: 30_000 })
+  expect(readFileSync(entry, 'utf8')).toContain('Hidden=true')
+  await expect(item).not.toContainText('starts at sign-in', { timeout: 30_000 })
+  await expect(item.getByRole('button')).toHaveCount(0)
+  if (shots) await page.screenshot({ path: path.join(shots, 'startup.png') })
+  await page.getByRole('button', { name: 'Restore: Turn off a login app: Test notes' }).click()
+  await expect(page.getByRole('status', { name: 'Result' })).toContainText('Restored', { timeout: 30_000 })
+  expect(readFileSync(entry, 'utf8')).toBe(text)
+  await quit(app)
+})
+
 test('privacy: a switch turned off after review, then restored', async () => {
   test.skip(!process.env.SM_PRIVATE_DESKTOP, 'changes GNOME settings: scripts/test-desktop-settings.sh runs it on a private session bus with a throwaway home')
   const gs = (...a: string[]) => execFileSync('gsettings', a, { encoding: 'utf8' }).trim()
