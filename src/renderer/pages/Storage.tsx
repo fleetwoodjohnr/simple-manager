@@ -80,6 +80,7 @@ export function StoragePage() {
   const [items, setItems] = useState<CleanupItem[] | null>(null)
   const [chosen, setChosen] = useState<Set<string>>(new Set())
   const [confirm, setConfirm] = useState<'clean' | 'trash' | { path: string; keep: string } | null>(null)
+  const [trashReview, setTrashReview] = useState<StorageStatus['trash']>(null)
   const [message, setMessage] = useState<string | null>(null)
   const [dups, setDups] = useState<DupGroupView[] | null>(null)
   const [busy, setBusy] = useState(false)
@@ -137,9 +138,9 @@ export function StoragePage() {
     await load()
   }
   async function emptyTrash() {
-    if (!d?.trash) return
+    if (!trashReview?.review) return
     setBusy(true)
-    const r = await window.simpleManager.storageEmptyTrash(d.trash.items)
+    const r = await window.simpleManager.storageEmptyTrash(trashReview.review)
     setBusy(false)
     setConfirm(null)
     setMessage(r.ok ? `The Trash is empty${r.freed ? `: ${bytes(r.freed)} freed` : ''}.` : `The Trash wasn’t emptied: ${r.message}`)
@@ -403,18 +404,19 @@ export function StoragePage() {
             {d.cleanupHere && <p className="text-[12.5px] text-text-3">Everything else (your documents, settings, app data, the system) is protected and never suggested.</p>}
           </Card>
 
+          {d.cleanupHere && !d.trash && <Card title="Trash"><p>The home Trash could not be checked safely. Review it in Files.</p></Card>}
           {d.trash && (
             <Card
               title="Trash"
               actions={
-                d.trash.items > 0 && (
-                  <Btn size="sm" variant="danger" onClick={() => setConfirm('trash')}>
+                d.trash.items > 0 && d.trash.review && (
+                  <Btn size="sm" variant="danger" onClick={() => { setTrashReview(d.trash); setConfirm('trash') }}>
                     Empty the Trash…
                   </Btn>
                 )
               }
             >
-              <p className="text-[13px]">{d.trash.items === 0 ? 'The Trash in your home folder is empty.' : `${d.trash.items} items${d.trash.bytes !== null ? `, ${bytes(d.trash.bytes)}` : ' (too many to add up here)'}. Their space comes back when the Trash is emptied.`}</p>
+              <p className="text-[13px]">{d.trash.items === 0 ? 'The Trash in your home folder is empty.' : `${d.trash.items} items${d.trash.bytes !== null ? `, ${bytes(d.trash.bytes)}` : ' (too many to add up here)'}. Shared data and open files can still take up space after emptying.`}</p>
             </Card>
           )}
 
@@ -508,7 +510,7 @@ export function StoragePage() {
         open={confirm === 'trash'}
         onOpenChange={(o) => !o && setConfirm(null)}
         title="Empty the Trash?"
-        description={`The ${d?.trash?.items ?? 0} items in the Trash are deleted for good: they can’t be restored afterwards.`}
+        description={`The ${trashReview?.items ?? 0} items in the Trash are deleted for good: they can’t be restored afterwards.`}
         footer={
           <>
             <Btn onClick={() => setConfirm(null)}>Cancel</Btn>

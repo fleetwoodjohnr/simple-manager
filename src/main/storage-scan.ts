@@ -5,10 +5,29 @@
 // - two sizes: logical (what the file says) and allocated (blocks on disk; smaller for sparse files). Compression,
 //   reflinks and snapshots share blocks in ways only the filesystem's own tools (and root) can measure: not measured.
 import { createHash } from 'node:crypto'
-import { promises as fs, type Stats } from 'node:fs'
+import { constants, promises as fs, type Stats } from 'node:fs'
 import path from 'node:path'
 
+export const stampOf = (st: Stats) => [st.dev, st.ino, st.size, st.mode, st.mtimeMs, st.ctimeMs].join(':')
+
+export async function validCacheTag(dir: string): Promise<boolean> {
+  const f = await fs.open(path.join(dir, 'CACHEDIR.TAG'), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch(() => null)
+  if (!f) return false
+  try {
+    const st = await f.stat()
+    if (!st.isFile() || st.size >= 4096) return false
+    const buf = Buffer.alloc(CACHEDIR_SIGNATURE.length)
+    await f.read(buf)
+    return buf.toString() === CACHEDIR_SIGNATURE
+  } catch {
+    return false
+  } finally {
+    await f.close()
+  }
+}
+
 export interface DirNode {
+  stamp?: string
   /** Totals for everything below, this folder included. */
   size: number
   alloc: number
@@ -83,7 +102,13 @@ export async function scan(root: string, opts: { onProgress?: (files: number, by
     const abs = rel ? path.join(root, rel) : root
     const node: DirNode = { size: 0, alloc: 0, files: 0, dirs: [], newest: 0, top: [], own: 0, ownAlloc: 0 }
     res.dirs[rel] = node
-    node.newest = (await fs.lstat(abs).catch(() => null))?.mtimeMs ?? 0
+    const folder = await fs.lstat(abs).catch(() => null)
+    if (!folder?.isDirectory() || folder.dev !== res.dev) {
+      res.skipped.unreadable++
+      continue
+    }
+    node.stamp = stampOf(folder)
+    node.newest = folder.mtimeMs
     order.push(rel)
     res.totals.dirs++
     let entries: import('node:fs').Dirent[]
@@ -113,10 +138,7 @@ export async function scan(root: string, opts: { onProgress?: (files: number, by
         file(node, childRel, e.name, st)
       })
     }
-    if (node.cacheTag) {
-      const head = await fs.readFile(path.join(abs, 'CACHEDIR.TAG'), 'utf8').then((t) => t.slice(0, 43), () => '')
-      if (head !== CACHEDIR_SIGNATURE) delete node.cacheTag
-    }
+    if (node.cacheTag && !(await validCacheTag(abs))) delete node.cacheTag
     if (opts.onProgress && Date.now() - lastReport > 250) {
       lastReport = Date.now()
       opts.onProgress(res.totals.files, res.totals.alloc)

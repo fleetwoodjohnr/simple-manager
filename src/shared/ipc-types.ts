@@ -316,7 +316,7 @@ export interface CleanupItem {
   recovery: string
   /** Why it can't be moved right now (its program is open). */
   blockedBy: string | null
-  /** A file's identity as reviewed (device, inode, size, time), sent back so a changed file is refused. null: a folder. */
+  /** A file's identity as reviewed (device, inode, size, time), sent back so a changed file is refused. null means no verified identity. */
   stamp: string | null
 }
 
@@ -354,7 +354,7 @@ export interface StorageStatus {
   } | null
   insights: { name: string; bytes: number; where: string[] }[]
   /** Your Trash in your home folder; null where it isn't checked (Windows, macOS). bytes null: too many items to count. */
-  trash: { items: number; bytes: number | null } | null
+  trash: { items: number; bytes: number | null; review?: string } | null
   runs: CleanupRun[]
   /** A /.snapshots folder (snapper): space held by snapshots isn't measured. */
   snapshots: boolean
@@ -1346,7 +1346,7 @@ export interface SimpleManagerApi {
   /** Moves the chosen items to the Trash, each checked again first. */
   storageClean(items: { id: string; stamp: string | null }[]): Promise<{ ok: true; run: CleanupRun } | { ok: false; message: string }>
   /** Permanent: expectItems is the count you reviewed, refused if the Trash changed. */
-  storageEmptyTrash(expectItems: number): Promise<{ ok: true; freed: number | null } | { ok: false; message: string }>
+  storageEmptyTrash(review: string): Promise<{ ok: true; freed: number | null } | { ok: false; message: string }>
   storageDuplicates(): Promise<{ ok: true; groups: DupGroupView[] } | { ok: false; message: string }>
   /** Moves one copy to the Trash after a byte-for-byte check against the copy you keep. */
   storageTrashCopy(req: { path: string; keep: string }): Promise<{ ok: true } | { ok: false; message: string }>

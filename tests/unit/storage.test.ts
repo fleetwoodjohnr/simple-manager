@@ -31,6 +31,7 @@ const userDirs = (download: string) => {
 }
 
 vi.mock('electron', () => ({
+  app: { isPackaged: false, getAppPath: () => process.cwd() },
   // Like gio's trash: a rename into the Trash in home
   shell: {
     trashItem: async (p: string) => {
@@ -149,6 +150,19 @@ describe('moving to the Trash', () => {
     expect(r.ok && r.run.items[0]).toMatchObject({ ok: true, name: 'old.zip' })
     expect(existsSync(zip.path)).toBe(false)
   })
+  it('refuses a rewritten cache marker even with the original directory identity', async () => {
+    const target = (await storage.items()).find((i) => i.name === 'project/app/target')!
+    expect(target.stamp).toBeTruthy()
+    const marker = path.join(target.path, 'CACHEDIR.TAG')
+    writeFileSync(marker, 'unmarked')
+    try {
+      const r = await storage.clean([{ id: target.id, stamp: target.stamp }])
+      expect(r.ok && r.run.items[0]).toMatchObject({ ok: false, message: expect.stringMatching(/marker/) })
+      expect(existsSync(target.path)).toBe(true)
+    } finally {
+      tag('project/app/target')
+    }
+  })
   it('a symbolic link put on the way since the scan is refused', async () => {
     const target = (await storage.items()).find((i) => i.name === 'project/app/target')!
     renameSync(path.join(home, 'project/app'), path.join(home, 'elsewhere'))
@@ -165,11 +179,15 @@ describe('moving to the Trash', () => {
 })
 
 describe('emptying the Trash', () => {
-  it('only after reviewing the current count; nothing outside the Trash goes', async () => {
+  it('only after reviewing the current tree; nothing outside the Trash goes', async () => {
     const s = await storage.status()
     expect(s.trash!.items).toBeGreaterThan(0)
     expect(await storage.emptyTrash(s.trash!.items + 1)).toMatchObject({ ok: false })
-    expect(await storage.emptyTrash(s.trash!.items)).toMatchObject({ ok: true })
+    big('.local/share/Trash/files/target/x', 2, 9)
+    expect(await storage.emptyTrash(s.trash!.review)).toMatchObject({ ok: false })
+    expect(existsSync(path.join(trash, 'files/target/x'))).toBe(true)
+    const reviewed = (await storage.status()).trash!
+    expect(await storage.emptyTrash(reviewed.review)).toEqual({ ok: true, freed: null })
     expect((await storage.status()).trash).toEqual({ items: 0, bytes: 0 })
     expect(existsSync(path.join(home, 'Documents/thesis.pdf'))).toBe(true)
   })
@@ -193,5 +211,27 @@ describe('duplicates', () => {
     big('Pictures/b.jpg', 2, 8) // the one to keep changed since the search
     expect(await storage.trashCopy({ path: a, keep: b })).toMatchObject({ ok: false, message: expect.stringMatching(/changed/) })
     expect(existsSync(a)).toBe(true)
+  })
+})
+
+describe('unsafe home Trash layouts', () => {
+  it('refuses linked files and info directories even when a previous review exists', async () => {
+    big('.local/share/Trash/files/report')
+    writeFileSync(path.join(trash,'info/report.trashinfo'),'[Trash Info]\n')
+    const review=(await storage.status()).trash!.review
+    expect(review).toBeTruthy()
+    for(const sub of ['files','info']){
+      const dir=path.join(trash,sub)
+      renameSync(dir,dir+'.real')
+      symlinkSync(path.join(home,'Documents'),dir)
+      try{
+        expect((await storage.status()).trash).toBeNull()
+        expect(await storage.emptyTrash(review)).toMatchObject({ok:false})
+        expect(existsSync(path.join(home,'Documents/thesis.pdf'))).toBe(true)
+      }finally{
+        rmSync(dir)
+        renameSync(dir+'.real',dir)
+      }
+    }
   })
 })

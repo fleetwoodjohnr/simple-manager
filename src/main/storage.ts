@@ -6,7 +6,8 @@
 //  - Protected: everything else, never suggested.
 // Nothing is deleted outright: items go to the Trash (restorable from Files until it is emptied), each checked again
 // just before. Emptying the Trash is the one irreversible step, asked for separately. Every run is kept in a manifest.
-import { shell } from 'electron'
+import { app, shell } from 'electron'
+import { runTool } from './exec'
 import { promises as fs, type Stats } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -14,14 +15,11 @@ import type { Worker } from 'node:worker_threads'
 import type { CleanupItem, CleanupRun, DirView, DupGroupView, StorageStatus } from '../shared/ipc-types'
 import * as activity from './activity'
 import { downloads as ownDownloads } from './github'
-import { type DupGroup, type ScanResult, sameBytes } from './storage-scan'
+import { type DupGroup, type ScanResult, sameBytes, stampOf, validCacheTag } from './storage-scan'
 import createWorker from './storage-worker?nodeWorker'
 import { atomicWrite, readJson, userFile } from './store'
 
 const home = () => os.homedir()
-const dataHome = () => process.env.XDG_DATA_HOME || path.join(home(), '.local', 'share')
-const trashDir = () => path.join(dataHome(), 'Trash')
-
 // ---------- Drives and history ----------
 
 const REAL_FS = new Set(['ext2', 'ext3', 'ext4', 'xfs', 'btrfs', 'f2fs', 'vfat', 'exfat', 'ntfs', 'ntfs3', 'fuseblk', 'zfs', 'bcachefs', 'jfs', 'reiserfs', 'hfsplus', 'apfs'])
@@ -188,8 +186,6 @@ async function downloadsDir(): Promise<string | null> {
 }
 
 const rel = (p: string) => path.relative(home(), p)
-/** What identifies a file as the one you reviewed: device, inode, size and time changed. */
-const stampOf = (st: Stats) => `${st.dev}:${st.ino}:${st.size}:${st.mtimeMs}`
 const space = (st: Stats) => (process.platform === 'win32' ? st.size : st.blocks * 512)
 
 /** Folders whose program marked them a cache (CACHEDIR.TAG) are offered only in your own folders, never inside app data
@@ -234,7 +230,13 @@ export async function items(): Promise<CleanupItem[]> {
   }
   // The scan may be older than the last cleanup: list only folders still there.
   const there = await Promise.all(found.map((o) => fs.lstat(o.path).then((st) => st.isDirectory(), () => false)))
-  out.push(...found.filter((_, i) => there[i]))
+  for (const [i, candidate] of found.entries()) {
+    if (!there[i]) continue
+    const node = last.dirs[rel(candidate.path)]
+    if (!node?.stamp) continue
+    candidate.stamp = node.stamp
+    out.push(candidate)
+  }
   // Requires review: in Downloads (its top level), installers, and anything not changed for 90 days. A folder's age is
   // the newest change anywhere inside it, from the scan; folders the scan left out (under 1 MB) aren't listed.
   const dl = await downloadsDir().catch(() => null)
@@ -261,7 +263,7 @@ export async function items(): Promise<CleanupItem[]> {
       functionality: 'None, unless you still use it.',
       recovery: 'Moved to the Trash: restore it from Files until you empty the Trash.',
       blockedBy: null,
-      stamp: node ? null : stampOf(st)
+      stamp: node ? node.stamp ?? null : stampOf(st)
     })
   }
   return out.sort((a, b) => b.bytes - a.bytes)
@@ -307,12 +309,16 @@ export async function clean(req: unknown): Promise<{ ok: true; run: CleanupRun }
       done(false, 'No longer offered (it changed or went since the list was made).')
       continue
     }
-    const unsafe = it.blockedBy ?? (it.stamp !== null && it.stamp !== want.stamp ? 'It changed since you reviewed it, so it’s left alone.' : await safePath(it.path))
+    const unsafe = it.blockedBy ?? await safePath(it.path)
     if (unsafe) {
       done(false, unsafe)
       continue
     }
-    if (it.stamp !== null && (await fs.lstat(it.path).then(stampOf, () => null)) !== it.stamp) {
+    if (it.id.startsWith('tag:') && !(await validCacheTag(it.path))) {
+      done(false, 'The cache marker is missing or invalid. Scan again.')
+      continue
+    }
+    if (!it.stamp || it.stamp !== want.stamp || (await fs.lstat(it.path).then(stampOf, () => null)) !== it.stamp) {
       done(false, 'It changed just now, so it’s left alone.')
       continue
     }
@@ -331,56 +337,38 @@ export async function clean(req: unknown): Promise<{ ok: true; run: CleanupRun }
 
 // ---------- Trash ----------
 
-/** Space a folder uses, links not followed; null past 50,000 entries (too slow to count here). */
-async function sizeOf(p: string, budget = { n: 50_000 }): Promise<number | null> {
-  if (--budget.n < 0) return null
-  const st = await fs.lstat(p).catch(() => null)
-  if (!st) return 0
-  if (!st.isDirectory()) return st.blocks * 512 || st.size
-  let total = 0
-  for (const e of await fs.readdir(p).catch(() => [] as string[])) {
-    const b = await sizeOf(path.join(p, e), budget)
-    if (b === null) return null
-    total += b
-  }
-  return total
-}
-
-async function trashSize(): Promise<StorageStatus['trash']> {
+// No renderer-supplied paths. A fresh process reopens the home Trash without following links,
+// verifies the entire snapshot before removal and rechecks each entry under its parent descriptor.
+async function trashSnapshot(review?: string): Promise<StorageStatus['trash']> {
   if (process.platform !== 'linux') return null
-  const files = path.join(trashDir(), 'files')
-  const names = await fs.readdir(files).catch(() => null)
-  return names === null ? { items: 0, bytes: 0 } : { items: names.length, bytes: await sizeOf(files) }
-}
-
-/** Deletes without following links or entering another filesystem (left in place, with the folders holding it). */
-async function removeTree(p: string, dev: number, skipped: string[]): Promise<void> {
-  const st = await fs.lstat(p)
-  if (!st.isDirectory()) return fs.unlink(p)
-  if (st.dev !== dev) return void skipped.push(p)
-  const before = skipped.length
-  for (const e of await fs.readdir(p)) await removeTree(path.join(p, e), dev, skipped)
-  if (skipped.length === before) await fs.rmdir(p)
-}
-
-/** Empties your Trash in your home folder: permanent. Trash on other drives is left alone. */
-export async function emptyTrash(expectItems: unknown): Promise<{ ok: true; freed: number | null } | { ok: false; message: string }> {
-  const t = await trashSize()
-  if (!t) return { ok: false, message: 'Empty the Trash from your file manager here.' }
-  if (typeof expectItems !== 'number' || t.items !== expectItems) return { ok: false, message: 'The Trash changed since you reviewed it. Look again before emptying it.' }
-  const unsafe = await safePath(trashDir())
-  if (unsafe) return { ok: false, message: unsafe }
-  const dev = (await fs.lstat(trashDir())).dev
-  const skipped: string[] = []
+  const script = path.join(app.isPackaged ? process.resourcesPath : app.getAppPath(), 'py', 'home_trash.py')
+  const r = await runTool('python3', ['-I', '-B', script, ...(review ? [review] : [])], { timeoutMs: 60_000 })
+  if (r?.code !== 0) return null
   try {
-    for (const sub of ['files', 'info', 'expunged']) for (const e of await fs.readdir(path.join(trashDir(), sub)).catch(() => [] as string[])) await removeTree(path.join(trashDir(), sub, e), dev, skipped)
-    await fs.rm(path.join(trashDir(), 'directorysizes'), { force: true })
-  } catch (e) {
-    activity.record('storage', 'Empty the Trash', 'failed', (e as Error).message)
-    return { ok: false, message: (e as Error).message }
+    const result = JSON.parse(r.stdout)
+    return Number.isSafeInteger(result?.items) && result.items >= 0 && Number.isSafeInteger(result.bytes) ? result : null
+  } catch {
+    return null
   }
-  activity.record('storage', 'Empty the Trash', 'ok', `${t.items} items${t.bytes ? `, about ${Math.round(t.bytes / 1e6)} MB` : ''}${skipped.length ? `; left alone (another filesystem): ${skipped.join(', ')}` : ''}`)
-  return { ok: true, freed: t.bytes }
+}
+
+let emptying = false
+export async function emptyTrash(review: unknown): Promise<{ ok: true; freed: null } | { ok: false; message: string }> {
+  if (emptying || typeof review !== 'string' || !/^[0-9a-f]{64}$/.test(review)) {
+    return { ok: false, message: 'Review the current Trash before emptying it.' }
+  }
+  emptying = true
+  try {
+    const result = await trashSnapshot(review)
+    if (result?.items !== 0) {
+      activity.record('storage', 'Empty the Trash', 'failed')
+      return { ok: false, message: 'The contents changed or could not be verified. Some items may already be gone. Review the Trash in Files.' }
+    }
+    activity.record('storage', 'Empty the Trash', 'ok')
+    return { ok: true, freed: null }
+  } finally {
+    emptying = false
+  }
 }
 
 // ---------- Duplicates ----------
@@ -444,7 +432,7 @@ export async function status(): Promise<StorageStatus> {
       ? { at: last.at, totals: last.totals, skipped: { mounts: last.skipped.mounts.slice(0, 20), unreadable: last.skipped.unreadable, symlinks: last.skipped.symlinks }, types: Object.entries(last.types).map(([name, t]) => ({ name, ...t })).sort((a, b) => b.size - a.size), largest: last.largest.slice(0, 50) }
       : null,
     insights,
-    trash: await trashSize(),
+    trash: await trashSnapshot(),
     runs: (await runs()).slice(0, 10),
     snapshots: process.platform === 'linux' ? await fs.access('/.snapshots').then(() => true, () => false) : false,
     cleanupHere: process.platform === 'linux',

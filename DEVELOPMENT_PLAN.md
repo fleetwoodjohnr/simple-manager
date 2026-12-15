@@ -34,7 +34,7 @@ Each row requires implementation, regression tests, integration evidence and use
 | M8.6 | Rule-driven cleanup scans | Partial, Linux home |
 | M8.7 | Risk and protected locations | Partial, revalidate every reviewed entry |
 | M8.8 | Graphical file review | Partial, need file drill-down |
-| M8.9 | Shared deletion and staging after M8.7 | Partial, directory identity and Trash review gaps |
+| M8.9 | Shared deletion and staging after M8.7 | Partial, Linux directory identity and Trash snapshot checks. Nested changes, concurrent edits, staging and cancellation need work |
 | M8.10 | Duplicate verification | Partial, Linux only |
 | M8.11 | Storage scopes and visualizations | Partial, home treemap |
 | M8.12 | Native package cleanup | Partial, removal workflows exist |
@@ -61,3 +61,7 @@ Require clean and interrupted upgrade tests from v0.7.0 through v0.7.2 and the 0
 ## Widget service checkpoint
 
 The isolated service test verified readiness, a system reading, private new state files, slideshow settings and shutdown without Electron. The first run exposed an import-time umask issue. The corrected entry point passed the Python suite (137 tests), and 48 additional donor tests passed separately. The Fedora 45 container test checked the packaged systemd unit with a stand-in previous service. The first test harness had a shell quoting error in its JSON check. The corrected harness passed. Pending work includes real login and package lifecycle tests, custom XDG paths and physical multi-monitor behavior.
+
+## Regression and cleanup checkpoint
+
+185 Python tests and 12 targeted service tests passed. The initial private desktop run passed 10 of 11 tests. The firewall shield assertion timed out during refresh despite the setting changing. A targeted rerun passed with the same wait as initial startup. The 19 storage tests passed with a 30-second per-test deadline after one default timeout under load. Fixtures cover changed contents with unchanged count, redirected Trash directories, and a changed cache marker. Use disposable homes only.

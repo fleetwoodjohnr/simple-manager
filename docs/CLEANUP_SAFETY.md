@@ -11,10 +11,9 @@ This document describes what it does and how that is tested. The code is in `src
   them from Files until the Trash is emptied.
 - Moving something to the Trash frees no space. The page, the result message and the activity log all say so:
   "moved to the Trash", never "freed".
-- Emptying the Trash is the one permanent step. It is a separate button with its own confirmation. It is refused if
-  the Trash holds a different number of items from the one you were shown. It empties only the Trash in your home
-  folder, not the Trash on other drives. It deletes without following symbolic links and without entering another
-  filesystem mounted inside the Trash.
+- Emptying the home Trash is permanent and requires a separate confirmation. The Linux helper hashes a snapshot of names, identities, modes, timestamps, sizes and corresponding trashinfo entries. A changed snapshot invalidates the confirmation even if the item count is unchanged. File contents are not hashed.
+- The helper opens directories relative to parent descriptors without following links. It checks mount IDs in procfs, ownership and per-entry identity, rejects special files, limits the walk to 50,000 entries and 100 nested levels, and leaves unrelated metadata and expunged items alone. An unreadable tree disables the button. Review it in Files.
+- Concurrent edits or an interruption during removal can leave some items already deleted. The final name check and unlink are separate operations. This cannot guarantee protection against another process acting with your user privileges. Storage figures are estimates of allocated bytes. No measured reclaim amount is reported.
 - Every cleanup is recorded in a manifest (`cleanup-history.json`, the last 50 runs, shown as Cleanup history) and in
   the activity log. Each entry records what was chosen, its path, its class, its size, and whether it was moved or why
   it wasn't.
@@ -58,7 +57,7 @@ The page sends only item ids, plus, for files, the identity you reviewed. It nev
 1. Works the list out again from the files as they are now. An id that is no longer offered is refused ("No longer
    offered"). An id the page makes up matches nothing.
 2. Refuses an item whose program is open.
-3. For a file, compares its identity as reviewed (device, inode, size and modification time) with the file now, and
+3. For a file or folder, compares its identity as reviewed (device, inode, size, mode, modification and change times) with the file now, and
    once more immediately before moving it. Any difference is refused ("It changed since you reviewed it").
 4. For any item, file or folder, checks its path:
    - it is strictly inside your home folder;
@@ -66,8 +65,7 @@ The page sends only item ids, plus, for files, the identity you reviewed. It nev
    - its real path equals home's real path joined with the item's place (home may itself sit behind a link, as on
      Fedora Atomic).
 
-   Folders get these path checks, but not the identity check: a cache folder's contents change all the time, and
-   that is expected.
+   A tagged cache must still carry its valid marker. Directory identity alone cannot detect every nested edit. Review contents before moving a folder to the Trash.
 
 A symbolic link swapped in on the way after the scan is caught by step 4. The unit tests rename a project folder,
 put a link in its place, and check that the move is refused and the target untouched.
