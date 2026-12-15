@@ -716,6 +716,35 @@ test('open with: a file Simple Manager is opened with goes to its install review
   await quit(app)
 })
 
+test('open with: a package that only installs goes on to the password prompt; a blocked one stops at its review', async () => {
+  test.skip(process.platform !== 'linux', 'installing files is Linux-only')
+  const { app, page } = await launch({ userData: tempDir('sm-profile-') })
+  // Main's answers are stood in: a real install would ask this computer for a password
+  await app.evaluate(({ ipcMain }) => {
+    const g = globalThis as unknown as { smRuns: string[]; smBlocked: string[] }
+    g.smRuns = []
+    g.smBlocked = []
+    const plan = () => ({ ok: true, value: { token: 't', repo: null, file: 'demo-1.0.rpm', by: 'a file you chose', how: 'packagekit', packages: [{ name: 'demo', version: '1.0', arch: 'noarch', repo: '', action: 'install', role: 'selected' }], blocked: g.smBlocked, notes: [], needsPassword: true } })
+    ipcMain.removeHandler('install:opened')
+    ipcMain.handle('install:opened', plan)
+    ipcMain.removeHandler('install:run')
+    ipcMain.handle('install:run', (_e, t: string) => (g.smRuns.push(t), { ok: true, value: { name: 'demo', appImage: null, message: 'demo is installed.' } }))
+  })
+  const runs = () => app.evaluate(() => (globalThis as unknown as { smRuns: string[] }).smRuns)
+  const open = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('install:opened'))
+  const dialog = page.getByRole('dialog', { name: 'Install an app' })
+  await open()
+  await expect(dialog.getByRole('status')).toHaveText('demo is installed.')
+  expect(await runs()).toEqual(['t'])
+  await app.evaluate(() => void (globalThis as unknown as { smBlocked: string[] }).smBlocked.push('It would remove other packages: sudo.'))
+  await open()
+  const review = dialog.getByRole('region', { name: 'Review the install' })
+  await expect(review.getByRole('list', { name: 'Why it can’t be installed' })).toContainText('sudo')
+  await expect(review.getByRole('button', { name: 'Install' })).toBeDisabled()
+  expect(await runs()).toEqual(['t'])
+  await quit(app)
+})
+
 test('other sources: a page to check by hand, a signed manifest, and an electron-builder feed that updates an AppImage', async () => {
   test.skip(process.platform !== 'linux', 'AppImages are Linux-only')
   test.setTimeout(900_000)

@@ -28,14 +28,19 @@ export function InstallDialog({ open, onOpenChange, onInstalled }: { open: boole
     void window.simpleManager.installCatalog().then((r) => setSuite(r.ok ? r.value : r.message))
   }, [open])
 
-  // A file Simple Manager was opened with (Files' "Open With") goes straight to its review
+  // A file Simple Manager was opened with (Files' "Open With") goes straight to its review. A package whose plan only
+  // installs and updates goes on to the system's password prompt, which is then the confirmation; an AppImage asks
+  // for no password, so it waits for the Install button.
   const opened = useApp((st) => st.opened)
   useEffect(() => {
-    if (!open || !opened) return
+    const o = useApp.getState().opened // once, also when React runs the effect twice
+    if (!open || !o) return
     useApp.setState({ opened: null })
     setFrom('file')
-    setPlan(opened.ok ? opened.value : null)
-    setMessage(opened.ok ? null : { ok: false, text: opened.message })
+    const p = o.ok ? o.value : null
+    setPlan(p)
+    setMessage(o.ok ? null : { ok: false, text: o.message })
+    if (p && !busy && p.how === 'packagekit' && !p.blocked.length && p.packages.length && p.packages.every((x) => x.action !== 'remove')) void go(p)
   }, [open, opened])
 
   const look = async (r = repo) => {
@@ -69,9 +74,9 @@ export function InstallDialog({ open, onOpenChange, onInstalled }: { open: boole
     const r = await window.simpleManager.appImage(id, what)
     if (!r.ok || r.value) setMessage({ ok: r.ok, text: r.ok ? r.value : r.message, appImage: id })
   }
-  const go = async () => {
+  const go = async (p = plan!) => {
     setBusy('Installing…')
-    const res = await window.simpleManager.installRun(plan!.token)
+    const res = await window.simpleManager.installRun(p.token)
     setBusy(null)
     setPlan(null)
     setMessage(res.ok ? { ok: true, text: res.value.message, appImage: res.value.appImage } : { ok: false, text: res.message })
@@ -82,7 +87,7 @@ export function InstallDialog({ open, onOpenChange, onInstalled }: { open: boole
   }
 
   return (
-    <Modal open={open} onOpenChange={onOpenChange} title="Install an app" description="From Simple Suite, a GitHub release, or a file you downloaded. You see what installing it does before anything changes." width={620}>
+    <Modal open={open} onOpenChange={onOpenChange} title="Install an app" description="From Simple Suite, a GitHub release, or a file you downloaded. You see what it does before anything changes, except for a package opened with Simple Manager: that goes straight to your password prompt." width={620}>
       <div className="max-h-[62vh] space-y-4 overflow-y-auto pb-2 text-[13px]">
         {plan ? (
           <section aria-label="Review the install" className="space-y-3">

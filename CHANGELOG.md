@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.2 — unreleased
+
+- **Open With installs right away.** An .rpm or .deb opened with Simple Manager goes straight to your system's password prompt. One that would remove or downgrade packages stops at the review, with the reason. AppImages, and files chosen, dropped or downloaded inside the app, are still reviewed first.
+
 ## 0.6.1 — 2026-12-14 (beta)
 
 Fixes for updating, opening package files with Simple Manager, a firewall shield in the top bar, and temperatures in Fahrenheit.

@@ -34,7 +34,9 @@ podman run --rm --shm-size=1g -v "$PWD:/src:ro,z" -v "$work:/work:z" registry.fe
   echo "installed: $(rpm -q simple-manager)"
   grep -qx "MimeType=application/x-rpm;application/vnd.debian.binary-package;application/vnd.appimage;application/x-iso9660-appimage;" /usr/share/applications/simple-manager.desktop \
     || { echo "FAIL the desktop file does not offer Open With:"; cat /usr/share/applications/simple-manager.desktop; exit 1; }
-  echo "open with: the desktop file lists the package types"
+  gio mime application/x-rpm | grep -q simple-manager.desktop \
+    || { echo "FAIL GIO does not list Simple Manager for .rpm files:"; gio mime application/x-rpm; exit 1; }
+  echo "open with: the desktop file lists the package types, and GIO offers it for .rpm"
   ext=/usr/share/gnome-shell/extensions/simple-manager@fleetwoodjohnr.github.io
   [ "$(rpm -ql simple-manager | grep "^$ext/" | sort | tr "\n" " ")" = "$ext/extension.js $ext/firewall.js $ext/metadata.json " ] \
     || { echo "FAIL the GNOME extension is not in the rpm:"; rpm -ql simple-manager | grep gnome-shell; exit 1; }

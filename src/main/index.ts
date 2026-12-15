@@ -249,6 +249,7 @@ if (!app.requestSingleInstanceLock()) {
     if (!mainWindow) return
     if (install.openWith(argv)) mainWindow.webContents.send('install:opened')
     if (mainWindow.isMinimized()) mainWindow.restore()
+    mainWindow.show() // focus() alone doesn't raise a window on every desktop
     mainWindow.focus()
   })
 
