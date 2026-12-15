@@ -143,6 +143,12 @@ const value = (v: unknown) => typeof v === 'boolean' || (typeof v === 'number' &
 /** The sidecar's desktop.* method for a request from the page, or null if it isn't one. The sidecar checks them again. */
 export function toCall(c: unknown): [method: string, params: Record<string, unknown>, label: string | null] | null {
   const r = (c ?? {}) as Record<string, unknown>
+  if (r.op === 'draft' && (r.mode === 'apply' || r.mode === 'try' || r.mode === 'save') &&
+      (r.name === undefined || str(r.name, 60)) && Array.isArray(r.changes) && r.changes.length > 0 && r.changes.length <= 160 &&
+      r.changes.every(e => e && str(e.id) && value(e.before) && value(e.value)) && JSON.stringify(r.changes).length <= 512_000) {
+    const labels = { apply: 'Applied desktop changes', try: 'Tried desktop changes', save: 'Saved a desktop draft as a profile' }
+    return ['desktop.draft', { mode: r.mode, name: r.name ?? '', changes: r.changes }, labels[r.mode]]
+  }
   if (r.op === 'set' && str(r.id) && value(r.value)) return ['desktop.set', { id: r.id, value: r.value }, 'Changed a desktop setting']
   if (r.op === 'reset' && str(r.section)) return ['desktop.reset', { section: r.section }, 'Reset desktop settings']
   if (r.op === 'preview' && str(r.profile)) return ['desktop.preview', { profile: r.profile }, null]

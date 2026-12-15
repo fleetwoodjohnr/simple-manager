@@ -1311,7 +1311,7 @@ def _customize(params, done, name, *keys):
         done(error=Error("refused", str(exc) or "That could not be done."))
 
 
-for _name, _fn, _keys in (("state", "state", ()), ("set", "set_value", ("id", "value")), ("reset", "reset", ("section",)),
+for _name, _fn, _keys in (("draft", "draft", ("changes", "mode", "name")), ("state", "state", ()), ("set", "set_value", ("id", "value")), ("reset", "reset", ("section",)),
                           ("preview", "preview", ("profile",)), ("keep", "keep", ()), ("revert", "revert", ()),
                           ("save", "save_profile", ("name",)), ("delete", "delete_profile", ("profile",)),
                           ("prepare", "prepare", ()), ("shortcuts", "shortcuts_state", ()),

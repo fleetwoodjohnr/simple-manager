@@ -567,6 +567,8 @@ export interface FirewallPage {
 }
 
 export interface DesktopSetting {
+  defaultValue: DesktopSetting['value']
+  profile: boolean
   id: string
   section: string
   group: string
@@ -587,6 +589,7 @@ export interface DesktopSetting {
 }
 
 export interface DesktopProfile {
+  values: Record<string, DesktopSetting['value']>
   id: string
   name: string
   description: string
@@ -618,7 +621,9 @@ export type DesktopPage =
   /** owner: null where Simple Manager's extension isn't installed. */
   | { supported: true; owner: DesktopOwner | null; settings: Checked<DesktopSettings> }
 
+export type DesktopEdit = Pick<DesktopSetting, 'id' | 'value'> & { before: DesktopSetting['value'] }
 export type DesktopChange =
+  | { op: 'draft'; mode: 'apply' | 'try' | 'save'; changes: DesktopEdit[]; name?: string }
   | { op: 'set'; id: string; value: DesktopSetting['value'] }
   | { op: 'reset'; section: string }
   | { op: 'preview'; profile: string }
@@ -1279,6 +1284,7 @@ export interface SimpleManagerApi {
   firewallChange(change: ZoneChange): Promise<SecurityOutcome>
   firewallPanic(on: boolean): Promise<SecurityOutcome>
   firewallShield(on: boolean): Promise<SecurityOutcome>
+  desktopPictures(): Promise<{ uri: string; label: string; thumbnail: string }[]>
   desktopPage(): Promise<DesktopPage>
   desktopAdopt(on: boolean): Promise<DesktopOutcome>
   desktopChange(change: DesktopChange): Promise<DesktopOutcome>

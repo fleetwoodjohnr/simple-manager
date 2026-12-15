@@ -12,6 +12,7 @@ const api: SimpleManagerApi = {
   firewallChange: (change: ZoneChange) => ipcRenderer.invoke('firewall:change', change),
   firewallPanic: (on: boolean) => ipcRenderer.invoke('firewall:panic', on),
   firewallShield: (on: boolean) => ipcRenderer.invoke('firewall:shield', on),
+  desktopPictures: () => ipcRenderer.invoke('desktop:pictures'),
   desktopPage: () => ipcRenderer.invoke('desktop:page'),
   desktopAdopt: (on: boolean) => ipcRenderer.invoke('desktop:adopt', on),
   desktopChange: (change) => ipcRenderer.invoke('desktop:change', change),

@@ -3,7 +3,9 @@
 import { useEffect, useState } from 'react'
 import { Loader2, RefreshCw } from 'lucide-react'
 import type { DesktopChange, DesktopOutcome, DesktopOwner, DesktopPage as Data, DesktopSetting, DesktopSettings } from '../../shared/ipc-types'
-import { Btn, Card, Modal, PageHeader, StatusChip, Switch, cx, inputCls } from '../ui'
+import { Btn, Card, Modal, PageHeader, StatusChip, cx, inputCls } from '../ui'
+import { Control } from './DesktopControl'
+import { Studio } from './Studio'
 import { ClivePage } from './Clive'
 import { ShortcutsPage } from './Shortcuts'
 import { WidgetsPage } from './Widgets'
@@ -35,9 +37,12 @@ export function DesktopPage() {
     setBusy(true)
     try {
       const r = await action()
+      const success = r.ok && !r.problems.length
       setResult(!r.ok ? { ok: false, text: r.message } : r.problems.length ? { ok: false, text: `Not changed: ${r.problems.join('; ')}` } : done ? { ok: true, text: done } : null)
+      return success
     } catch (e) {
       setResult({ ok: false, text: (e as Error).message })
+      return false
     } finally {
       await load()
       setBusy(false)
@@ -51,10 +56,10 @@ export function DesktopPage() {
   const found = s && words ? s.settings.filter((x) => `${x.label} ${x.description} ${x.group}`.toLowerCase().includes(words)) : null
 
   return (
-    <div className="mx-auto max-w-3xl">
+    <div className="mx-auto max-w-[1050px]">
       <PageHeader
         title="Desktop & Customization"
-        description="How your desktop looks and behaves. A setting changes as soon as you set it; a preset is tried first and goes back unless you keep it."
+        description="Preview changes in the studio. The individual editors below change settings directly."
         actions={
           <Btn onClick={() => void load()} disabled={busy}>
             <RefreshCw className={cx('size-3.5', busy && 'animate-spin')} aria-hidden="true" /> Refresh
@@ -73,12 +78,13 @@ export function DesktopPage() {
           {result.text}
         </p>
       )}
+      {s && !s.pending && <Studio settings={s} busy={busy} submit={change} open={id=>{setSection(id);setSearch('');document.getElementById('desktop-editors')?.scrollIntoView()}}/>}
       {d && <Owner owner={d.owner} busy={busy} adopt={(on) => run(() => window.simpleManager.desktopAdopt(on), on ? 'Simple Manager runs your desktop now.' : 'Given back.')} />}
       {d && !d.settings.ok && <p role="alert" className="mt-3 text-[13px]">{d.settings.message}</p>}
       {s && (
         <>
           {s.pending && <Trying settings={s} busy={busy} change={change} reload={load} />}
-          <div className="my-4 flex flex-wrap items-center gap-2">
+          <div id="desktop-editors" className="my-4 flex flex-wrap items-center gap-2">
             <span className="w-64">
             <select className={inputCls} aria-label="Show settings for" value={words ? '' : section} onChange={(e) => (setSection(e.target.value), setSearch(''))}>
               {words && <option value="">Search results</option>}
@@ -188,7 +194,7 @@ type ChangeFn = (c: DesktopChange, done?: string) => void
 function Trying({ settings, busy, change, reload }: { settings: DesktopSettings; busy: boolean; change: ChangeFn; reload: () => Promise<void> }) {
   const pending = settings.pending!
   const [left, setLeft] = useState(pending.seconds)
-  const name = settings.profiles.find((p) => p.id === pending.profile)?.name ?? 'the preset'
+  const name = settings.profiles.find((p) => p.id === pending.profile)?.name ?? 'your desktop draft'
   useEffect(() => {
     setLeft(pending.seconds)
     const t = setInterval(() => setLeft((n) => Math.max(0, n - 1)), 1000)
@@ -315,58 +321,5 @@ function Settings({ title, section, all, shown, busy, change }: { title: string;
         </p>
       </Modal>
     </>
-  )
-}
-
-function Control({ setting: x, disabled, set }: { setting: DesktopSetting; disabled: boolean; set: (v: DesktopSetting['value']) => void }) {
-  // Sliders and text fields change while you use them; they are saved when you let go or press Enter.
-  const [draft, setDraft] = useState(x.value)
-  useEffect(() => setDraft(x.value), [x.value])
-  const dim = disabled ? 'pointer-events-none opacity-50' : ''
-  if (x.kind === 'bool')
-    return (
-      <span className={dim}>
-        <Switch label={x.label} checked={x.value === true} onChange={(v) => !disabled && set(v)} />
-      </span>
-    )
-  if (x.kind === 'enum')
-    return (
-      <span className="w-52 shrink-0">
-        <select className={inputCls} aria-label={x.label} disabled={disabled} value={String(x.value)} onChange={(e) => set(e.target.value)}>
-          {x.choices.map(([value, label]) => (
-            <option key={value} value={value}>
-              {label}
-            </option>
-          ))}
-        </select>
-      </span>
-    )
-  if (x.kind === 'int' || x.kind === 'float') {
-    const commit = () => set(Number(draft))
-    return (
-      <span className="flex shrink-0 items-center gap-2">
-        <input type="range" className="w-40" aria-label={x.label} disabled={disabled} min={x.min ?? 0} max={x.max ?? 100} step={x.step} value={Number(draft)} onChange={(e) => setDraft(Number(e.target.value))} onPointerUp={commit} onKeyUp={commit} onBlur={commit} />
-        <span className="w-16 text-right text-[12px] tabular-nums text-text-2">
-          {String(draft)} {x.unit}
-        </span>
-      </span>
-    )
-  }
-  if (x.kind === 'color')
-    return (
-      <span className="flex shrink-0 items-center gap-2">
-        <input type="color" aria-label={x.label} disabled={disabled} value={String(draft) || '#000000'} onChange={(e) => setDraft(e.target.value)} onBlur={() => draft !== x.value && set(draft)} />
-        <span className="w-16 text-[12px] text-text-2">{String(draft) || 'Automatic'}</span>
-      </span>
-    )
-  const text = Array.isArray(draft) ? draft.join(', ') : String(draft)
-  const commit = () => {
-    const value = x.kind === 'list' ? text.split(',').map((v) => v.trim()).filter(Boolean) : text
-    if (JSON.stringify(value) !== JSON.stringify(x.value)) set(value)
-  }
-  return (
-    <form className="w-52 shrink-0" onSubmit={(e) => (e.preventDefault(), commit())}>
-      <input className={inputCls} aria-label={x.label} disabled={disabled} value={text} onChange={(e) => setDraft(e.target.value)} onBlur={commit} />
-    </form>
   )
 }

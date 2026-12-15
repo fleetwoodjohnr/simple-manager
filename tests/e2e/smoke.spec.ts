@@ -234,6 +234,41 @@ test('desktop: says where it works, on every system', async () => {
   await quit(app)
 })
 
+test('desktop: studio keeps edits local until reviewed and applied', async () => {
+  test.skip(!process.env.SM_PRIVATE_DESKTOP, 'needs the throwaway desktop')
+  const { app, page } = await launch()
+  try {
+    await nav(page, 'Desktop & Customization').click()
+    await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].setSize(1280, 840))
+    const studio = page.getByRole('region', { name: 'Desktop studio' })
+    const button = (name: string) => studio.getByRole('button', { name, exact: true })
+    await button('Edit sample window').click()
+    const slider = studio.getByRole('slider', { name: 'Rounded corners' })
+    const read = () => page.evaluate(async () => {
+      const state = await window.simpleManager.desktopPage()
+      return state.supported && state.settings.ok && state.settings.value.settings.find(x => x.id === 'windows.corner_radius')?.value
+    })
+    const before = await read()
+    await slider.press(before === 32 ? 'Home' : 'End')
+    const expected = before === 32 ? 0 : 32
+    expect(await read()).toBe(before)
+    await button('Undo draft edit').click()
+    await expect(button('Review changes')).toBeDisabled()
+    await button('Redo draft edit').click()
+    if (shots) await page.screenshot({ path: path.join(shots, 'studio.png') })
+    await button('Review changes').click()
+    await page.getByRole('button', { name: 'Apply changes' }).click()
+    await expect(page.getByRole('status', { name: 'Result' })).toHaveText('Desktop changes verified.')
+    expect(await read()).toBe(expected)
+    await button('Edit top bar').click()
+    await button('Bottom').click()
+    await button('Discard').click()
+    await expect(button('Review changes')).toBeDisabled()
+  } finally {
+    await quit(app)
+  }
+})
+
 test('desktop: a setting, a preset tried, undone and kept, a saved profile', async () => {
   test.skip(!process.env.SM_PRIVATE_DESKTOP, 'changes GNOME settings: scripts/test-desktop-settings.sh runs it on a private session bus with a throwaway home')
   const gs = (...a: string[]) => execFileSync('gsettings', a, { encoding: 'utf8' }).trim()

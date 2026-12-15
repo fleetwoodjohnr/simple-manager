@@ -1,5 +1,8 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, session, shell, type IpcMainInvokeEvent, type MenuItemConstructorOptions } from 'electron'
 import path from 'node:path'
+import { nativeImage } from 'electron'
+import { lstat } from 'node:fs/promises'
+import { pathToFileURL } from 'node:url'
 import { isSafeExternalUrl } from '../shared/urls'
 import { toCsv } from '../shared/csv'
 import type { Settings } from '../shared/ipc-types'
@@ -158,6 +161,22 @@ function registerIpc() {
   handle('firewall:change', (_e, c: unknown) => firewall.change(c))
   handle('firewall:panic', (_e, on: unknown) => firewall.panic(on))
   handle('firewall:shield', (_e, on: unknown) => firewall.setShield(on))
+  // Only return previews of local pictures selected in a native dialog.
+  handle('desktop:pictures', async () => {
+    const selection = await dialog.showOpenDialog(mainWindow!, {
+      title: 'Choose wallpapers', properties: ['openFile', 'multiSelections'],
+      filters: [{ name: 'Pictures', extensions: ['png', 'jpg', 'jpeg', 'webp'] }]
+    })
+    const pictures = []
+    for (const file of selection.filePaths.slice(0, 24)) {
+      const stat = await lstat(file)
+      if (!stat.isFile() || stat.size > 32 * 1024 * 1024) throw new Error('Choose regular picture files under 32 MB.')
+      const image = await nativeImage.createThumbnailFromPath(file, { width: 720, height: 480 })
+      if (image.isEmpty()) throw new Error('Could not preview that picture.')
+      pictures.push({ uri: pathToFileURL(file).href, label: path.basename(file), thumbnail: image.toDataURL() })
+    }
+    return pictures
+  })
   handle('desktop:page', () => desktop.page())
   handle('desktop:adopt', (_e, on: unknown) => desktop.adopt(on))
   handle('desktop:change', (_e, c: unknown) => desktop.change(c))

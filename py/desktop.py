@@ -40,6 +40,7 @@ def state():
     values = customizer.values(_available(customizer, [s.id for s in SHOWN]))
     settings = [{
         "id": s.id, "section": s.section, "group": s.group, "label": s.label, "description": s.description,
+        "defaultValue": customizer.default(s.id), "profile": s.profile,
         "kind": s.kind, "value": values.get(s.id, s.default), "min": s.minimum, "max": s.maximum, "step": s.step,
         "unit": s.unit, "choices": [list(c) for c in s.choices], "requires": s.requires, "problem": problems[s.id],
         "experimental": s.experimental,
@@ -53,7 +54,8 @@ def state():
             current = customizer.values(_available(customizer, PROFILE_IDS))
             changed = len(store.modified(p, current, customizer.default, expand=customizer.expand))
         profiles.append({"id": p.id, "name": p.name, "description": p.description, "builtin": p.builtin,
-                         "active": p.id == active, "changed": changed})
+                         "active": p.id == active, "changed": changed,
+                         "values": {k: v for k, v in store.target(p, customizer.default).items() if k in values and k != "rules.list"}})
     pending = None
     if session.active:
         pending = {"profile": _preview["profile"], "seconds": max(0, round(_preview["deadline"] - GLib.get_monotonic_time() / 1e6))}
@@ -64,6 +66,63 @@ def state():
 def _no_preview(session):
     if session.active:
         raise ValueError("Keep or undo the preset you are trying first.")
+
+
+def draft(changes, mode, name):
+    """Review a bounded batch against fresh state before any backend writes."""
+    from desktop_studio.customize.registry import validate
+    customizer, store, session = _get()
+    _no_preview(session)
+    if mode not in ("apply", "try", "save") or not isinstance(changes, list) or not 1 <= len(changes) <= len(SHOWN):
+        raise ValueError("Invalid desktop draft.")
+    wanted = {}
+    for entry in changes:
+        if not isinstance(entry, dict) or not isinstance(entry.get("id"), str):
+            raise ValueError("Invalid desktop option.")
+        key = entry["id"]
+        setting = customizer.setting(key)
+        if key in wanted or setting not in SHOWN or customizer.problem(setting):
+            raise ValueError(f"{setting.label} is unavailable or repeated.")
+        if customizer.get(key) != entry["before"]:
+            raise ValueError(f"{setting.label} changed elsewhere. Refresh and review the changes again.")
+        wanted[key] = validate(setting, entry["value"])
+        if wanted[key] != entry["value"]:
+            raise ValueError(f"Check the value of {setting.label}.")
+    expanded = customizer.expand(wanted)
+    if any(expanded[k] != v for k, v in wanted.items()):
+        raise ValueError("GNOME edge snapping conflicts with tiling or custom snapping.")
+    if {"dock.position", "chrome.top_bar.position"} & wanted.keys() and customizer.available(BY_ID["dock.position"]):
+        if expanded.get("dock.position", customizer.get("dock.position")).lower() == expanded.get(
+                "chrome.top_bar.position", customizer.get("chrome.top_bar.position")).lower():
+            raise ValueError("The dock and top bar need different edges.")
+    if mode == "save":
+        if not isinstance(name, str) or not name.strip() or len(name) > 60 or any(i not in PROFILE_IDS for i in wanted):
+            raise ValueError("Choose a name and only settings supported by desktop profiles.")
+        store.create(name, {**customizer.values(_available(customizer, PROFILE_IDS)), **wanted})
+        return {}
+    for key in expanded:
+        if customizer.problem(BY_ID[key]):
+            raise ValueError(f"{BY_ID[key].label} cannot be changed here.")
+        customizer.get(key)  # refuse changes without a readable rollback value
+    try:
+        _, problems = session.apply(expanded)
+        customizer.gsettings.sync()
+        for key, value in expanded.items():
+            if customizer.get(key) != value:
+                problems.setdefault(key, "The saved value did not match the preview.")
+        if problems:
+            raise ValueError(" ".join(_problems(problems)))
+    except Exception as error:
+        failed = revert()
+        if failed:
+            raise ValueError(f"{error} Could not restore: {' '.join(failed)}") from error
+        raise
+    if mode == "try":
+        _preview.update(profile="", deadline=GLib.get_monotonic_time() / 1e6 + PREVIEW_SECONDS,
+                        timer=GLib.timeout_add_seconds(PREVIEW_SECONDS, _expired))
+    else:
+        session.keep()
+    return {}
 
 
 def set_value(setting_id, value):
@@ -122,7 +181,8 @@ def keep():
         raise ValueError("The preview had already been undone.")
     _stop_timer()
     session.keep()
-    store.set_active(_preview["profile"])
+    if _preview["profile"]:
+        store.set_active(_preview["profile"])
 
 
 def save_profile(name):

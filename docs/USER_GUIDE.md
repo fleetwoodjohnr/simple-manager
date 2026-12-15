@@ -124,3 +124,11 @@ On a Mac the update opens the download page instead, because macOS only lets app
 ## Your data
 
 Settings and history stay in your user folder. There is no account and no telemetry, and Simple Manager doesn't connect to anything except GitHub when checking for its own updates.
+
+## Desktop studio on GNOME
+
+![Simple Manager with a window corner change waiting for review](screenshots/desktop-studio.png)
+
+Select a sample window, the background, the top bar or the dock. Change settings in the properties panel, or expand **Preview a layout** to load a preset into your draft. **Choose pictures** previews up to 24 local pictures per selection. Select Light or Dark before choosing a picture. The scene illustrates supported appearance options. It uses sample artwork until you choose a picture and cannot reproduce every shell effect.
+
+Use **Review changes** before applying. The studio rereads edited values and refuses a stale draft. **Try for 20s** applies the changes temporarily. Keep them or let the timer restore the previous values. A forced termination of the background helper can interrupt restoration. Save a profile before disruptive edits. Drafts are local to this page and disappear on navigation. The individual editors below the studio apply directly.

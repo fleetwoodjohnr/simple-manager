@@ -69,6 +69,26 @@ class DesktopTests(unittest.TestCase):
         self.assertEqual(self.stored()["windows"]["corner_radius"], 12)
         self.assertEqual(self.value("windows.corner_radius"), 12)
 
+    def test_drafts_are_preflighted_and_reversible(self):
+        def batch(mode, changes):
+            return self.ask("draft", mode=mode, changes=changes, name="Draft")
+        radius = {"id": "windows.corner_radius", "before": 0, "value": 18}
+        tile = {"id": "tiling.enabled", "before": False, "value": True}
+        for invalid in [dict(tile, before=True), dict(tile, value=1), dict(tile, id="bad"), radius]:
+            self.assertIn("error", batch("apply", [radius, invalid]))
+            self.assertEqual(self.value(radius["id"]), 0)
+        self.assertNotIn("error", batch("save", [radius]))
+        self.assertEqual(self.value(radius["id"]), 0)
+        self.assertNotIn("error", batch("try", [radius, tile]))
+        self.assertEqual(self.value(radius["id"]), 18)
+        self.assertIn("error", batch("apply", [radius]))
+        self.ask("revert")
+        self.assertEqual(self.value(radius["id"]), 0)
+        self.assertFalse(self.value(tile["id"]))
+        self.assertNotIn("error", batch("apply", [radius, tile]))
+        self.assertEqual(self.value(radius["id"]), 18)
+        self.assertIsNone(self.ask("state")["result"]["pending"])
+
     def test_refusals(self):
         self.assertEqual(self.ask("set", id="nope", value=1)["error"]["code"], "refused")
         self.assertIn("on or off", self.ask("set", id="tiling.enabled", value="yes")["error"]["message"])
