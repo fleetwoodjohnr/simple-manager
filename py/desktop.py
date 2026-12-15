@@ -6,7 +6,7 @@ live here, so closing the page changes nothing, and quitting the app puts them b
 """
 import re
 
-from gi.repository import GLib
+from gi.repository import Gio, GLib
 
 from desktop_studio.customize import BY_ID, SECTIONS, SETTINGS, Customizer, PreviewSession, Unavailable
 from desktop_studio.customize.profiles import PROFILE_IDS, ProfileStore
@@ -231,3 +231,28 @@ def remove_command(path):
         raise ValueError("That command is not one of your shortcuts.")
     store.remove_custom(path)
     return {"label": entry["name"] or "a command"}
+
+
+# -- window rules: which windows a rule matches and what it does to them (vendor/.../rules.py checks every rule; the
+# list is saved as the "rules.list" setting, which the Shell extension reads from desktop.json)
+
+
+def rules_state():
+    from desktop_studio.customize import rules as logic
+
+    customizer, _store, _session = _get()
+    try:
+        saved = logic.validate_rules(customizer.values(["rules.list"]).get("rules.list", []))
+    except ValueError:
+        saved = []
+    apps = sorted(({"id": a.get_id() or "", "name": a.get_name() or ""} for a in Gio.AppInfo.get_all() if a.should_show() and a.get_id()),
+                  key=lambda a: a["name"].casefold())
+    return {"rules": [{**r, "summary": logic.describe(r)} for r in saved], "apps": apps, "max": logic.MAX_RULES}
+
+
+def save_rules(rules):
+    customizer, _store, session = _get()
+    _no_preview(session)
+    customizer.set("rules.list", rules)  # checked rule by rule; a bad one stops the whole save
+    customizer.gsettings.sync()
+    return {}

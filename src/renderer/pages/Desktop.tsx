@@ -5,9 +5,11 @@ import { Loader2, RefreshCw } from 'lucide-react'
 import type { DesktopChange, DesktopOutcome, DesktopOwner, DesktopPage as Data, DesktopSetting, DesktopSettings } from '../../shared/ipc-types'
 import { Btn, Card, Modal, PageHeader, StatusChip, Switch, cx, inputCls } from '../ui'
 import { ShortcutsPage } from './Shortcuts'
+import { WindowRulesPage } from './WindowRules'
 
 const PRESETS = 'presets'
 const SHORTCUTS = 'shortcuts'
+const RULES = 'window-rules'
 
 export function DesktopPage() {
   const [data, setData] = useState<Data | { error: string } | null>(null)
@@ -78,6 +80,7 @@ export function DesktopPage() {
               {words && <option value="">Search results</option>}
               <option value={PRESETS}>Presets and your profiles</option>
               <option value={SHORTCUTS}>Keyboard shortcuts</option>
+              <option value={RULES}>Window rules</option>
               {s.sections.map((x) => (
                 <option key={x.id} value={x.id}>
                   {x.label}
@@ -91,6 +94,8 @@ export function DesktopPage() {
           </div>
           {found ? (
             <Settings title="Search results" all={s} shown={found} busy={busy} change={change} />
+          ) : section === RULES ? (
+            <WindowRulesPage />
           ) : section === SHORTCUTS ? (
             <ShortcutsPage />
           ) : section === PRESETS ? (

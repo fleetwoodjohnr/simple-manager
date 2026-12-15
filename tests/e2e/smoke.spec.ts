@@ -339,6 +339,52 @@ test('desktop: keyboard shortcuts set, in clash with another, reset; a command o
   await quit(app)
 })
 
+test('desktop: window rules added, refused when wrong, switched off, reordered and removed', async () => {
+  test.skip(!process.env.SM_PRIVATE_DESKTOP, 'changes GNOME settings: scripts/test-desktop-settings.sh runs it on a private session bus with a throwaway home')
+  const stored = () => JSON.parse(readFileSync(path.join(process.env.XDG_CONFIG_HOME!, 'desktop-studio', 'desktop.json'), 'utf8')).rules.list
+  const { app, page } = await launch()
+  await nav(page, 'Desktop & Customization').click()
+  await page.getByLabel('Show settings for').selectOption({ label: 'Window rules' })
+  const card = page.getByRole('region', { name: 'Window rules' })
+  await expect(card).toContainText('No rules yet', { timeout: 60_000 })
+  const dialog = page.getByRole('dialog')
+  const add = async (title: string, mode: string, workspace: string) => {
+    await card.getByRole('button', { name: 'Add a rule…' }).click()
+    await dialog.getByLabel('Title contains').fill(title)
+    await dialog.getByLabel('Tiling', { exact: true }).selectOption(mode)
+    await dialog.getByLabel('Workspace', { exact: true }).fill(workspace)
+    await dialog.getByRole('button', { name: 'Save the rule' }).click()
+  }
+  // a rule with nothing to match can't be saved, and a broken pattern is explained
+  await card.getByRole('button', { name: 'Add a rule…' }).click()
+  await expect(dialog.getByRole('button', { name: 'Save the rule' })).toBeDisabled()
+  await dialog.getByLabel('Title contains').fill('(')
+  await dialog.getByRole('switch', { name: 'Read the title as a pattern' }).click()
+  await dialog.getByRole('button', { name: 'Save the rule' }).click()
+  await expect(dialog.getByRole('alert')).toContainText('pattern is not valid')
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  expect(stored()).toEqual([])
+
+  await add('Calculator', 'float', '2')
+  await expect(dialog).toHaveCount(0)
+  await expect(card.getByRole('listitem')).toContainText('title "Calculator" · floating, workspace 2')
+  expect(stored()[0].actions).toMatchObject({ mode: 'float', workspace: 2 })
+  await add('Terminal', 'tile', '0')
+  await expect(card.getByRole('listitem')).toHaveCount(2)
+  await card.getByRole('button', { name: 'Move rule 2 up' }).click()
+  await expect.poll(() => stored()[0].match.title).toBe('Terminal')
+  await card.getByRole('switch', { name: /^Use / }).first().click()
+  await expect.poll(() => stored()[0].enabled).toBe(false)
+  if (shots) await page.screenshot({ path: path.join(shots, 'desktop-rules.png') })
+  const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag22aa']).setLegacyMode().analyze()
+  expect(axe.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([])
+  await card.getByRole('button', { name: 'Remove rule 1' }).click()
+  await card.getByRole('button', { name: 'Remove rule 1' }).click()
+  await expect(card).toContainText('No rules yet')
+  expect(stored()).toEqual([])
+  await quit(app)
+})
+
 test('sections that are not built say so and have no controls', async () => {
   const { app, page } = await launch()
   await page.getByRole('button', { name: /Backup & Recovery/ }).click()

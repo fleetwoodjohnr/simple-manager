@@ -631,8 +631,34 @@ export type DesktopChange =
   | { op: 'shortcut-reset'; schema: string; key: string }
   | { op: 'command'; name: string; command: string; binding: string; path?: string | null; replace?: boolean }
   | { op: 'command-remove'; path: string }
+  | { op: 'rules'; rules: WindowRule[] }
 
 export type DesktopOutcome = { ok: true; problems: string[]; clashes?: string[] } | { ok: false; message: string }
+
+export interface WindowRule {
+  name: string
+  enabled: boolean
+  match: { app: string; wm_class: string; title: string; title_regex: boolean; type: 'any' | 'normal' | 'dialog' }
+  actions: {
+    mode: 'default' | 'float' | 'tile'
+    workspace: number
+    monitor: number
+    center: boolean
+    maximize: boolean
+    fullscreen: boolean
+    above: boolean
+    sticky: boolean
+    opacity: number
+    no_effects: boolean
+    width: number
+    height: number
+  }
+}
+export interface DesktopRules {
+  rules: (WindowRule & { summary: string })[]
+  apps: { id: string; name: string }[]
+  max: number
+}
 
 export interface ShortcutItem {
   schema: string
@@ -1101,6 +1127,7 @@ export interface SimpleManagerApi {
   desktopAdopt(on: boolean): Promise<DesktopOutcome>
   desktopChange(change: DesktopChange): Promise<DesktopOutcome>
   desktopShortcuts(): Promise<Checked<DesktopShortcuts>>
+  desktopRules(): Promise<Checked<DesktopRules>>
   firewallNetworkZone(change: NetworkZone): Promise<SecurityOutcome>
   firewallDefaultZone(zone: string): Promise<SecurityOutcome>
   dnsStatus(): Promise<Checked<DnsStatus>>

@@ -169,6 +169,31 @@ class DesktopTests(unittest.TestCase):
         self.assertNotIn("error", self.ask("command.remove", path=entry["path"]))
         self.assertEqual(self.ask("shortcuts")["result"]["custom"], [])
 
+    # -- window rules
+
+    def test_window_rules_are_checked_saved_and_read_back(self):
+        self.assertEqual(self.ask("rules")["result"]["rules"], [])
+        rule = {"name": "Chat", "enabled": True, "match": {"app": "org.example.Chat.desktop", "type": "normal"},
+                "actions": {"mode": "float", "workspace": 2, "opacity": 0.9, "center": True}}
+        self.assertNotIn("error", self.ask("rules.save", rules=[rule]))
+        saved = self.ask("rules")["result"]["rules"]
+        self.assertEqual(len(saved), 1)
+        self.assertEqual(saved[0]["actions"]["workspace"], 2)
+        self.assertEqual(saved[0]["summary"], "org.example.Chat · floating, workspace 2, centered, 90% opaque")
+        with open(self.home + "/config/desktop-studio/desktop.json") as handle:
+            self.assertEqual(json.load(handle)["rules"]["list"][0]["match"]["app"], "org.example.Chat.desktop")
+
+    def test_a_bad_rule_stops_the_save_and_leaves_the_old_rules(self):
+        good = {"match": {"title": "Calculator"}, "actions": {"mode": "float"}}
+        self.ask("rules.save", rules=[good])
+        for bad in ({"match": {}, "actions": {}}, {"match": {"title": "(", "title_regex": True}}, "x"):
+            self.assertIn("error", self.ask("rules.save", rules=[good, bad]))
+        self.assertIn("error", self.ask("rules.save", rules="all"))
+        self.assertIn("error", self.ask("rules.save", rules=[good] * 101))
+        self.assertEqual(len(self.ask("rules")["result"]["rules"]), 1)
+        self.ask("preview", profile="preset-hyprland")
+        self.assertIn("Keep or undo", self.ask("rules.save", rules=[])["error"]["message"])
+
 
 if __name__ == "__main__":
     unittest.main()

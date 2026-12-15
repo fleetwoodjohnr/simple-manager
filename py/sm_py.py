@@ -1318,7 +1318,8 @@ for _name, _fn, _keys in (("state", "state", ()), ("set", "set_value", ("id", "v
                           ("shortcut.set", "set_shortcut", ("schema", "key", "accelerator", "replace")),
                           ("shortcut.reset", "reset_shortcut", ("schema", "key")),
                           ("command.save", "save_command", ("name", "command", "binding", "path", "replace")),
-                          ("command.remove", "remove_command", ("path",))):
+                          ("command.remove", "remove_command", ("path",)), ("rules", "rules_state", ()),
+                          ("rules.save", "save_rules", ("rules",))):
     method("desktop." + _name)(lambda params, done, fn=_fn, keys=_keys: _customize(params, done, fn, *keys))
 
 

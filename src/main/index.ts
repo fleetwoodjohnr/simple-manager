@@ -156,6 +156,7 @@ function registerIpc() {
   handle('desktop:adopt', (_e, on: unknown) => desktop.adopt(on))
   handle('desktop:change', (_e, c: unknown) => desktop.change(c))
   handle('desktop:shortcuts', () => desktop.shortcuts())
+  handle('desktop:rules', () => desktop.rules())
   handle('firewall:networkZone', (_e, c: unknown) => firewall.networkZone(c))
   handle('firewall:defaultZone', (_e, z: unknown) => firewall.defaultZone(z))
   handle('dns:status', () => dns.status())

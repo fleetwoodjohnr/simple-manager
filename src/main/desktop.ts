@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import type { Checked, DesktopOutcome, DesktopOwner, DesktopPage, DesktopSettings, DesktopShortcuts } from '../shared/ipc-types'
+import type { Checked, DesktopOutcome, DesktopOwner, DesktopPage, DesktopRules, DesktopSettings, DesktopShortcuts } from '../shared/ipc-types'
 import * as activity from './activity'
 import { runTool } from './exec'
 import { detect } from './platform/detect'
@@ -80,6 +80,16 @@ export async function shortcuts(): Promise<Checked<DesktopShortcuts>> {
   }
 }
 
+export async function rules(): Promise<Checked<DesktopRules>> {
+  const reason = await supported()
+  if (reason) return { ok: false, message: reason }
+  try {
+    return { ok: true, value: await call<DesktopRules>('desktop.rules') }
+  } catch (e) {
+    return { ok: false, message: (e as Error).message }
+  }
+}
+
 export async function page(): Promise<DesktopPage> {
   const reason = await supported()
   if (reason) return { supported: false, reason }
@@ -107,6 +117,9 @@ export function toCall(c: unknown): [method: string, params: Record<string, unkn
   if (r.op === 'command' && str(r.name, 80) && str(r.command, 500) && str(r.binding, 80) && (r.path == null || str(r.path, 200)))
     return ['desktop.command.save', { name: r.name, command: r.command, binding: r.binding, path: r.path ?? null, replace }, 'Saved a keyboard shortcut that runs a command']
   if (r.op === 'command-remove' && str(r.path, 200)) return ['desktop.command.remove', { path: r.path }, 'Removed a keyboard shortcut that runs a command']
+  // each rule is checked field by field in the sidecar; here only that it is a bounded list of objects
+  if (r.op === 'rules' && Array.isArray(r.rules) && r.rules.length <= 100 && r.rules.every((x) => x && typeof x === 'object' && !Array.isArray(x)) && JSON.stringify(r.rules).length <= 200_000)
+    return ['desktop.rules.save', { rules: r.rules }, 'Changed the window rules']
   return null
 }
 
