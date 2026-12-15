@@ -1,11 +1,11 @@
 # Changelog
 
-## 0.6.2 — unreleased
+## 0.6.2 — 2026-12-14 (beta)
 
 - **A simple firewall profile editor.** Pick a profile (zone) and see each service in plain words, with a risk label, advice, whether a program here is using it, and an on/off switch, as in Fedora Firewall GUI. Search finds any service; ports opened by number say what they are.
 - **Change any firewall profile.** Every saved network is listed with its zone, not only the one you're connected to; zones no network uses can be changed too; and you can change the default zone (it reverts after 60 s unless you keep it).
 - **SSH server switch** in the Security Center: off stops it and keeps it from starting with the computer, sockets included.
-- **Fixed: after Simple Manager updated itself (rpm, deb), anything needing your password failed** with “Your account is not allowed to do this”, for example taking over Fedora Firewall GUI's settings. The restart left the new copy unable to gain rights. If 0.6.1 restarted itself into this update, administrator actions work now; the next update's restart no longer causes it.
+- **Fixed: after Simple Manager updated itself (rpm, deb), anything needing your password failed** with “Your account is not allowed to do this”, for example taking over Fedora Firewall GUI's settings. The restart no longer causes it. **Updating from 0.6.1 still restarts the old way once: quit Simple Manager and open it again**; it tells you if you forget.
 - **Fixed: results at the top of a page** (Security Center, Firewall) are now scrolled into view, so a button further down no longer seems to do nothing.
 - **Open With installs right away.** An .rpm or .deb opened with Simple Manager goes straight to your system's password prompt. One that would remove or downgrade packages stops at the review, with the reason. AppImages, and files chosen, dropped or downloaded inside the app, are still reviewed first.
 - **Security Center → VPN.** Proton VPN's state and its last logged problem, with connect, disconnect, sign out and open; other VPNs set up in NetworkManager, with connect and disconnect. It says when something is likely to break the internet or name lookups: blocking connections Proton VPN left behind (**Restore internet** removes them), lookups going around the tunnel, DNS required to be encrypted while a VPN is up, and the kill switch being off. **Test name lookups** asks for one name past the cache and says which interface answered.

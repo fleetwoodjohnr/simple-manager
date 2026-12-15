@@ -83,7 +83,7 @@ The state of these levels is `/etc/simple-manager/hardening.json` (root-owned, w
 
 Anything else is refused. The app checks the protocol version of every answer and asks for a reinstall on a mismatch. Reading firewalld needs no helper: its D-Bus API allows it for the active session, through the sidecar.
 
-A copy of Simple Manager with `NoNewPrivs` set (0.6.1 restarted that way after updating) can't run setuid programs, so it starts pkexec through `systemd-run --user --pipe --wait`: the same polkit prompt and helper, no added rights.
+A copy of Simple Manager with `NoNewPrivs` set (0.6.1 restarted that way after updating) can't run setuid programs, so it doesn't try pkexec: it asks to be quit and opened again.
 
 ## `exec.ts`, the single way to start a program
 

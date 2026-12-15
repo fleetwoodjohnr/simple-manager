@@ -36,13 +36,9 @@ export function parseHelperOutput(code: number | null, stdout: string, stderr = 
   return { ok: true, value: o }
 }
 
-/** The command that runs pkexec. Electron's app.relaunch() (how 0.6.1 restarted after updating itself) leaves "no new
- * privileges" set on the new copy, under which pkexec can't become root: the user's service manager, which doesn't have
- * it, then runs pkexec for us. */
-export function elevation(pkexec: string, args: string[], status: string, systemdRun: string | null): [string, string[]] | null {
-  if (!/^NoNewPrivs:\s*1$/m.test(status)) return [pkexec, args]
-  return systemdRun ? [systemdRun, ['--user', '--quiet', '--collect', '--pipe', '--wait', '--', pkexec, ...args]] : null
-}
+/** Electron's app.relaunch() (how 0.6.1 restarted after updating itself) leaves "no new privileges" set on the new copy,
+ * under which pkexec can't become root: only opening the app afresh helps. */
+export const cantElevate = (status: string) => /^NoNewPrivs:\s*1$/m.test(status)
 
 /** Runs one verb as root. The caller has already checked that this install may (install.privileged). */
 export async function runHelper(verb: HelperVerb, arg?: string): Promise<HelperResult> {
@@ -50,9 +46,8 @@ export async function runHelper(verb: HelperVerb, arg?: string): Promise<HelperR
   if (allowed === undefined || (allowed ? !arg || !allowed.includes(arg) : arg !== undefined)) return { ok: false, cancelled: false, message: 'That isn’t something the administrator helper does.' }
   const pkexec = systemTool('pkexec')
   if (!pkexec) return { ok: false, cancelled: false, message: 'pkexec (polkit) is not installed.' }
+  if (cantElevate(await fs.readFile('/proc/self/status', 'utf8').catch(() => ''))) return { ok: false, cancelled: false, message: 'Quit Simple Manager and open it again: as it was restarted after updating, it can’t ask for administrator rights.' }
   // Three minutes: the user is typing a password, then services restart
-  const how = elevation(pkexec, [HELPER_PATH, verb, ...(arg ? [arg] : [])], await fs.readFile('/proc/self/status', 'utf8').catch(() => ''), systemTool('systemd-run'))
-  if (!how) return { ok: false, cancelled: false, message: 'Quit Simple Manager and open it again: as it was restarted, it can’t ask for administrator rights.' }
-  const r = await run(...how, { timeoutMs: 180_000, maxBytes: 1024 * 1024 })
+  const r = await run(pkexec, [HELPER_PATH, verb, ...(arg ? [arg] : [])], { timeoutMs: 180_000, maxBytes: 1024 * 1024 })
   return parseHelperOutput(r.code, r.stdout, r.stderr)
 }

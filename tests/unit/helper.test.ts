@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { elevation, parseHelperOutput } from '../../src/main/helper'
+import { cantElevate, parseHelperOutput } from '../../src/main/helper'
 import { toFirewallDetails, toNftState } from '../../src/main/firewall'
 
 describe('administrator helper output', () => {
@@ -14,11 +14,10 @@ describe('administrator helper output', () => {
     expect(parseHelperOutput(1, '{"protocol": 3}')).toMatchObject({ ok: false })
     expect(parseHelperOutput(127, '', 'pkexec must be setuid root\n')).toMatchObject({ ok: false, message: 'pkexec must be setuid root' })
   })
-  it('runs pkexec through the user’s service manager when this copy can’t gain privileges', () => {
-    const args = ['/usr/libexec/h', 'nft-state']
-    expect(elevation('/usr/bin/pkexec', args, 'Name:\tx\nNoNewPrivs:\t0\n', '/usr/bin/systemd-run')).toEqual(['/usr/bin/pkexec', args])
-    expect(elevation('/usr/bin/pkexec', args, 'NoNewPrivs:\t1\n', '/usr/bin/systemd-run')).toEqual(['/usr/bin/systemd-run', ['--user', '--quiet', '--collect', '--pipe', '--wait', '--', '/usr/bin/pkexec', ...args]])
-    expect(elevation('/usr/bin/pkexec', args, 'NoNewPrivs:\t1\n', null)).toBeNull()
+  it('knows a copy that can’t gain administrator rights', () => {
+    expect(cantElevate('Name:\tx\nNoNewPrivs:\t1\n')).toBe(true)
+    expect(cantElevate('Name:\tx\nNoNewPrivs:\t0\n')).toBe(false)
+    expect(cantElevate('')).toBe(false)
   })
   it('normalizes the nftables summary', () => {
     expect(toNftState({ protocol: 1, installed: true, tables: 1, input_chains: [{ family: 'inet', table: 'filter', name: 'input', policy: 'drop' }] })).toEqual({

@@ -86,3 +86,6 @@ Anything that changes the firewall, DNS, packages, encryption, boot settings or 
 | 2026-12-14 | `scripts/test-desktop-settings.sh` with the shield switch (private session bus, throwaway home) | pass; this machine's own extension settings checked unchanged afterwards |
 | 2026-12-14 | v0.6.1 release: CI, then `sign-release.sh` provenance check | CI green on all four platforms and the five clean installs; 21/21 files verified; published (the first signing run stopped on a GitHub download error and passed when run again) |
 | 2026-12-14 | Real update: published 0.6.0 AppImage (checked against its signed `release-meta.json`) → 0.6.1 from GitHub | pass; installed file matches 0.6.1’s `SHA256SUMS` |
+| 2026-12-14 | `scripts/test-rpm-update-container.sh`, now restarting after the update | pass: 0.6.1 → 99.0.0, “Restart now”, the new copy running without `NoNewPrivs` (`app.relaunch()` sets it) |
+| 2026-12-14 | `scripts/test-firewall-container.sh`, now with the default zone | pass: changed, saved for restarts and changed back on a real firewalld; bad names refused; reading still asks for no password |
+| 2026-12-14 | `scripts/test-hardening-container.sh`, now with `ssh-server` | pass: off stops and disables sshd (port 22 closed), on brings it back, a socket that would start it is turned off too |
