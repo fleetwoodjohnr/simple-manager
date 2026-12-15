@@ -15,8 +15,11 @@ def catches_sigterm():
     from gi.repository import GLib
 
     try:
+        import gi
+
+        gi.require_version("GLibUnix", "2.0")
         from gi.repository import GLibUnix
-    except ImportError:
+    except (ImportError, ValueError):
         GLibUnix = None
     return hasattr(GLibUnix, "signal_add") or hasattr(GLib, "unix_signal_add")
 
@@ -36,7 +39,10 @@ class DesktopTests(unittest.TestCase):
 
         def end():
             process.kill()
-            process.communicate()
+            process.wait()
+            for pipe in (process.stdin, process.stdout):
+                if pipe and not pipe.closed:
+                    pipe.close()
 
         self.addCleanup(end)
         return process

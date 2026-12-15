@@ -1395,8 +1395,11 @@ def main():
     # Never fatal: some PyGObject builds (Ubuntu 24.04 on ARM) have GLibUnix without signal_add, and GLib.unix_signal_add
     # is deprecated where GLibUnix has it. Without it, quitting by signal doesn't undo a preset being tried.
     try:
+        import gi
+
+        gi.require_version("GLibUnix", "2.0")
         from gi.repository import GLibUnix
-    except ImportError:
+    except (ImportError, ValueError):
         GLibUnix = None
     signal_add = getattr(GLibUnix, "signal_add", None) or getattr(GLib, "unix_signal_add", None)
     if signal_add:
