@@ -115,7 +115,9 @@ function Owner({ owner, busy, adopt }: { owner: DesktopOwner | null; busy: boole
   const text = ours
     ? 'Simple Manager runs them.'
     : owner.running === 'studio'
-      ? 'Desktop Studio runs them now. What you change here works with it too.'
+      ? owner.adopted
+        ? 'Desktop Studio’s extension was switched on again, so it runs them.'
+        : 'Desktop Studio runs them now. What you change here works with it too.'
       : owner.adopted
         ? 'Simple Manager is meant to run them, but its extension isn’t running them.'
         : 'Nothing runs them now, so window effects, tiling and animations set below have no effect until something does.'
@@ -124,13 +126,14 @@ function Owner({ owner, busy, adopt }: { owner: DesktopOwner | null; busy: boole
       <p className="text-[13px] leading-relaxed text-text-2">{text}</p>
       {owner.waiting && !ours && <p className="mt-1 text-[13px] leading-relaxed text-text-2">{owner.waiting}</p>}
       <div className="mt-3 flex gap-2">
-        {owner.adopted ? (
-          <Btn onClick={() => adopt(false)} disabled={busy}>
-            {owner.studioInstalled ? 'Give back to Desktop Studio' : 'Turn off'}
-          </Btn>
-        ) : (
+        {!ours && (
           <Btn onClick={() => setAsking(true)} disabled={busy || !!owner.waiting}>
             {owner.studioInstalled ? 'Use Simple Manager instead…' : 'Turn on…'}
+          </Btn>
+        )}
+        {owner.adopted && (
+          <Btn onClick={() => adopt(false)} disabled={busy}>
+            {owner.studioInstalled ? 'Give back to Desktop Studio' : 'Turn off'}
           </Btn>
         )}
       </div>
@@ -151,7 +154,8 @@ function Owner({ owner, busy, adopt }: { owner: DesktopOwner | null; busy: boole
           <li>Simple Manager’s extension runs your widgets, tiling and effects{owner.studioInstalled ? ', and Desktop Studio’s extension is turned off' : ''}.</li>
           <li>Your settings, widgets and keyboard shortcuts stay as they are: both read the same files.</li>
           <li>Keep Desktop Studio installed for now: it still edits your widgets, fetches their weather, news and calendar, and runs CLIVE.</li>
-          <li>You can give it back here at any time.</li>
+          {owner.studioInstalled && <li>Don’t press Enable on Desktop Studio’s Widgets page: that hands the desktop back to it.</li>}
+          <li>You can give it back here at any time. Do that before uninstalling Simple Manager.</li>
         </ul>
       </Modal>
     </Card>

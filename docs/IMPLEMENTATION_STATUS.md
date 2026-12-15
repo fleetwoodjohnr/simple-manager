@@ -2,7 +2,7 @@
 
 The persistent checklist for the milestones in the plan. ✅ = built and verified by the tests named; 🟡 = built, not verified on that platform; ⬜ = not built yet. Nothing is ticked without a test or a recorded manual check.
 
-Last updated: 2026-12-14, version 0.6.0.
+Last updated: 2026-12-15, version 0.7.0.
 
 ## M0 — Foundation ✅
 
@@ -186,13 +186,17 @@ Moved to later: changing UFW and nftables rules; the Windows Defender Firewall a
   - Not verified: Proton's connect, disconnect and sign out against a real account; the checks against a connected Proton tunnel (they follow its source: the tunnel takes the `~.` routing domain).
   - Not covered: Tailscale, Mullvad and other VPNs that don't use NetworkManager (a `tun` device is listed, with no buttons).
 
-## M7 — Desktop & CLIVE 🟡
+## M7 — Desktop & CLIVE 🟡 (0.7.0 so far)
 
 - ✅ Simple Manager's GNOME Shell extension (`packaging/gnome-extension`, UUID `simple-manager@fleetwoodjohnr.github.io`, GNOME 50 and 51), installed by the rpm and deb under `/usr/share/gnome-shell/extensions`. One extension for all of Simple Manager's desktop parts, each a module of its own; Desktop Studio's parts move into it next.
   - The firewall shield (`firewall.js`): a top-bar indicator beside the system ones, shown while firewalld's bus name is present and its state is RUNNING; it follows firewalld starting, stopping and reloading over the system bus without polling, and changes nothing.
   - Firewall page → *Shield in the top bar* (GNOME, firewalld, extension installed): writes your `enabled-extensions` itself, other extensions kept, because `gnome-extensions enable` refuses an extension the running shell hasn't found yet (newly installed, before logging in again). Says when a new login is needed, when GNOME's extensions are all turned off (left alone), or when the shell reports an error.
   - Tests: `scripts/test-gnome-extension-container.sh` (a headless GNOME Shell in Fedora 44 and 45, a stand-in firewalld started, stopped, failed and restarted, the shell asked whether the shield shows); the switch on a private session bus (`scripts/test-desktop-settings.sh`); the rpm's file list (`scripts/test-rpm-update-container.sh`).
-- ⬜ Desktop Studio's extension under this UUID, adopting its settings, profiles and presets, CLIVE.
+- ✅ **Desktop & Customization** (0.7.0, `src/renderer/pages/Desktop.tsx`, `src/main/desktop.ts`, `py/desktop.py`). Desktop Studio's registry (120 settings in 10 sections), profiles and presets from `py/vendor/desktop_studio` (`customize`), read and written where Desktop Studio keeps them (`~/.config/desktop-studio/`: `desktop.json`, `config.json`, `profiles/`; GNOME's dconf; GTK's `gtk.css` for window shadows), so both apps see the same desktop. A preset is a preview (`PreviewSession`): the sidecar undoes it after 20 s unless kept, on quit (stdin closed or SIGTERM), and refuses other changes meanwhile. Window rules, shortcuts and the widget editor aren't offered yet.
+- ✅ **Desktop Studio's extension, inside Simple Manager's** (`packaging/gnome-extension/studio/`). Loaded only when `~/.config/simple-manager-shell/desktop` exists and Desktop Studio's own extension isn't on (installed and enabled, or running), re-checked whenever GNOME's lists or any extension's state change, and just before GNOME starts Desktop Studio's (an override of the shell's `_callExtensionEnable`, since a second extension sharing its D-Bus name fails until the next login). `Use Simple Manager instead…` waits until GNOME has loaded extension version 2 (a login after the update), writes that flag and the lists; `Give back` reverses it, restoring Desktop Studio only if it was on. The shield (`no-shield` flag) and the desktop parts are independent.
+  - Tests: `scripts/test-gnome-extension-container.sh` on Fedora 44 and 45 (GNOME 50 and 51): both extensions enabled, adopted, Desktop Studio switched back on, given back, shield on and off; Desktop Studio must be ACTIVE and not in ERROR each time; the bridge answers under its old name; the widget builds. Python: 120 (Desktop Studio's customize tests against the vendored copies, and `desktop.*` through the sidecar in a throwaway home). Unit: who runs the desktop, requests, the lists and flags `adopt` writes (`tests/unit/desktop.test.ts`). E2E: the page on a private session bus, against the dev build and the packaged one. The rpm's extension folder is compared file by file (`scripts/test-rpm-update-container.sh`).
+  - Not verified: a real login with both extensions enabled and then adopted (headless shells only); the widgets' own behaviour (copied code, not exercised beyond building one); Desktop Studio's daemon with this extension; the Wayland widget terminals.
+- ⬜ CLIVE, the widget editor, window rules, shortcuts and the slideshow in Simple Manager, and taking over Desktop Studio's daemon.
 ## M8 — Intelligence, Checkup, Troubleshooting, Recovery, Automation ⬜
 ## M9 — v1.0 hardening ⬜
 

@@ -83,9 +83,8 @@ JSON
   expect "firewalld running again: the shield shows" "true"
   asked=/home/tester/.config/simple-manager-shell
   host="Main.extensionManager.lookup(\"$uuid\").stateObj"
-  other="Main.extensionManager.lookup(\"$ds\")?.stateObj"
   # ours running? how many widgets? which parts failed? then theirs running?
-  parts="[!!$host?._studio, $host?._studio?._widgets?.length ?? 0, $host?._studio?._desktopSettings?.failed?.length ?? 0, !!$other?._sessionActive].join()"
+  parts="[!!$host?._studio, $host?._studio?._widgets?.length ?? 0, $host?._studio?._desktopSettings?.failed?.length ?? 0, Main.extensionManager.lookup(\"$ds\")?.state === 1, Main.extensionManager.lookup(\"$ds\")?.state === 3].join()"
   parts_are() {
     i=0
     until [ "$(ev "$parts")" = "(true, '\''\"$2\"'\'')" ]; do
@@ -97,34 +96,34 @@ JSON
   extensions() { as_tester gsettings set org.gnome.shell enabled-extensions "$1"; }
   both="[\"sm-test-unsafe@test\", \"$ds\", \"$uuid\"]"
   ours="[\"sm-test-unsafe@test\", \"$uuid\"]"
-  parts_are "not adopted: no desktop parts" "false,0,0,false"
+  parts_are "not adopted: no desktop parts" "false,0,0,false,false"
   extensions "$both"
-  parts_are "Desktop Studio on, not adopted: only its own run" "false,0,0,true"
+  parts_are "Desktop Studio on, not adopted: only its own run" "false,0,0,true,false"
   as_tester touch $asked/desktop
   sleep 2
-  parts_are "asked for while Desktop Studio is on: ours stay off" "false,0,0,true"
+  parts_are "asked for while Desktop Studio is on: ours stay off" "false,0,0,true,false"
   extensions "$ours"
-  parts_are "adopted: ours run with the widget, Desktop Studio is gone" "true,1,0,false"
+  parts_are "adopted: ours run with the widget, Desktop Studio is gone" "true,1,0,false,false"
   as_tester gdbus call --session --dest org.jrf.DesktopStudio.Shell --object-path /org/jrf/DesktopStudio/Shell --method org.freedesktop.DBus.Peer.Ping > /dev/null
   echo "ok   the desktop bridge answers under its old name"
   extensions "$both"
-  parts_are "Desktop Studio switched back on: ours let go" "false,0,0,true"
+  parts_are "Desktop Studio switched back on: ours let go" "false,0,0,true,false"
   extensions "$ours"
-  parts_are "off again: ours take over again" "true,1,0,false"
+  parts_are "off again: ours take over again" "true,1,0,false,false"
   as_tester touch $asked/no-shield
   expect "shield turned off while the desktop parts stay" ""
-  parts_are "desktop parts still running" "true,1,0,false"
+  parts_are "desktop parts still running" "true,1,0,false,false"
   as_tester rm $asked/no-shield
   expect "shield back" "true"
   as_tester rm $asked/desktop
-  parts_are "given back: no desktop parts" "false,0,0,false"
+  parts_are "given back: no desktop parts" "false,0,0,false,false"
   extensions "$both"
-  parts_are "Desktop Studio runs as before" "false,0,0,true"
+  parts_are "Desktop Studio runs as before" "false,0,0,true,false"
   extensions "$ours"
   expect "shield still there" "true"
 
   as_tester gsettings set org.gnome.shell enabled-extensions "[\"sm-test-unsafe@test\"]"
   expect "turned off: the indicator is removed" ""
-  if grep -iE "JS ERROR|$uuid" /tmp/shell.log; then echo "FAIL the shell logged the above"; exit 1; fi
+  if grep -iE "JS ERROR|CRITICAL.*Extension |$uuid" /tmp/shell.log; then echo "FAIL the shell logged the above"; exit 1; fi
   echo "gnome extension container test passed"
 '

@@ -38,8 +38,10 @@ podman run --rm --shm-size=1g -v "$PWD:/src:ro,z" -v "$work:/work:z" registry.fe
     || { echo "FAIL GIO does not list Simple Manager for .rpm files:"; gio mime application/x-rpm; exit 1; }
   echo "open with: the desktop file lists the package types, and GIO offers it for .rpm"
   ext=/usr/share/gnome-shell/extensions/simple-manager@fleetwoodjohnr.github.io
-  [ "$(rpm -ql simple-manager | grep "^$ext/" | sort | tr "\n" " ")" = "$ext/extension.js $ext/firewall.js $ext/metadata.json " ] \
-    || { echo "FAIL the GNOME extension is not in the rpm:"; rpm -ql simple-manager | grep gnome-shell; exit 1; }
+  # every file of packaging/gnome-extension, at the same place under the extension folder, and nothing else
+  (cd /src/packaging/gnome-extension && find . -type f | sed "s#^\./#$ext/#" | sort) > /tmp/want
+  rpm -ql simple-manager | grep "^$ext/" | while IFS= read -r f; do if [ -f "$f" ]; then echo "$f"; fi; done | sort > /tmp/have
+  diff /tmp/want /tmp/have || { echo "FAIL the GNOME extension in the rpm differs from packaging/gnome-extension"; exit 1; }
   echo "gnome extension: in the rpm"
   mkdir -p /etc/polkit-1/rules.d
   echo "polkit.addRule(function(a, s) { if (a.id == \"org.freedesktop.packagekit.package-install-untrusted\" && s.user == \"tester\") return polkit.Result.YES; });" > /etc/polkit-1/rules.d/10-test.rules

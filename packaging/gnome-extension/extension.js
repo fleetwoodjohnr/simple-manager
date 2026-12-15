@@ -6,7 +6,7 @@
 // them would tile the same windows and fight over its keyboard shortcuts and D-Bus name.
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
-import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
+import {Extension, InjectionManager} from 'resource:///org/gnome/shell/extensions/extension.js';
 import {ExtensionState} from 'resource:///org/gnome/shell/misc/extensionUtils.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {FirewallIndicator} from './firewall.js';
@@ -21,7 +21,15 @@ export default class SimpleManagerExtension extends Extension {
         this._monitor = this._dir.monitor_directory(Gio.FileMonitorFlags.NONE, null);
         this._monitor.connect('changed', () => this._later());
         this._shell = new Gio.Settings({schema_id: 'org.gnome.shell'});
-        // At once, not later: when Desktop Studio is switched back on, this lets go before it starts.
+        // Switched back on, Desktop Studio fails until the next login if the desktop parts still hold its D-Bus name, so
+        // they let go just before GNOME starts it, whoever asked (Extensions, its own app, "Give back").
+        this._injections = new InjectionManager();
+        const host = this;
+        this._injections.overrideMethod(Main.extensionManager, '_callExtensionEnable', original => function (uuid) {
+            if (uuid === STUDIO_UUID)
+                host._setStudio(false);
+            return original.call(this, uuid);
+        });
         this._shell.connectObject(
             'changed::enabled-extensions', () => this._sync(),
             'changed::disabled-extensions', () => this._sync(), this);
@@ -35,6 +43,8 @@ export default class SimpleManagerExtension extends Extension {
         if (this._laterId)
             GLib.source_remove(this._laterId);
         this._laterId = 0;
+        this._injections.clear();
+        this._injections = null;
         Main.sessionMode.disconnectObject(this);
         Main.extensionManager.disconnectObject(this);
         this._shell.disconnectObject(this);

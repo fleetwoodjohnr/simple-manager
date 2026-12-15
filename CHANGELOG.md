@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.0 — 2026-12-15 (beta)
+
+- **Desktop & Customization** (GNOME): Desktop Studio's settings, presets and profiles, in plain words, with a search. Windows, animations, tiling and snapping, workspaces, top bar, dock, wallpaper, notifications, mouse and touchpad, and more. A setting changes as soon as you set it. A preset (Minimal, Productivity, macOS-, Windows- and Hyprland-inspired, Glass, Compact, Gaming) is **tried first and goes back after 20 seconds unless you keep it**; it also goes back if you quit. Save how your desktop is now as a profile.
+- **Desktop Studio's widgets, tiling and effects can now run from Simple Manager's own GNOME extension** (rpm, deb). **Use Simple Manager instead…** turns Desktop Studio's extension off and ours on; your settings, widgets and keyboard shortcuts stay as they are (both read the same files), and **Give back** reverses it. The two never run together: if Desktop Studio's extension is turned on again, ours lets go first. Until you do this, the extension does what it did before: the firewall shield only.
+- Still in Desktop Studio for now: widget layout and widget settings, window rules, keyboard shortcuts, CLIVE, and the weather, news and calendar service the widgets use. Keep it installed.
+- After updating, **log out and back in** once: GNOME loads an extension only at login, and the page waits for that before it offers the switch.
+- The shield switch (Firewall page) and the desktop parts no longer depend on each other: turning the shield off while the desktop parts run keeps the extension on.
+
 ## 0.6.2 — 2026-12-14 (beta)
 
 - **A simple firewall profile editor.** Pick a profile (zone) and see each service in plain words, with a risk label, advice, whether a program here is using it, and an on/off switch, as in Fedora Firewall GUI. Search finds any service; ports opened by number say what they are.

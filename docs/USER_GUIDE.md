@@ -63,6 +63,12 @@ No internet after a VPN? If Proton VPN left its blocking connections behind, the
 
 The page also warns when lookups can go around the tunnel, and when encrypted DNS is required while a VPN is up (the Strict level), which many VPN DNS servers don't offer. **Test name lookups** asks for `fedoraproject.org` past the cache and says which interface answered.
 
+## Desktop & Customization
+
+GNOME only. **Presets and your profiles** are whole looks: **Try** one and it is applied at once and goes back after 20 seconds unless you press **Keep it** (it also goes back if you quit). **Save how it is now** keeps your own. The other pages are the settings, in groups with a short explanation; they change as you set them, and **Reset … to defaults** puts a whole page back. Your settings live where Desktop Studio keeps them, so the two apps agree.
+
+Widgets, tiling and effects are drawn by a GNOME extension. If you use Desktop Studio, **Use Simple Manager instead…** runs them from Simple Manager's own extension, with Desktop Studio's extension turned off; nothing is moved or lost, and **Give back** undoes it (do that before uninstalling Simple Manager, or the widgets stop until Desktop Studio's extension is on again). After installing a new version, log out and back in first: GNOME only loads an extension at login, and the page says when it is ready. Keep Desktop Studio installed for now: it still edits the widgets, fetches their weather, news and calendar, and runs CLIVE; window rules and keyboard shortcuts are also still set there.
+
 ## Updates
 
 Every update available for this computer, from the package manager or store that installed each app: system packages (through PackageKit on Linux), Flatpak apps and runtimes, and Homebrew on macOS. Each shows the installed and new version, where it comes from, the release notes and advisory links, whether it fixes a security problem (or that the package manager doesn't say), and whether anything must restart.

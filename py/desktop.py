@@ -69,6 +69,7 @@ def set_value(setting_id, value):
     _no_preview(session)
     customizer.set(setting_id, value)
     customizer.gsettings.sync()
+    return {"label": BY_ID[setting_id].label}
 
 
 def reset(section):
@@ -76,7 +77,7 @@ def reset(section):
     _no_preview(session)
     _applied, problems = customizer.reset(_available(customizer, [s.id for s in SHOWN if s.section == section]))
     customizer.gsettings.sync()
-    return _problems(problems)
+    return {"label": next((label for i, label, _icon in SECTIONS if i == section), section), "problems": _problems(problems)}
 
 
 def _stop_timer():

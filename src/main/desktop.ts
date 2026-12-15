@@ -83,8 +83,8 @@ const value = (v: unknown) => typeof v === 'boolean' || (typeof v === 'number' &
 /** The sidecar's desktop.* method for a request from the page, or null if it isn't one. The sidecar checks them again. */
 export function toCall(c: unknown): [method: string, params: Record<string, unknown>, label: string | null] | null {
   const r = (c ?? {}) as Record<string, unknown>
-  if (r.op === 'set' && str(r.id) && value(r.value)) return ['desktop.set', { id: r.id, value: r.value }, `Changed the desktop setting ${r.id}`]
-  if (r.op === 'reset' && str(r.section)) return ['desktop.reset', { section: r.section }, `Reset the desktop settings in ${r.section}`]
+  if (r.op === 'set' && str(r.id) && value(r.value)) return ['desktop.set', { id: r.id, value: r.value }, 'Changed a desktop setting']
+  if (r.op === 'reset' && str(r.section)) return ['desktop.reset', { section: r.section }, 'Reset desktop settings']
   if (r.op === 'preview' && str(r.profile)) return ['desktop.preview', { profile: r.profile }, null]
   if (r.op === 'keep') return ['desktop.keep', {}, 'Kept a desktop preset']
   if (r.op === 'revert') return ['desktop.revert', {}, null]
@@ -100,10 +100,10 @@ export async function change(c: unknown): Promise<DesktopOutcome> {
   if (reason) return { ok: false, message: reason }
   const [method, params, label] = request
   try {
-    // reset answers with a list of what couldn't be changed, preview with that list in `problems`
-    const r = await call<string[] | { problems?: string[] } | null>(method, params)
-    const problems = Array.isArray(r) ? r : (r?.problems ?? [])
-    if (label) activity.record('desktop', label, 'ok')
+    // set and reset name what they changed, in words; reset and preview list what couldn't be changed
+    const r = await call<{ label?: string; problems?: string[] } | null>(method, params)
+    const problems = r?.problems ?? []
+    if (label) activity.record('desktop', r?.label ? `${label}: ${r.label}` : label, 'ok')
     return { ok: true, problems }
   } catch (e) {
     const message = (e as Error).message
@@ -143,7 +143,9 @@ export async function adopt(on: unknown): Promise<DesktopOutcome> {
     const hadStudio = enabled.includes(DESKTOP_STUDIO) && !disabled.includes(DESKTOP_STUDIO)
     // The shield was off (our extension with it): it stays off.
     if (!enabled.includes(EXTENSION) || disabled.includes(EXTENSION)) await writeFile(shellFlag('no-shield'), '')
-    await writeFile(flag, JSON.stringify({ studioWasOn: hadStudio || who.adopted }))
+    // Adopted before (Desktop Studio since switched back on): what was remembered then stays.
+    const before = await readFile(flag, 'utf8').then((t) => JSON.parse(t).studioWasOn === true).catch(() => false)
+    await writeFile(flag, JSON.stringify({ studioWasOn: hadStudio || before }))
     const ok =
       (await setShell('enabled-extensions', [...enabled.filter((u) => u !== DESKTOP_STUDIO && u !== EXTENSION), EXTENSION])) &&
       (!disabled.includes(EXTENSION) || (await setShell('disabled-extensions', disabled.filter((u) => u !== EXTENSION))))
