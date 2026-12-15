@@ -194,6 +194,98 @@ class DesktopTests(unittest.TestCase):
         self.ask("preview", profile="preset-hyprland")
         self.assertIn("Keep or undo", self.ask("rules.save", rules=[])["error"]["message"])
 
+    # -- widgets
+
+    def widgets(self):
+        return self.ask("widgets.state")["result"] if False else self.raw("widgets.state")["result"]
+
+    def raw(self, method, **params):
+        self.process.stdin.write(json.dumps({"id": 1, "method": method, "params": params}) + "\n")
+        self.process.stdin.flush()
+        return json.loads(self.process.stdout.readline())
+
+    def change(self, op, **params):
+        return self.raw("widgets.change", op=op, params=params)
+
+    def stored_widgets(self):
+        with open(self.home + "/config/desktop-studio/config.json") as handle:
+            return json.load(handle)
+
+    def test_widgets_start_with_a_clock_and_a_system_monitor_and_can_be_added_and_removed(self):
+        state = self.widgets()
+        self.assertEqual([w["type"] for w in state["widgets"]], ["clock", "system"])
+        self.assertEqual(self.widgets()["widgets"][0]["id"], state["widgets"][0]["id"])  # the same on every read
+        self.assertFalse(os.path.exists(self.home + "/config/desktop-studio/config.json"), "reading must not write")
+        self.assertNotIn("error", self.change("add", type="weather"))
+        weather = self.widgets()["widgets"][-1]
+        self.assertEqual(weather["type"], "weather")
+        self.assertIn("error", self.change("add", type="nope"))
+        self.assertNotIn("error", self.change("enable", id=weather["id"], on=False))
+        self.assertFalse(self.widgets()["widgets"][-1]["enabled"])
+        self.assertIn("error", self.change("enable", id=weather["id"], on="yes"))
+        self.assertNotIn("error", self.change("remove", id=weather["id"]))
+        self.assertEqual(len(self.widgets()["widgets"]), 2)
+        self.assertIn("no longer on the desktop", self.change("remove", id="gone")["error"]["message"])
+
+    def test_widget_options_are_checked_and_stored_where_desktop_studio_keeps_them(self):
+        clock, system = self.widgets()["widgets"]
+        self.assertNotIn("error", self.change("field", id=clock["id"], scope="widget", key="show_seconds", value=True))
+        self.assertTrue(self.stored_widgets()["widgets"][0]["options"]["show_seconds"])
+        # minutes are shown, seconds are stored
+        self.change("add", type="weather")
+        weather = self.widgets()["widgets"][-1]
+        self.assertNotIn("error", self.change("field", id=weather["id"], scope="provider", key="interval", value=10))
+        self.assertEqual(self.stored_widgets()["providers"]["weather"]["interval"], 600)
+        self.assertEqual(next(f for f in self.widgets()["widgets"][-1]["fields"] if f["key"] == "interval")["value"], 10)
+        for bad in (dict(key="interval", value=0), dict(key="interval", value="5"), dict(key="units", value="kelvin"), dict(key="nope", value=1)):
+            self.assertIn("error", self.change("field", id=weather["id"], scope="provider", **bad))
+        # a section switched on makes the system card tall enough
+        self.change("field", id=system["id"], scope="widget", key="show_thermals", value=True)
+        self.change("field", id=system["id"], scope="widget", key="show_network", value=True)
+        self.assertGreaterEqual(self.stored_widgets()["widgets"][1]["height"], 190 + 70 + 62)
+
+    def test_news_feeds_symbols_and_a_place(self):
+        self.change("add", type="news")
+        self.change("add", type="stocks")
+        self.change("add", type="weather")
+        news, stocks, weather = self.widgets()["widgets"][-3:]
+        ok = lambda w, key, value, scope="provider": self.change("field", id=w["id"], scope=scope, key=key, value=value)
+        self.assertNotIn("error", ok(news, "feeds", ["https://example.org/feed.xml", "https://example.org/feed.xml"]))
+        self.assertEqual(self.stored_widgets()["providers"]["news"]["feeds"], ["https://example.org/feed.xml"])
+        for bad in (["http://example.org/x"], ["https://user:pw@example.org/x"], ["file:///etc/passwd"], ["x"] * 31):
+            self.assertIn("error", ok(news, "feeds", bad))
+        self.assertIn("error", ok(news, "topic_presets", ["not-a-topic"]))
+        self.assertNotIn("error", ok(stocks, "symbols", ["aapl", " msft "]))
+        self.assertEqual(self.stored_widgets()["providers"]["stocks"]["symbols"], ["AAPL", "MSFT"])
+        self.assertIn("error", ok(stocks, "symbols", ["AAPL; rm"]))
+        place = {"place": "Paris, France", "latitude": 48.85, "longitude": 2.35}
+        self.assertNotIn("error", ok(weather, "place", place))
+        self.assertEqual(self.stored_widgets()["providers"]["weather"]["latitude"], 48.85)
+        self.assertIn("error", ok(weather, "place", dict(place, latitude=99)))
+        self.assertIn("error", ok(weather, "place", "Paris"))
+
+    def test_look_layouts_and_displays(self):
+        self.assertNotIn("error", self.change("style", key="corner_radius", value=12))
+        self.assertEqual(self.widgets()["style"]["corner_radius"], 12)
+        self.change("style", key="accent", value="#112233")
+        self.assertEqual(self.widgets()["style"]["accent"], "#112233")
+        self.change("style", key="accent", value="")
+        self.assertNotIn("accent", self.stored_widgets()["style"])
+        for bad in (dict(key="opacity", value=5), dict(key="accent", value="red"), dict(key="theme_mode", value="pink"), dict(key="evil", value=1)):
+            self.assertIn("error", self.change("style", **bad))
+        clock = self.widgets()["widgets"][0]
+        self.assertNotIn("error", self.change("layout-save", name="Work"))
+        self.change("enable", id=clock["id"], on=False)
+        self.assertNotIn("error", self.change("layout-use", name="Work"))
+        self.assertTrue(self.widgets()["widgets"][0]["enabled"])
+        self.assertEqual(self.widgets()["layouts"], [{"name": "Work", "shown": 2}])
+        self.assertIn("error", self.change("layout-use", name="Missing"))
+        self.change("layout-delete", name="Work")
+        self.assertEqual(self.widgets()["layouts"], [])
+        # no display service here, so only "follow the primary display" can be chosen
+        self.assertIn("not connected", self.change("monitor", id=clock["id"], value="HDMI-1")["error"]["message"])
+        self.assertNotIn("error", self.change("monitor", id=clock["id"], value=0))
+
 
 if __name__ == "__main__":
     unittest.main()

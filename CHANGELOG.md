@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.2 — 2026-12-15 (beta)
+
+- **Window rules** (Desktop & Customization → Window rules), GNOME: say what happens to a window when it opens: float or tile it, put it on a workspace or display, give it a size, centre or maximise it, keep it on top, show it on every workspace, make it see-through, or turn off window effects for it. Pick the app (or give a window class or part of the title, or a pattern); the rule higher in the list wins; any rule can be switched off. A rule that can't work is explained and nothing is saved.
+- **Widgets** (Desktop & Customization → Widgets): add, hide, show and remove the clock, weather, stocks, calendar, reminders, to-do, news, system monitor, terminal and CLIVE widgets, choose their display, and set each one up in plain words (12-hour clock; place, units and update time for weather, with a place search; symbols; news topics and feeds; which disk and temperatures the system monitor shows). **Move them on the desktop** starts dragging them into place. How all widgets look (glass, opacity, roundness, blur, text size, colours), and saved arrangements you can use again.
+- **CLIVE** (Desktop & Customization → CLIVE assistant): chat with Desktop Studio's assistant from Simple Manager, see its plan and approve it, answer its questions before it acts, stop it, and open earlier conversations. It still runs as Desktop Studio's own service, with the models, keys and app access you set there. Simple Manager sends nothing else to it, and the activity log records that you sent a message or answered a question, never what was said.
+- **Background services**: the services Desktop Studio runs for the desktop (widget data, CLIVE, CLIVE's local model) are listed with whether they run, and can be started, stopped and restarted from the Widgets and CLIVE pages.
+- Not yet: CLIVE using Simple Manager's own read-only information (that needs a change inside CLIVE), and Desktop Studio's wallpaper slideshow (its service does that; keep it running).
+
 ## 0.7.1 — 2026-12-15 (beta)
 
 - **Keyboard shortcuts** (Desktop & Customization → Keyboard shortcuts), GNOME. Change the shortcuts for tiling, snapping and the scratchpad, for windows, workspaces and displays, and for GNOME itself. Press the keys, or pick them with switches (Super, Ctrl, Alt, Shift) and a key list, which works for combinations GNOME takes before this window sees them, such as Super + Left. If the combination is already used, you are told by what, and nothing changes until you say to use it for the new one; one that would stop a key working in apps (a bare letter) is explained and refused. Reset puts one back.

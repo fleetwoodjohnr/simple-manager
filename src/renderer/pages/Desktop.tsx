@@ -4,12 +4,16 @@ import { useEffect, useState } from 'react'
 import { Loader2, RefreshCw } from 'lucide-react'
 import type { DesktopChange, DesktopOutcome, DesktopOwner, DesktopPage as Data, DesktopSetting, DesktopSettings } from '../../shared/ipc-types'
 import { Btn, Card, Modal, PageHeader, StatusChip, Switch, cx, inputCls } from '../ui'
+import { ClivePage } from './Clive'
 import { ShortcutsPage } from './Shortcuts'
+import { WidgetsPage } from './Widgets'
 import { WindowRulesPage } from './WindowRules'
 
 const PRESETS = 'presets'
 const SHORTCUTS = 'shortcuts'
 const RULES = 'window-rules'
+const WIDGETS = 'widgets'
+const CLIVE = 'clive'
 
 export function DesktopPage() {
   const [data, setData] = useState<Data | { error: string } | null>(null)
@@ -79,8 +83,10 @@ export function DesktopPage() {
             <select className={inputCls} aria-label="Show settings for" value={words ? '' : section} onChange={(e) => (setSection(e.target.value), setSearch(''))}>
               {words && <option value="">Search results</option>}
               <option value={PRESETS}>Presets and your profiles</option>
+              <option value={WIDGETS}>Widgets</option>
               <option value={SHORTCUTS}>Keyboard shortcuts</option>
               <option value={RULES}>Window rules</option>
+              <option value={CLIVE}>CLIVE assistant</option>
               {s.sections.map((x) => (
                 <option key={x.id} value={x.id}>
                   {x.label}
@@ -94,6 +100,10 @@ export function DesktopPage() {
           </div>
           {found ? (
             <Settings title="Search results" all={s} shown={found} busy={busy} change={change} />
+          ) : section === CLIVE ? (
+            <ClivePage />
+          ) : section === WIDGETS ? (
+            <WidgetsPage />
           ) : section === RULES ? (
             <WindowRulesPage />
           ) : section === SHORTCUTS ? (
@@ -163,7 +173,7 @@ function Owner({ owner, busy, adopt }: { owner: DesktopOwner | null; busy: boole
         <ul className="list-disc space-y-1.5 pl-5 text-[13px] leading-relaxed text-text-2">
           <li>Simple Manager’s extension runs your widgets, tiling and effects{owner.studioInstalled ? ', and Desktop Studio’s extension is turned off' : ''}.</li>
           <li>Your settings, widgets and keyboard shortcuts stay as they are: both read the same files.</li>
-          <li>Keep Desktop Studio installed for now: it still edits your widgets, fetches their weather, news and calendar, and runs CLIVE.</li>
+          <li>Keep Desktop Studio installed: it still fetches your widgets’ weather, news and calendar and runs CLIVE. Simple Manager sets up the widgets and starts or stops those services.</li>
           {owner.studioInstalled && <li>Don’t press Enable on Desktop Studio’s Widgets page: that hands the desktop back to it.</li>}
           <li>You can give it back here at any time. Do that before uninstalling Simple Manager.</li>
         </ul>

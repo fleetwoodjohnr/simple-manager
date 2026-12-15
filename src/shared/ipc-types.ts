@@ -632,8 +632,84 @@ export type DesktopChange =
   | { op: 'command'; name: string; command: string; binding: string; path?: string | null; replace?: boolean }
   | { op: 'command-remove'; path: string }
   | { op: 'rules'; rules: WindowRule[] }
+  | { op: 'widget-add'; type: string }
+  | { op: 'widget-remove'; id: string }
+  | { op: 'widget-enable'; id: string; on: boolean }
+  | { op: 'widget-monitor'; id: string; value: number | string }
+  | { op: 'widget-field'; id: string; scope: 'widget' | 'provider'; key: string; value: unknown }
+  | { op: 'widget-style'; key: string; value: string | number | boolean }
+  | { op: 'widget-layout'; action: 'save' | 'use' | 'delete'; name: string }
+  | { op: 'widget-edit' }
 
 export type DesktopOutcome = { ok: true; problems: string[]; clashes?: string[] } | { ok: false; message: string }
+
+export interface WidgetField {
+  scope: 'widget' | 'provider'
+  key: string
+  label: string
+  about: string
+  kind: 'bool' | 'enum' | 'int' | 'text' | 'checks' | 'lines' | 'words' | 'place'
+  value: unknown
+  choices?: [string, string][]
+  min?: number
+  max?: number
+  unit?: string
+  /** The key of a switch that has to be on for this option to matter. */
+  requires?: string
+}
+export interface DesktopWidget {
+  id: string
+  type: string
+  title: string
+  enabled: boolean
+  monitor: number | string
+  fields: WidgetField[]
+}
+export interface DesktopWidgets {
+  widgets: DesktopWidget[]
+  types: [string, string][]
+  monitors: string[]
+  style: Record<string, string | number | boolean>
+  styleSpec: Record<string, { kind: 'enum' | 'bool' | 'int' | 'float' | 'color'; range: [number, number] | [string, string][] | null }>
+  layouts: { name: string; shown: number }[]
+}
+export interface DesktopService {
+  id: string
+  name: string
+  about: string
+  installed: boolean
+  state: 'running' | 'stopped' | 'failed' | 'not-installed' | 'unknown'
+  enabled: boolean
+}
+export interface CliveCall {
+  id: string
+  tool: string
+  label?: string
+  target?: string
+}
+export interface CliveState {
+  status: string
+  id?: string
+  version?: number
+  conversation: string
+  messages: { role: string; content: string }[]
+  partial?: string
+  notice?: string
+  activity?: string
+  preview?: string
+  confirmation?: { calls: CliveCall[] } | null
+}
+export type CliveRequest =
+  | { op: 'state' | 'cancel' | 'history' }
+  | { op: 'submit'; message: string; conversation?: string }
+  | { op: 'approve'; id: string; version: number }
+  | { op: 'confirm'; id: string; approved: boolean }
+  | { op: 'view' | 'delete'; conversation: string }
+export interface PlaceResult {
+  name: string
+  latitude: number
+  longitude: number
+}
 
 export interface WindowRule {
   name: string
@@ -1128,6 +1204,11 @@ export interface SimpleManagerApi {
   desktopChange(change: DesktopChange): Promise<DesktopOutcome>
   desktopShortcuts(): Promise<Checked<DesktopShortcuts>>
   desktopRules(): Promise<Checked<DesktopRules>>
+  desktopWidgets(): Promise<Checked<DesktopWidgets>>
+  desktopServices(): Promise<DesktopService[]>
+  cliveCall(request: CliveRequest): Promise<Checked<unknown>>
+  desktopServiceAct(id: string, action: 'start' | 'stop' | 'restart'): Promise<{ ok: true } | { ok: false; message: string }>
+  desktopPlaces(query: string): Promise<Checked<PlaceResult[]>>
   firewallNetworkZone(change: NetworkZone): Promise<SecurityOutcome>
   firewallDefaultZone(zone: string): Promise<SecurityOutcome>
   dnsStatus(): Promise<Checked<DnsStatus>>

@@ -35,7 +35,7 @@ Planned reuse, added to this table as each piece is copied:
 
 | Source (commit) | License | What | Milestone |
 |---|---|---|---|
-| Desktop Studio `52ad632` | GPL-3.0-or-later | `desktop-studiod`, CLIVE and its D-Bus service, the widget editor, window rules, shortcuts and wallpaper slideshow | M7 (later in it) |
+| Desktop Studio `52ad632` | GPL-3.0-or-later | `desktop-studiod`, CLIVE and its D-Bus service, the wallpaper slideshow | Not copied: they stay Desktop Studio's own services. Simple Manager drives them: it starts and stops them (`src/main/desktop-services.ts`), and talks to CLIVE over its session-bus `Call` (`py/clive_bridge.py`). The widget editor and window rules are written fresh over the copied `config.py` and `customize/rules.py` (`py/widgets.py`, `py/desktop.py`) |
 | Windows Firewall & Hardening `71a5560` | MIT (© 2026 jrf) | Windows Firewall, Defender and hardening logic | M5 |
 
 ## Third-party dependencies

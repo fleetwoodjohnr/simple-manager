@@ -5,7 +5,8 @@ import { existsSync } from 'node:fs'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import type { Checked, DesktopOutcome, DesktopOwner, DesktopPage, DesktopRules, DesktopSettings, DesktopShortcuts } from '../shared/ipc-types'
+import type { Checked, DesktopOutcome, DesktopOwner, DesktopPage, DesktopRules, DesktopSettings, DesktopShortcuts, DesktopWidgets, PlaceResult } from '../shared/ipc-types'
+import { net } from 'electron'
 import * as activity from './activity'
 import { runTool } from './exec'
 import { detect } from './platform/detect'
@@ -90,6 +91,40 @@ export async function rules(): Promise<Checked<DesktopRules>> {
   }
 }
 
+export async function widgets(): Promise<Checked<DesktopWidgets>> {
+  const reason = await supported()
+  if (reason) return { ok: false, message: reason }
+  try {
+    return { ok: true, value: await call<DesktopWidgets>('widgets.state') }
+  } catch (e) {
+    return { ok: false, message: (e as Error).message }
+  }
+}
+
+/** Places by name, for a weather widget: Open-Meteo's geocoding, asked only when the person searches. */
+export async function places(query: unknown): Promise<Checked<PlaceResult[]>> {
+  if (!str(query, 100) || !query.trim()) return { ok: false, message: 'Type the name of a town or city.' }
+  try {
+    const r = await net.fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(query.trim())}&count=5&language=en&format=json`, {
+      headers: { Accept: 'application/json', 'User-Agent': 'Simple-Manager' },
+      credentials: 'omit',
+      cache: 'no-store'
+    })
+    if (!r.ok) return { ok: false, message: `The place search answered ${r.status}.` }
+    const body = (await r.json()) as { results?: Record<string, unknown>[] }
+    const found: PlaceResult[] = []
+    for (const x of body.results ?? []) {
+      const { latitude, longitude } = x
+      if (typeof latitude !== 'number' || typeof longitude !== 'number') continue
+      const name = [x.name, x.admin1, x.country].filter((p): p is string => typeof p === 'string' && p.length > 0).join(', ')
+      if (name) found.push({ name: name.slice(0, 200), latitude, longitude })
+    }
+    return { ok: true, value: found.slice(0, 5) }
+  } catch {
+    return { ok: false, message: 'The place search couldn’t be reached. Check your connection.' }
+  }
+}
+
 export async function page(): Promise<DesktopPage> {
   const reason = await supported()
   if (reason) return { supported: false, reason }
@@ -98,6 +133,11 @@ export async function page(): Promise<DesktopPage> {
 }
 
 const str = (v: unknown, max = 100): v is string => typeof v === 'string' && v.length <= max
+/** A widget option: a switch, a number, text, a list of text, or a place {place, latitude, longitude}. */
+const widgetValue = (v: unknown): boolean =>
+  typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v)) || str(v, 600) ||
+  (Array.isArray(v) && v.length <= 40 && v.every((x) => str(x, 500))) ||
+  (!!v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length <= 3 && Object.values(v).every((x) => typeof x === 'string' ? x.length <= 200 : typeof x === 'number' && Number.isFinite(x)))
 const value = (v: unknown) => typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v)) || str(v, 4096) || (Array.isArray(v) && v.length <= 200 && v.every((x) => str(x, 255)))
 
 /** The sidecar's desktop.* method for a request from the page, or null if it isn't one. The sidecar checks them again. */
@@ -117,6 +157,19 @@ export function toCall(c: unknown): [method: string, params: Record<string, unkn
   if (r.op === 'command' && str(r.name, 80) && str(r.command, 500) && str(r.binding, 80) && (r.path == null || str(r.path, 200)))
     return ['desktop.command.save', { name: r.name, command: r.command, binding: r.binding, path: r.path ?? null, replace }, 'Saved a keyboard shortcut that runs a command']
   if (r.op === 'command-remove' && str(r.path, 200)) return ['desktop.command.remove', { path: r.path }, 'Removed a keyboard shortcut that runs a command']
+  const id = (v: unknown): v is string => str(v, 64)
+  if (r.op === 'widget-add' && str(r.type, 30)) return ['widgets.change', { op: 'add', params: { type: r.type } }, 'Added a widget']
+  if (r.op === 'widget-remove' && id(r.id)) return ['widgets.change', { op: 'remove', params: { id: r.id } }, 'Removed a widget']
+  if (r.op === 'widget-enable' && id(r.id) && typeof r.on === 'boolean') return ['widgets.change', { op: 'enable', params: { id: r.id, on: r.on } }, r.on ? 'Showed a widget' : 'Hid a widget']
+  if (r.op === 'widget-monitor' && id(r.id) && (typeof r.value === 'number' || str(r.value, 64)))
+    return ['widgets.change', { op: 'monitor', params: { id: r.id, value: r.value } }, 'Moved a widget to another display']
+  if (r.op === 'widget-field' && id(r.id) && (r.scope === 'widget' || r.scope === 'provider') && str(r.key, 40) && widgetValue(r.value))
+    return ['widgets.change', { op: 'field', params: { id: r.id, scope: r.scope, key: r.key, value: r.value } }, 'Changed a widget option']
+  if (r.op === 'widget-style' && str(r.key, 40) && (typeof r.value === 'boolean' || (typeof r.value === 'number' && Number.isFinite(r.value)) || str(r.value, 20)))
+    return ['widgets.change', { op: 'style', params: { key: r.key, value: r.value } }, 'Changed how widgets look']
+  if (r.op === 'widget-layout' && (r.action === 'save' || r.action === 'use' || r.action === 'delete') && str(r.name, 40))
+    return ['widgets.change', { op: `layout-${r.action}`, params: { name: r.name } }, `${r.action === 'save' ? 'Saved' : r.action === 'use' ? 'Used' : 'Deleted'} a widget layout`]
+  if (r.op === 'widget-edit') return ['widgets.edit', {}, 'Started editing the widget layout']
   // each rule is checked field by field in the sidecar; here only that it is a bounded list of objects
   if (r.op === 'rules' && Array.isArray(r.rules) && r.rules.length <= 100 && r.rules.every((x) => x && typeof x === 'object' && !Array.isArray(x)) && JSON.stringify(r.rules).length <= 200_000)
     return ['desktop.rules.save', { rules: r.rules }, 'Changed the window rules']
@@ -129,6 +182,10 @@ export async function change(c: unknown): Promise<DesktopOutcome> {
   const reason = await supported()
   if (reason) return { ok: false, message: reason }
   const [method, params, label] = request
+  // edit mode is a flag in a file: with nothing running the widgets it would stay set until something starts
+  const running = method === 'widgets.edit' ? (await owner())?.running : null
+  if (method === 'widgets.edit' && running !== 'manager' && running !== 'studio')
+    return { ok: false, message: 'Nothing is running your widgets yet. Use Simple Manager instead… above, or turn on Desktop Studio’s extension, then try again.' }
   try {
     // set and reset name what they changed, in words; reset and preview list what couldn't be changed
     const r = await call<{ label?: string; problems?: string[]; applied?: boolean; clashes?: string[] } | null>(method, params)

@@ -385,6 +385,125 @@ test('desktop: window rules added, refused when wrong, switched off, reordered a
   await quit(app)
 })
 
+test('desktop: widgets added, set up, given a place, restyled, arranged and removed', async () => {
+  test.skip(!process.env.SM_PRIVATE_DESKTOP, 'changes GNOME settings: scripts/test-desktop-settings.sh runs it on a private session bus with a throwaway home')
+  const stored = () => JSON.parse(readFileSync(path.join(process.env.XDG_CONFIG_HOME!, 'desktop-studio', 'config.json'), 'utf8'))
+  const { app, page } = await launch()
+  // the place search never reaches the web in a test
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler('desktop:places')
+    ipcMain.handle('desktop:places', () => ({ ok: true, value: [{ name: 'Paris, Île-de-France, France', latitude: 48.85, longitude: 2.35 }] }))
+  })
+  await nav(page, 'Desktop & Customization').click()
+  await page.getByLabel('Show settings for').selectOption({ label: 'Widgets' })
+  const card = page.getByRole('region', { name: 'Widgets on your desktop' })
+  await expect(card).toContainText('Clock', { timeout: 60_000 })
+  await expect(card).toContainText('System Monitor')
+
+  // a clock option, written where Desktop Studio keeps it
+  const summary = (title: string) => card.getByRole('button', { name: title, exact: true })
+  await summary('Clock').click()
+  await card.getByRole('switch', { name: 'Show seconds (Clock)' }).click()
+  await expect.poll(() => stored().widgets[0].options.show_seconds).toBe(true)
+
+  // a weather widget, a place found and chosen, minutes shown and seconds stored
+  await card.getByLabel('Add a widget').selectOption({ label: 'Weather' })
+  await expect(summary('Weather')).toBeVisible()
+  await summary('Weather').click()
+  await card.getByLabel('Place for Weather').fill('Paris')
+  await card.getByRole('button', { name: 'Search' }).click()
+  await card.getByRole('button', { name: 'Paris, Île-de-France, France' }).click()
+  await expect.poll(() => stored().providers.weather.latitude).toBe(48.85)
+  await card.getByLabel('Update every (Weather)').fill('10')
+  await card.getByLabel('Update every (Weather)').press('Enter')
+  await expect.poll(() => stored().providers.weather.interval).toBe(600)
+
+  // a news feed that is not https is refused in words, and nothing is saved
+  await card.getByLabel('Add a widget').selectOption({ label: 'News' })
+  await summary('News').click()
+  await card.getByLabel('News feeds (News)').fill('http://example.org/feed.xml')
+  await card.getByLabel('News feeds (News)').blur()
+  await expect(page.getByRole('status', { name: 'Result' })).toContainText('only https addresses')
+  expect(stored().providers.news?.feeds).toBeUndefined()
+
+  // how they look, and an arrangement saved, changed, used again and deleted
+  const look = page.getByRole('region', { name: 'How widgets look' })
+  await look.getByLabel('Corner roundness').fill('10')
+  await look.getByLabel('Corner roundness').press('ArrowRight')
+  await expect.poll(() => stored().style.corner_radius).toBe(11)
+  const layouts = page.getByRole('region', { name: 'Saved arrangements' })
+  await layouts.getByLabel('Arrangement name').fill('Work')
+  await layouts.getByRole('button', { name: 'Save how it is now' }).click()
+  await card.getByRole('switch', { name: 'Show Clock' }).click()
+  await expect.poll(() => stored().widgets[0].enabled).toBe(false)
+  await layouts.getByRole('button', { name: 'Use Work' }).click()
+  await expect.poll(() => stored().widgets[0].enabled).toBe(true)
+  await layouts.getByRole('button', { name: 'Delete Work' }).click()
+  await expect(layouts).not.toContainText('Work')
+  if (shots) await page.screenshot({ path: path.join(shots, 'desktop-widgets.png') })
+  const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag22aa']).setLegacyMode().analyze()
+  expect(axe.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([])
+
+  await card.getByRole('button', { name: 'Remove Weather' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click()
+  await expect.poll(() => stored().widgets.map((w: { type: string }) => w.type)).not.toContain('weather')
+  await quit(app)
+})
+
+test('desktop: CLIVE chat, its plan approved, its question answered; the services started and stopped (stand-in handlers)', async () => {
+  test.skip(!process.env.SM_PRIVATE_DESKTOP, 'changes GNOME settings: scripts/test-desktop-settings.sh runs it on a private session bus with a throwaway home')
+  const { app, page } = await launch()
+  // CLIVE and systemd are stood in for: nothing here talks to the real ones
+  await app.evaluate(({ ipcMain }) => {
+    type Live = { status: string; conversation: string; id?: string; version?: number; messages: { role: string; content: string }[]; confirmation?: unknown; preview?: string; sent: string[]; acts: string[]; clive: string }
+    const g = globalThis as unknown as { live: Live }
+    g.live = { status: 'idle', conversation: '', messages: [], sent: [], acts: [], clive: 'stopped' }
+    const L = () => g.live
+    for (const c of ['clive:call', 'desktop:services', 'desktop:service-act']) ipcMain.removeHandler(c)
+    ipcMain.handle('clive:call', (_e, r: { op: string; message?: string; approved?: boolean }) => {
+      const l = L()
+      if (l.clive !== 'running') return { ok: false, message: 'CLIVE isn’t running. Start it from Background services.' }
+      l.sent.push(r.op + (r.op === 'confirm' ? `:${r.approved}` : ''))
+      if (r.op === 'submit') Object.assign(l, { status: 'awaiting_approval', id: 't1', version: 1, conversation: 'c1', preview: 'Open Files and show your Downloads folder.', messages: [...l.messages, { role: 'user', content: r.message! }] })
+      if (r.op === 'approve') Object.assign(l, { status: 'awaiting_confirmation', confirmation: { calls: [{ id: 't1:1:0', tool: 'open_app', label: 'Open an app', target: 'Files' }] } })
+      if (r.op === 'confirm') Object.assign(l, { status: 'complete', confirmation: null, messages: [...l.messages, { role: 'assistant', content: r.approved ? 'Done: Files is open.' : 'Understood, I did not open anything.' }] })
+      if (r.op === 'history') return { ok: true, value: [{ id: 'c1', title: 'Open Files', updated: 1 }] }
+      return { ok: true, value: { ...l } }
+    })
+    const list = () => [
+      { id: 'desktop-studiod', name: 'Widget data', about: 'Fetches data.', installed: true, state: 'running', enabled: true },
+      { id: 'desktop-studio-clive', name: 'CLIVE', about: 'The assistant.', installed: true, state: L().clive, enabled: true },
+      { id: 'desktop-studio-ollama', name: 'CLIVE’s local model', about: 'Local model.', installed: false, state: 'not-installed', enabled: false }
+    ]
+    ipcMain.handle('desktop:services', () => list())
+    ipcMain.handle('desktop:service-act', (_e, id: string, action: string) => (L().acts.push(`${id} ${action}`), id === 'desktop-studio-clive' && (L().clive = action === 'stop' ? 'stopped' : 'running'), { ok: true }))
+  })
+  await nav(page, 'Desktop & Customization').click()
+  await page.getByLabel('Show settings for').selectOption({ label: 'CLIVE assistant' })
+  await expect(page.getByRole('alert')).toContainText('CLIVE isn’t running', { timeout: 60_000 })
+  const services = page.getByRole('region', { name: 'Background services' })
+  await expect(services).not.toContainText('Widget data')
+  await services.getByRole('button', { name: 'Start CLIVE' }).click()
+  await expect(page.getByLabel('Message to CLIVE')).toBeVisible()
+  await page.getByLabel('Message to CLIVE').fill('Open Files')
+  await page.getByRole('button', { name: 'Send' }).click()
+  const plan = page.getByRole('group', { name: 'CLIVE’s plan' })
+  await expect(plan).toContainText('Open Files and show your Downloads folder.')
+  await expect(page.getByRole('log', { name: 'Conversation' })).toContainText('Open Files')
+  await plan.getByRole('button', { name: 'Approve' }).click()
+  const ask = page.getByRole('group', { name: 'CLIVE asks first' })
+  await expect(ask).toContainText('Open an app: Files')
+  if (shots) await page.screenshot({ path: path.join(shots, 'desktop-clive.png') })
+  const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag22aa']).setLegacyMode().analyze()
+  expect(axe.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([])
+  await ask.getByRole('button', { name: 'Allow', exact: true }).click()
+  await expect(page.getByRole('log', { name: 'Conversation' })).toContainText('Done: Files is open.')
+  expect(await app.evaluate(() => (globalThis as unknown as { live: { sent: string[] } }).live.sent.filter((x) => x !== 'state' && x !== 'history'))).toEqual(['submit', 'approve', 'confirm:true'])
+  await services.getByRole('button', { name: 'Stop CLIVE' }).click()
+  await expect(page.getByRole('alert')).toContainText('CLIVE isn’t running')
+  await quit(app)
+})
+
 test('sections that are not built say so and have no controls', async () => {
   const { app, page } = await launch()
   await page.getByRole('button', { name: /Backup & Recovery/ }).click()

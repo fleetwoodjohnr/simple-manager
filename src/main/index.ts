@@ -10,6 +10,8 @@ import { liveStats } from './platform/stats'
 import { checkForUpdates, installIfRequested, scheduleUpdateCheck } from './updater'
 import * as changes from './changes'
 import * as desktop from './desktop'
+import * as services from './desktop-services'
+import * as clive from './clive'
 import * as dns from './dns'
 import * as vpn from './vpn'
 import * as ssh from './ssh'
@@ -157,6 +159,11 @@ function registerIpc() {
   handle('desktop:change', (_e, c: unknown) => desktop.change(c))
   handle('desktop:shortcuts', () => desktop.shortcuts())
   handle('desktop:rules', () => desktop.rules())
+  handle('desktop:widgets', () => desktop.widgets())
+  handle('desktop:services', () => services.status())
+  handle('clive:call', (_e, r: unknown) => clive.call(r))
+  handle('desktop:service-act', (_e, id: unknown, action: unknown) => services.act(id, action))
+  handle('desktop:places', (_e, q: unknown) => desktop.places(q))
   handle('firewall:networkZone', (_e, c: unknown) => firewall.networkZone(c))
   handle('firewall:defaultZone', (_e, z: unknown) => firewall.defaultZone(z))
   handle('dns:status', () => dns.status())

@@ -1323,6 +1323,29 @@ for _name, _fn, _keys in (("state", "state", ()), ("set", "set_value", ("id", "v
     method("desktop." + _name)(lambda params, done, fn=_fn, keys=_keys: _customize(params, done, fn, *keys))
 
 
+def _widgets(params, done, name, *keys):
+    """widgets.py's functions; what they refuse is said in words."""
+    import widgets
+
+    try:
+        args = [params[k] for k in keys]
+        done(getattr(widgets, name)(*args))
+    except (ValueError, KeyError, TypeError, OSError, GLib.Error) as exc:
+        done(error=Error("refused", str(exc) or "That could not be done."))
+
+
+method("widgets.state")(lambda params, done: _widgets(params, done, "state"))
+method("widgets.change")(lambda params, done: _widgets(params, done, "change", "op", "params"))
+method("widgets.edit")(lambda params, done: _widgets(params, done, "edit_on_desktop"))
+
+
+@method("clive.call")
+def clive_call(params, done):
+    import clive_bridge
+
+    clive_bridge.call(params.get("op"), params.get("params") or {}, done, lambda message: done(error=Error("refused", message)))
+
+
 def _end_preview():
     """A preset being tried goes back when the app quits."""
     desktop = sys.modules.get("desktop")
