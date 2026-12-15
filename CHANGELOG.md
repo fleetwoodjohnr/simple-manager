@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.1 — 2026-12-15 (beta)
+
+- **Keyboard shortcuts** (Desktop & Customization → Keyboard shortcuts), GNOME. Change the shortcuts for tiling, snapping and the scratchpad, for windows, workspaces and displays, and for GNOME itself. Press the keys, or pick them with switches (Super, Ctrl, Alt, Shift) and a key list, which works for combinations GNOME takes before this window sees them, such as Super + Left. If the combination is already used, you are told by what, and nothing changes until you say to use it for the new one; one that would stop a key working in apps (a bare letter) is explained and refused. Reset puts one back.
+- **Shortcuts that run a command** (open an app, run a script): add, change or remove. They run as you whenever the keys are pressed, so the page says to enter only a command you trust.
+- Needs nothing new installed: key combinations are read inside Simple Manager, and the tiling shortcuts are found in Simple Manager's extension or Desktop Studio's, whichever is installed.
+- Still in Desktop Studio for now: widget layout and widget settings, window rules, CLIVE, and the weather, news and calendar service the widgets use.
+
 ## 0.7.0 — 2026-12-15 (beta)
 
 - **Desktop & Customization** (GNOME): Desktop Studio's settings, presets and profiles, in plain words, with a search. Windows, animations, tiling and snapping, workspaces, top bar, dock, wallpaper, notifications, mouse and touchpad, and more. A setting changes as soon as you set it. A preset (Minimal, Productivity, macOS-, Windows- and Hyprland-inspired, Glass, Compact, Gaming) is **tried first and goes back after 20 seconds unless you keep it**; it also goes back if you quit. Save how your desktop is now as a profile.

@@ -4,6 +4,8 @@ read and written where Desktop Studio keeps them, so both apps see the same desk
 A preset or profile is applied as a preview: it goes back by itself unless kept in time. The timer and the old values
 live here, so closing the page changes nothing, and quitting the app puts them back.
 """
+import re
+
 from gi.repository import GLib
 
 from desktop_studio.customize import BY_ID, SECTIONS, SETTINGS, Customizer, PreviewSession, Unavailable
@@ -144,3 +146,88 @@ def prepare():
     """Writes desktop.json complete, so the Shell extension has every value (Desktop Studio does this on start)."""
     customizer, _store, _session = _get()
     customizer.desktop.normalize()
+
+
+# -- keyboard shortcuts (vendor/desktop_studio/customize/shortcuts.py). Imported when first used. The page sends a
+# schema and key, which must be one in the lists there, and an accelerator, which is checked again here.
+
+CUSTOM_PATH = re.compile(r"^/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/custom\d{1,6}/$")
+MAX_COMMAND = 500
+
+
+def _shortcuts():
+    if "shortcuts" not in _objects:
+        from desktop_studio.customize import shortcuts
+
+        _objects["shortcuts"] = (shortcuts, shortcuts.ShortcutStore())
+    return _objects["shortcuts"]
+
+
+def _listed(logic, schema, key):
+    for _title, _about, items in logic.GROUPS:
+        for shortcut in items:
+            if (shortcut.schema, shortcut.key) == (schema, key):
+                return shortcut
+    raise ValueError("That is not a shortcut Simple Manager changes.")
+
+
+def shortcuts_state():
+    logic, store = _shortcuts()
+    groups = []
+    for title, about, items in logic.GROUPS:
+        rows = [{"schema": s.schema, "key": s.key, "label": s.label, "keys": store.get(s), "isDefault": store.is_default(s)}
+                for s in items if store.available(s)]
+        if rows:
+            groups.append({"title": title, "about": about, "items": rows})
+    return {"groups": groups, "custom": store.custom(), "customAvailable": store._schema(logic.CUSTOM) is not None}
+
+
+def _free(logic, store, accelerator, exclude, replace):
+    """The names of what already uses this combination. Without `replace` that stops the change; with it they let go."""
+    problem = logic.acceptable(accelerator)
+    if problem:
+        raise ValueError(problem)
+    clashes = store.conflicts(accelerator, exclude=exclude)
+    if clashes and replace:
+        for clash in clashes:
+            store.release(clash, accelerator)
+    return [c["label"] for c in clashes]
+
+
+def set_shortcut(schema, key, accelerator, replace=False):
+    logic, store = _shortcuts()
+    shortcut = _listed(logic, schema, key)
+    clashes = _free(logic, store, accelerator, (schema, key), replace) if accelerator else []
+    if clashes and not replace:
+        return {"label": shortcut.label, "applied": False, "clashes": clashes}
+    store.set(shortcut, [accelerator] if accelerator else [])
+    return {"label": shortcut.label, "applied": True, "clashes": []}
+
+
+def reset_shortcut(schema, key):
+    logic, store = _shortcuts()
+    shortcut = _listed(logic, schema, key)
+    store.reset(shortcut)
+    return {"label": shortcut.label}
+
+
+def save_command(name, command, binding, path=None, replace=False):
+    logic, store = _shortcuts()
+    if path is not None and (not CUSTOM_PATH.match(path) or path not in [c["path"] for c in store.custom()]):
+        raise ValueError("That command is not one of your shortcuts.")
+    if "\n" in command or "\n" in name or len(command) > MAX_COMMAND or len(name) > 80:
+        raise ValueError("The name or command is too long, or runs over more than one line.")
+    clashes = _free(logic, store, binding, (logic.CUSTOM, path), replace) if binding else []
+    if clashes and not replace:
+        return {"label": name, "applied": False, "clashes": clashes}
+    store.save_custom(name, command, binding, path)
+    return {"label": name, "applied": True, "clashes": []}
+
+
+def remove_command(path):
+    logic, store = _shortcuts()
+    entry = next((c for c in store.custom() if c["path"] == path), None)
+    if entry is None or not CUSTOM_PATH.match(path):
+        raise ValueError("That command is not one of your shortcuts.")
+    store.remove_custom(path)
+    return {"label": entry["name"] or "a command"}

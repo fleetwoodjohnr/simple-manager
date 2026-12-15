@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import type { Checked, DesktopOutcome, DesktopOwner, DesktopPage, DesktopSettings } from '../shared/ipc-types'
+import type { Checked, DesktopOutcome, DesktopOwner, DesktopPage, DesktopSettings, DesktopShortcuts } from '../shared/ipc-types'
 import * as activity from './activity'
 import { runTool } from './exec'
 import { detect } from './platform/detect'
@@ -70,6 +70,16 @@ const settings = async (): Promise<Checked<DesktopSettings>> => {
   }
 }
 
+export async function shortcuts(): Promise<Checked<DesktopShortcuts>> {
+  const reason = await supported()
+  if (reason) return { ok: false, message: reason }
+  try {
+    return { ok: true, value: await call<DesktopShortcuts>('desktop.shortcuts') }
+  } catch (e) {
+    return { ok: false, message: (e as Error).message }
+  }
+}
+
 export async function page(): Promise<DesktopPage> {
   const reason = await supported()
   if (reason) return { supported: false, reason }
@@ -90,6 +100,13 @@ export function toCall(c: unknown): [method: string, params: Record<string, unkn
   if (r.op === 'revert') return ['desktop.revert', {}, null]
   if (r.op === 'save' && str(r.name, 80)) return ['desktop.save', { name: r.name }, 'Saved the desktop as a profile']
   if (r.op === 'delete' && str(r.profile)) return ['desktop.delete', { profile: r.profile }, 'Deleted a desktop profile']
+  const replace = r.replace === true
+  if (r.op === 'shortcut' && str(r.schema, 120) && str(r.key, 80) && str(r.accelerator, 80))
+    return ['desktop.shortcut.set', { schema: r.schema, key: r.key, accelerator: r.accelerator, replace }, r.accelerator ? 'Changed a keyboard shortcut' : 'Cleared a keyboard shortcut']
+  if (r.op === 'shortcut-reset' && str(r.schema, 120) && str(r.key, 80)) return ['desktop.shortcut.reset', { schema: r.schema, key: r.key }, 'Reset a keyboard shortcut']
+  if (r.op === 'command' && str(r.name, 80) && str(r.command, 500) && str(r.binding, 80) && (r.path == null || str(r.path, 200)))
+    return ['desktop.command.save', { name: r.name, command: r.command, binding: r.binding, path: r.path ?? null, replace }, 'Saved a keyboard shortcut that runs a command']
+  if (r.op === 'command-remove' && str(r.path, 200)) return ['desktop.command.remove', { path: r.path }, 'Removed a keyboard shortcut that runs a command']
   return null
 }
 
@@ -101,8 +118,10 @@ export async function change(c: unknown): Promise<DesktopOutcome> {
   const [method, params, label] = request
   try {
     // set and reset name what they changed, in words; reset and preview list what couldn't be changed
-    const r = await call<{ label?: string; problems?: string[] } | null>(method, params)
+    const r = await call<{ label?: string; problems?: string[]; applied?: boolean; clashes?: string[] } | null>(method, params)
     const problems = r?.problems ?? []
+    // a shortcut that is already used by something else waits for the person to say it may be taken over
+    if (r?.applied === false) return { ok: true, problems, clashes: r.clashes ?? [] }
     if (label) activity.record('desktop', r?.label ? `${label}: ${r.label}` : label, 'ok')
     return { ok: true, problems }
   } catch (e) {

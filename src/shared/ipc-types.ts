@@ -626,8 +626,34 @@ export type DesktopChange =
   | { op: 'revert' }
   | { op: 'save'; name: string }
   | { op: 'delete'; profile: string }
+  /** accelerator '' clears it; with replace false a clash comes back in `clashes` and nothing changes. */
+  | { op: 'shortcut'; schema: string; key: string; accelerator: string; replace?: boolean }
+  | { op: 'shortcut-reset'; schema: string; key: string }
+  | { op: 'command'; name: string; command: string; binding: string; path?: string | null; replace?: boolean }
+  | { op: 'command-remove'; path: string }
 
-export type DesktopOutcome = { ok: true; problems: string[] } | { ok: false; message: string }
+export type DesktopOutcome = { ok: true; problems: string[]; clashes?: string[] } | { ok: false; message: string }
+
+export interface ShortcutItem {
+  schema: string
+  key: string
+  label: string
+  /** GNOME's notation, such as <Super>Left. */
+  keys: string[]
+  isDefault: boolean
+}
+export interface ShortcutCommand {
+  path: string
+  name: string
+  command: string
+  binding: string
+}
+export interface DesktopShortcuts {
+  groups: { title: string; about: string; items: ShortcutItem[] }[]
+  custom: ShortcutCommand[]
+  /** False where GNOME Settings Daemon's schemas aren't installed. */
+  customAvailable: boolean
+}
 
 export interface FirewallShield {
   on: boolean
@@ -1074,6 +1100,7 @@ export interface SimpleManagerApi {
   desktopPage(): Promise<DesktopPage>
   desktopAdopt(on: boolean): Promise<DesktopOutcome>
   desktopChange(change: DesktopChange): Promise<DesktopOutcome>
+  desktopShortcuts(): Promise<Checked<DesktopShortcuts>>
   firewallNetworkZone(change: NetworkZone): Promise<SecurityOutcome>
   firewallDefaultZone(zone: string): Promise<SecurityOutcome>
   dnsStatus(): Promise<Checked<DnsStatus>>

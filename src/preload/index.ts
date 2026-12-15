@@ -15,6 +15,7 @@ const api: SimpleManagerApi = {
   desktopPage: () => ipcRenderer.invoke('desktop:page'),
   desktopAdopt: (on: boolean) => ipcRenderer.invoke('desktop:adopt', on),
   desktopChange: (change) => ipcRenderer.invoke('desktop:change', change),
+  desktopShortcuts: () => ipcRenderer.invoke('desktop:shortcuts'),
   firewallNetworkZone: (change: NetworkZone) => ipcRenderer.invoke('firewall:networkZone', change),
   firewallDefaultZone: (zone: string) => ipcRenderer.invoke('firewall:defaultZone', zone),
   dnsStatus: () => ipcRenderer.invoke('dns:status'),

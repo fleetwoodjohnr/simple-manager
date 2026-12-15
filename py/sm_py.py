@@ -1307,14 +1307,18 @@ def _customize(params, done, name, *keys):
     try:
         args = [params[k] for k in keys]
         done(getattr(desktop, name)(*args))
-    except (ValueError, KeyError, PermissionError, desktop.Unavailable, OSError) as exc:
+    except (ValueError, KeyError, PermissionError, desktop.Unavailable, OSError, GLib.Error) as exc:
         done(error=Error("refused", str(exc) or "That could not be done."))
 
 
 for _name, _fn, _keys in (("state", "state", ()), ("set", "set_value", ("id", "value")), ("reset", "reset", ("section",)),
                           ("preview", "preview", ("profile",)), ("keep", "keep", ()), ("revert", "revert", ()),
                           ("save", "save_profile", ("name",)), ("delete", "delete_profile", ("profile",)),
-                          ("prepare", "prepare", ())):
+                          ("prepare", "prepare", ()), ("shortcuts", "shortcuts_state", ()),
+                          ("shortcut.set", "set_shortcut", ("schema", "key", "accelerator", "replace")),
+                          ("shortcut.reset", "reset_shortcut", ("schema", "key")),
+                          ("command.save", "save_command", ("name", "command", "binding", "path", "replace")),
+                          ("command.remove", "remove_command", ("path",))):
     method("desktop." + _name)(lambda params, done, fn=_fn, keys=_keys: _customize(params, done, fn, *keys))
 
 

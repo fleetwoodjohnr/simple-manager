@@ -4,8 +4,10 @@ import { useEffect, useState } from 'react'
 import { Loader2, RefreshCw } from 'lucide-react'
 import type { DesktopChange, DesktopOutcome, DesktopOwner, DesktopPage as Data, DesktopSetting, DesktopSettings } from '../../shared/ipc-types'
 import { Btn, Card, Modal, PageHeader, StatusChip, Switch, cx, inputCls } from '../ui'
+import { ShortcutsPage } from './Shortcuts'
 
 const PRESETS = 'presets'
+const SHORTCUTS = 'shortcuts'
 
 export function DesktopPage() {
   const [data, setData] = useState<Data | { error: string } | null>(null)
@@ -75,6 +77,7 @@ export function DesktopPage() {
             <select className={inputCls} aria-label="Show settings for" value={words ? '' : section} onChange={(e) => (setSection(e.target.value), setSearch(''))}>
               {words && <option value="">Search results</option>}
               <option value={PRESETS}>Presets and your profiles</option>
+              <option value={SHORTCUTS}>Keyboard shortcuts</option>
               {s.sections.map((x) => (
                 <option key={x.id} value={x.id}>
                   {x.label}
@@ -88,6 +91,8 @@ export function DesktopPage() {
           </div>
           {found ? (
             <Settings title="Search results" all={s} shown={found} busy={busy} change={change} />
+          ) : section === SHORTCUTS ? (
+            <ShortcutsPage />
           ) : section === PRESETS ? (
             <Profiles settings={s} busy={busy} change={change} />
           ) : (

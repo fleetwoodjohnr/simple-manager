@@ -94,3 +94,22 @@ describe.skipIf(process.platform === 'win32')('handing the desktop over and back
     expect(existsSync(shellFlag('desktop'))).toBe(false)
   })
 })
+
+describe('keyboard shortcut requests', () => {
+  it('names the schema and key, and never says a clash may be replaced unless told', () => {
+    expect(toCall({ op: 'shortcut', schema: 'org.gnome.desktop.wm.keybindings', key: 'close', accelerator: '<Super>q' })).toEqual([
+      'desktop.shortcut.set',
+      { schema: 'org.gnome.desktop.wm.keybindings', key: 'close', accelerator: '<Super>q', replace: false },
+      'Changed a keyboard shortcut'
+    ])
+    expect(toCall({ op: 'shortcut', schema: 's', key: 'k', accelerator: '', replace: true })?.[1]).toMatchObject({ replace: true })
+    expect(toCall({ op: 'shortcut', schema: 's', key: 'k', accelerator: '', replace: 'yes' })?.[1]).toMatchObject({ replace: false })
+    expect(toCall({ op: 'command', name: 'Files', command: 'nautilus', binding: '' })?.[1]).toEqual({ name: 'Files', command: 'nautilus', binding: '', path: null, replace: false })
+  })
+  it('refuses what is not text, or too long', () => {
+    expect(toCall({ op: 'shortcut', schema: 's', key: 'k', accelerator: 5 })).toBeNull()
+    expect(toCall({ op: 'command', name: 'x', command: 'y'.repeat(501), binding: '' })).toBeNull()
+    expect(toCall({ op: 'command-remove', path: {} })).toBeNull()
+    expect(toCall({ op: 'shortcut-reset', schema: 's' })).toBeNull()
+  })
+})

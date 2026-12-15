@@ -2,6 +2,7 @@
 or changed."""
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -29,6 +30,10 @@ class DesktopTests(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.home = directory.name
+        # Simple Manager's extension as installed, for the schema its keyboard shortcuts live in
+        schemas = self.home + "/data/gnome-shell/extensions/simple-manager@fleetwoodjohnr.github.io/schemas"
+        os.makedirs(schemas)
+        shutil.copy(os.path.join(os.path.dirname(SIDECAR), "..", "packaging", "gnome-extension", "schemas", "gschemas.compiled"), schemas)
         self.env = {"HOME": self.home, "XDG_CONFIG_HOME": self.home + "/config", "XDG_DATA_HOME": self.home + "/data",
                     "PATH": "/usr/bin", "GSETTINGS_BACKEND": "keyfile", "XDG_CURRENT_DESKTOP": "GNOME"}
         self.process = self.start()
@@ -106,6 +111,63 @@ class DesktopTests(unittest.TestCase):
                     self.process.stdin.close()
                 self.process.wait(20)
                 self.assertFalse(self.stored()["tiling"]["enabled"])
+
+    # -- keyboard shortcuts
+
+    def keys(self, label):
+        for group in self.ask("shortcuts")["result"]["groups"]:
+            for item in group["items"]:
+                if item["label"] == label:
+                    return item["keys"]
+
+    def set_key(self, key, accelerator, replace=False, schema="org.gnome.shell.extensions.desktop-studio"):
+        return self.ask("shortcut.set", schema=schema, key=key, accelerator=accelerator, replace=replace)
+
+    def test_shortcuts_are_listed_set_and_reset(self):
+        state = self.ask("shortcuts")["result"]
+        self.assertEqual(state["groups"][0]["title"], "Tiling and the desktop")
+        self.assertNotIn("Open CLIVE", [i["label"] for g in state["groups"] for i in g["items"]])
+        self.assertEqual(self.keys("Turn tiling on or off"), [])
+        self.assertEqual(self.set_key("toggle-tiling", "<Super><Alt>t")["result"]["applied"], True)
+        self.assertEqual(self.keys("Turn tiling on or off"), ["<Super><Alt>t"])
+        self.assertNotIn("error", self.ask("shortcut.reset", schema="org.gnome.shell.extensions.desktop-studio", key="toggle-tiling"))
+        self.assertEqual(self.keys("Turn tiling on or off"), [])
+        self.assertNotIn("error", self.set_key("toggle-tiling", "<Super><Alt>t"))
+        self.assertEqual(self.set_key("toggle-tiling", "")["result"]["applied"], True)
+        self.assertEqual(self.keys("Turn tiling on or off"), [])
+
+    def test_a_clash_asks_first_and_replaces_only_when_told(self):
+        self.set_key("toggle-tiling", "<Super>u")
+        asked = self.set_key("next-layout", "<super>U")["result"]
+        self.assertEqual((asked["applied"], asked["clashes"]), (False, ["Turn tiling on or off"]))
+        self.assertEqual((self.keys("Next tiling layout"), self.keys("Turn tiling on or off")), ([], ["<Super>u"]))
+        done = self.set_key("next-layout", "<super>U", replace=True)["result"]
+        self.assertEqual(done["applied"], True)
+        self.assertEqual((self.keys("Next tiling layout"), self.keys("Turn tiling on or off")), (["<super>U"], []))
+
+    def test_shortcut_refusals(self):
+        self.assertIn("not a shortcut", self.set_key("not-a-key", "<Super>a")["error"]["message"])
+        self.assertIn("not a shortcut", self.set_key("close", "<Super>a", schema="org.example.Nope")["error"]["message"])
+        self.assertIn("Include Super", self.set_key("toggle-tiling", "a")["error"]["message"])
+        self.assertIn("not a key", self.set_key("toggle-tiling", "<Super>a; rm")["error"]["message"])
+
+    def test_commands(self):
+        if not self.ask("shortcuts")["result"]["customAvailable"]:
+            self.skipTest("GNOME Settings Daemon's schemas are not installed")
+        saved = self.ask("command.save", name="Files", command="nautilus", binding="<Super>e", path=None, replace=False)
+        self.assertEqual(saved["result"]["applied"], True)
+        entry = self.ask("shortcuts")["result"]["custom"][0]
+        self.assertEqual((entry["name"], entry["command"], entry["binding"]), ("Files", "nautilus", "<Super>e"))
+        # the same combination for something else asks first
+        self.assertEqual(self.set_key("toggle-tiling", "<Super>e")["result"]["clashes"], ["Files"])
+        for bad in ("/etc/passwd", "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/custom99/"):
+            self.assertIn("not one of your", self.ask("command.save", name="x", command="y", binding="", path=bad, replace=False)["error"]["message"])
+            self.assertIn("not one of your", self.ask("command.remove", path=bad)["error"]["message"])
+        self.assertIn("too long", self.ask("command.save", name="x", command="a\nb", binding="", path=None, replace=False)["error"]["message"])
+        self.ask("command.save", name="Files", command="nautilus -w", binding="<Super>e", path=entry["path"], replace=False)
+        self.assertEqual(self.ask("shortcuts")["result"]["custom"][0]["command"], "nautilus -w")
+        self.assertNotIn("error", self.ask("command.remove", path=entry["path"]))
+        self.assertEqual(self.ask("shortcuts")["result"]["custom"], [])
 
 
 if __name__ == "__main__":

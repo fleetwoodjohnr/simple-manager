@@ -279,6 +279,66 @@ test('desktop: a setting, a preset tried, undone and kept, a saved profile', asy
   await quit(app)
 })
 
+test('desktop: keyboard shortcuts set, in clash with another, reset; a command of your own', async () => {
+  test.skip(!process.env.SM_PRIVATE_DESKTOP, 'changes GNOME settings: scripts/test-desktop-settings.sh runs it on a private session bus with a throwaway home')
+  const schemas = path.join(process.env.XDG_DATA_DIRS!.split(':')[0], 'gnome-shell/extensions/simple-manager@fleetwoodjohnr.github.io/schemas')
+  const key = (k: string) => execFileSync('gsettings', ['--schemadir', schemas, 'get', 'org.gnome.shell.extensions.desktop-studio', k], { encoding: 'utf8' }).trim()
+  const { app, page } = await launch()
+  await nav(page, 'Desktop & Customization').click()
+  await page.getByLabel('Show settings for').selectOption({ label: 'Keyboard shortcuts' })
+  const group = page.getByRole('region', { name: 'Tiling and the desktop' })
+  await expect(group).toContainText('Turn tiling on or off', { timeout: 60_000 })
+  await expect(group).not.toContainText('CLIVE')
+
+  const dialog = page.getByRole('dialog')
+  const choose = async (label: string, mods: string[], letter: string) => {
+    await group.getByRole('button', { name: `Change ${label}` }).click()
+    for (const m of mods) await dialog.getByRole('switch', { name: m }).click()
+    await dialog.getByLabel('Key', { exact: true }).selectOption(letter)
+  }
+  await choose('Turn tiling on or off', ['Super', 'Alt'], 't')
+  await dialog.getByRole('button', { name: 'Use this shortcut' }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(group.getByRole('listitem').filter({ hasText: 'Turn tiling on or off' })).toContainText('Super + Alt + T')
+  expect(key('toggle-tiling')).toBe("['<Super><Alt>t']")
+
+  // the same combination for another asks first, and nothing changes until it is allowed
+  await choose('Next tiling layout', ['Super', 'Alt'], 't')
+  await dialog.getByRole('button', { name: 'Use this shortcut' }).click()
+  await expect(dialog.getByRole('alert')).toContainText('already used by “Turn tiling on or off”')
+  expect(key('next-layout')).toBe('@as []')
+  await dialog.getByRole('button', { name: /^Use it for/ }).click()
+  await expect(dialog).toHaveCount(0)
+  expect(key('next-layout')).toBe("['<Super><Alt>t']")
+  expect(key('toggle-tiling')).toBe('@as []')
+
+  // a combination that would break typing is explained, not set
+  await group.getByRole('button', { name: 'Change Turn tiling on or off' }).click()
+  await dialog.getByLabel('Key', { exact: true }).selectOption('a')
+  await dialog.getByRole('button', { name: 'Use this shortcut' }).click()
+  await expect(dialog.getByRole('alert')).toContainText('Include Super, Ctrl or Alt')
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+
+  await group.getByRole('button', { name: 'Reset Next tiling layout' }).click()
+  await expect(page.getByRole('status', { name: 'Result' })).toHaveText('Next tiling layout is back to how it was.')
+  expect(key('next-layout')).toBe('@as []')
+
+  const own = page.getByRole('region', { name: 'Your own shortcuts' })
+  await own.getByRole('button', { name: 'Add a shortcut…' }).click()
+  await dialog.getByLabel('Name', { exact: true }).fill('Files')
+  await dialog.getByLabel('Command', { exact: true }).fill('nautilus')
+  await dialog.getByRole('switch', { name: 'Super' }).click()
+  await dialog.getByLabel('Key', { exact: true }).selectOption('e')
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect(own.getByRole('listitem')).toContainText('Super + E')
+  if (shots) await page.screenshot({ path: path.join(shots, 'desktop-shortcuts.png') })
+  const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag22aa']).setLegacyMode().analyze()
+  expect(axe.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([])
+  await own.getByRole('button', { name: 'Remove Files' }).click()
+  await expect(own).toContainText('None yet')
+  await quit(app)
+})
+
 test('sections that are not built say so and have no controls', async () => {
   const { app, page } = await launch()
   await page.getByRole('button', { name: /Backup & Recovery/ }).click()
