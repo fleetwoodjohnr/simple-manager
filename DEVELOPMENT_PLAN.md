@@ -1,0 +1,59 @@
+# Simple Manager 1.0 development tracker
+
+The starting point is 75c5727 (0.8.0 in development, latest tag v0.7.2). Simple Manager owns the application, installer, update identity and integrated desktop. Keep Desktop Studio installable independently. Preserve existing user data and test disruptive operations only in disposable environments.
+
+## Audit and evidence, 2026-12-15
+
+Fedora 45 x86_64, GNOME 51.2 Wayland host. Typecheck and build passed, Vitest 197 passed and one container-only test skipped, Python 134 passed, Rust 4 passed. Ten desktop tests passed on a private session bus with Xvfb. Packaged storage and two untrusted update refusal tests passed. Systemd timer container passed. GNOME 51.2 headless container passed extension handover with a stand-in and one widget. This does not verify login migration. Three isolated AppImage automatic update runs passed, earlier intermittent exit unresolved. Desktop Studio 52ad632 donor tests passed (48 provider/configuration, 19 CLIVE transport with simulated HTTP).
+
+Preliminary dev baseline: 3.53 s median launch to heading (three fresh Xvfb profiles), 1.37 s median direct storage traversal of 18,578 node_modules files (five runs). Repeat on matched builds and fixtures before claiming improvement. Still need steady-state CPU, memory, I/O, battery, widgets and closed-window measurements.
+
+M0 shell, M1 signed updates, M2 Linux sidecar/helper, M3 inventory/removal, M4 updates, M5 security and M6 storage/performance have working paths and tests. See docs/IMPLEMENTATION_STATUS.md for historical coverage. Recheck native authorization, non-Linux package operations, platform security coverage and recovery. A UI or a fixture alone does not verify a feature.
+
+## Work sequence
+
+Each row requires implementation, regression tests, integration evidence and user documentation. Partial means existing code covers only part of the new scope. Pending rows have no completion evidence. Keep independent work moving when hardware or signing blocks validation.
+
+| ID | Work and dependencies | State and remaining verification |
+|---|---|---|
+| M7.1 | Interactive desktop canvas over registry | Pending |
+| M7.2 | Reusable graphical setting previews over M7.1 | Pending |
+| M7.3 | Widget editor and background providers | Partial, verify placement and rendering after UI exit |
+| M7.4 | Wallpaper gallery and slideshow | Partial, needs daemon and monitor tests |
+| M7.5 | Native panels and docks | Partial, verify supported interfaces |
+| M7.6 | Window rules and workspaces | Partial, graphical editing and conflicts |
+| M7.7 | Keyboard shortcut map | Partial, reserved keys and real compositor tests |
+| M7.8 | Complete versioned desktop profiles | Partial, import/export and scheduling |
+| M7.9 | Owned daemon, migration journal and recovery | Partial, extension only, real login unverified |
+| M7.10 | Restricted CLIVE tools and proposal review | Partial, legacy service still external |
+| M8.1 | Evidence, severity, confidence and risk | Partial, Checkup aggregation |
+| M8.2 | Scan coordination and reviewed fixes | Partial, security fixes only |
+| M8.3 | Platform security and supported fixes | Partial, see feature matrix |
+| M8.4 | Native malware scans and signatures | Partial, engine status only |
+| M8.5 | Vendor-aware advisory matching | Partial, update CVEs and KEV only |
+| M8.6 | Rule-driven cleanup scans | Partial, Linux home |
+| M8.7 | Risk and protected locations | Partial, revalidate every reviewed entry |
+| M8.8 | Graphical file review | Partial, need file drill-down |
+| M8.9 | Shared deletion and staging after M8.7 | Partial, directory identity and Trash review gaps |
+| M8.10 | Duplicate verification | Partial, Linux only |
+| M8.11 | Storage scopes and visualizations | Partial, home treemap |
+| M8.12 | Native package cleanup | Partial, removal workflows exist |
+| M8.13 | Separate threat quarantine and cleanup recovery | Pending, depends on M8.4 and M8.9 |
+| M8.14 | Measured performance advice | Partial, widget and GPU coverage |
+| M8.15 | Guided troubleshooting | Partial, five diagnostic flows |
+| M8.16 | Unified history and verified undo | Partial, timers depend on app lifetime |
+| M8.17 | Backup coverage and restore | Partial, status only |
+| M8.18 | Graphical scheduling with scoped grants | Partial, two Linux timers |
+| M8.19 | Per-engine scope, exclusions and limits | Pending |
+| M8.20 | Least privilege, IPC, redaction and local processing | Partial, gate every action |
+| M9.1 | Capability and platform matrix | Partial, real hardware required |
+| M9.2 | Install, upgrade, repair, uninstall | Partial, Arch and platform lifecycle tests |
+| M9.3 | Signed GitHub updates and migrations | Partial, flake, macOS signing and rollback |
+| M9.4 | Performance budgets and regression checks | Partial, preliminary baseline above |
+| M9.5 | Adversarial safety tests | Partial, block release on critical issues |
+| M9.6 | Compatibility evidence | Partial, record exact versions and coverage |
+| M9.7 | Guides, screenshots, release notes | Partial, refresh as features land |
+
+## Release gate
+
+Require clean and interrupted upgrade tests from v0.7.0 through v0.7.2 and the 0.8.0 state, configuration preservation, real service takeover and rollback, scanner and recovery validation, signed artifact checks and supported platform regression runs. Keep untested capabilities labeled. No v1.0 release until these gates pass.
