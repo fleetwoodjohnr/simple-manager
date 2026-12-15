@@ -2,12 +2,12 @@
 
 The persistent checklist for the milestones in the plan. ✅ = built and verified by the tests named; 🟡 = built, not verified on that platform; ⬜ = not built yet. Nothing is ticked without a test or a recorded manual check.
 
-Last updated: 2026-12-15, version 0.7.2.
+Last updated: 2026-12-15, version 0.8.0.
 
 ## M0 — Foundation ✅
 
 - ✅ Own git repository; Electron 45 + React 19 + TypeScript shell from Simple Cell (hardened `webPreferences`, sender-checked IPC, strict CSP, no navigation, permission handlers).
-- ✅ 17-section navigation in the spec's order; unbuilt sections say *Not available yet* and have no controls (e2e: `sections that are not built…`).
+- ✅ 18-section navigation (the spec's 17 plus System Checkup); a section not built yet says *Not available yet* and has no controls (none is left since 0.8.0; e2e: `every section of the spec is built`).
 - ✅ Capability detection: OS, distribution (os-release), immutable systems, desktop environment, Wayland/X11, CPU architecture, package managers, developer tools, firewall backend and state, DNS backend, mounted filesystems, sensors/battery/smartctl/TPM presence, SELinux/AppArmor, Secure Boot, admin rights, install type (unit: `parse.test.ts`; e2e on Fedora 45).
   - 🟡 Windows and macOS branches (netsh / socketfilterfw / whoami / sw_vers parsing is unit-tested; the live calls run only in CI).
 - ✅ Overview with live storage, memory, CPU, battery and uptime; protection findings with evidence; *Check again*; raw data in Advanced mode (e2e).
@@ -203,7 +203,21 @@ Moved to later: changing UFW and nftables rules; the Windows Defender Firewall a
 - ✅ **CLIVE chat and the background services** (0.7.2, `Clive.tsx`, `py/clive_bridge.py`, `src/main/clive.ts`, `src/main/desktop-services.ts`). Desktop Studio's own services stay its own: CLIVE is driven through its session-bus `Call` (chat operations only; its setup, keys, app access and attachments are refused), and `desktop-studiod`, CLIVE and its model runtime are started, stopped and restarted as your user services. Tests: Python 4 (what may be asked; a stand-in CLIVE on a private bus, errors in words, not started when it is down), unit 2 + 5 (requests; the service list and actions), e2e with stand-in handlers (plan approved, question answered, services started and stopped, axe).
   - Not verified: the chat against the real CLIVE (its answers, long tasks, attachments), the widgets' real data from Desktop Studio's service, and the Shell extension reacting to the files written (headless shell not extended); the real services started and stopped on a login.
   - Not done: CLIVE using Simple Manager's own read-only information (checked: CLIVE's integrations are a fixed list inside its agent and take no outside tools, so this is a change to Desktop Studio itself, which isn't touched without the owner's say-so; waiting on that decision), CLIVE's model, key and app-access setup, widget terminal, the wallpaper slideshow's service, and Desktop Studio's service replaced by one of Simple Manager's. All of these keep working in Desktop Studio.
-## M8 — Intelligence, Checkup, Troubleshooting, Recovery, Automation ⬜
+## M8 — Intelligence, Checkup, Troubleshooting, Recovery, Automation ✅ (0.8.0)
+
+- ✅ **System Checkup** (`src/main/checkup.ts`, `Checkup.tsx`): the recommendation engine. Each part (security report, updates as last checked, disk space, hardware, services, performance advice, backups) is turned into suggestions by a pure function with a fixture test, run side by side with its own time limit; a part that fails or is slow is listed under *Could not be checked* and never hides the others. Ignored Security findings stay ignored. Tests: `tests/unit/checkup.test.ts`; e2e with stand-in handlers (list, review, fix); e2e on a private session bus that really turns on the screen lock and restores it (`scripts/test-desktop-settings.sh`).
+  - **Fix recommended** only runs Security Center fixes that exist, that this copy may make and that have no timer, one after another, each looked up again as a finding found now; one failing doesn't stop the rest. Fixes that revert by themselves unless kept are left to the Security Center.
+  - Not done: fixes for things other than Security findings (updates install under Updates; cleanup under Storage), recommendations from the vulnerability feeds beyond what the Security Center already shows.
+- ✅ **Troubleshooting** (`src/main/troubleshoot.ts`, `Troubleshooting.tsx`): five read-only flows with parsers and verdict rules unit-tested (`tests/unit/troubleshoot.test.ts`); e2e runs *Overheating* and *No sound* on this system. The *No internet* flow reaches outside (one lookup of example.com and one connection to 1.1.1.1:443, nothing sent) and is not run by the e2e tests. 🟡 Linux for Wi-Fi and sound (NetworkManager, rfkill, PipeWire's wpctl); the internet, slow and hot flows run on all systems but are unverified on Windows and macOS.
+  - Not done: Bluetooth, printing and display flows; drive self-tests and memory tests (need administrator rights).
+- ✅ **Backup & Recovery** (`src/main/backup.ts`, `Backup.tsx`): read-only status of snapper, Timeshift and Déjà Dup with parsers unit-tested from the tools' documented output; the list of undoable changes (`changes.ts`, as before) now has its own page. 🟡 Time Machine (`tmutil`) and System Restore (`Get-ComputerRestorePoint`) are read as documented and never run on those systems: shown as experimental.
+  - Not verified: snapper and Timeshift against the real tools (neither is installed here); listing snapshots needs an administrator for both, so the page says when it can't tell.
+  - Not done: making, restoring or deleting snapshots (a restore test is the only proof a backup works; the page says it isn't checked).
+- ✅ **Automation** (`src/main/automation.ts`, `Automation.tsx`, `--task <id>`): systemd user timers (`~/.config/systemd/user/simple-manager-<task>.{service,timer}`) that run `simple-manager --task checkup|updates` with no window. Tasks only look; they notify only about what is new since the last run. Verified on a real systemd in a container (`scripts/test-automation-container.sh`: units pass `systemd-analyze verify`, enable, show a next run, start the service, disable) and by running `--task checkup` headless for real. The unit text and the path rules are unit-tested.
+  - The container test starts the service from a path with a space, as the rpm's `/opt/Simple Manager/` does. A self-updated AppImage gets a new versioned file name: on startup, a timer whose program is gone is pointed at the running copy (`repoint`, unit-tested).
+  - 🟡 Not verified: Simple Manager itself started by a timer on a real desktop (its notification, and that the package-list refresh is refused rather than asked outside a login session, both depend on the user manager's environment); the unit and the headless `--task` run were each verified, the two together were not.
+  - Not done: Windows Task Scheduler and macOS launchd; scheduled cleanup; running only on AC power or when idle; unattended installs (updates are installed in-app only, as set under Updates).
+
 ## M9 — v1.0 hardening ⬜
 
 The plan's milestone contents are summarized in [REPOSITORY_MIGRATION.md](REPOSITORY_MIGRATION.md) (what comes from where) and [FEATURE_MATRIX.md](FEATURE_MATRIX.md).
@@ -216,7 +230,7 @@ Written with the feature they describe, so they document real behaviour:
 - ✅ APPLICATION_UPDATE_PROVIDERS, CUSTOM_GITHUB_APPLICATIONS (M4; grow with each provider)
 - ✅ SECURITY_AUDIT_RULES (M5)
 - ✅ [CLEANUP_SAFETY](CLEANUP_SAFETY.md)
-- ⬜ RECOVERY_AND_ROLLBACK (M8)
+- ✅ [RECOVERY_AND_ROLLBACK](RECOVERY_AND_ROLLBACK.md)
 
 ## Not verified / known limits
 

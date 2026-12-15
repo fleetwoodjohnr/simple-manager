@@ -12,7 +12,7 @@ const nav = (page: Page, label: string) => page.getByRole('navigation', { name: 
 test('overview shows detected facts and every section is listed', async () => {
   const { app, page } = await launch()
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Overview')
-  await expect(page.getByRole('navigation', { name: 'Sections' }).getByRole('button')).toHaveCount(17)
+  await expect(page.getByRole('navigation', { name: 'Sections' }).getByRole('button')).toHaveCount(18)
   // The system's own name for itself (Ubuntu's doesn't contain "Linux").
   const osName = process.platform === 'linux' ? /^PRETTY_NAME="?([^"\n]+)/m.exec(readFileSync('/etc/os-release', 'utf8'))![1] : process.platform === 'win32' ? 'Windows' : 'macOS'
   await expect(page.getByRole('region', { name: 'This computer' })).toContainText(osName)
@@ -504,12 +504,10 @@ test('desktop: CLIVE chat, its plan approved, its question answered; the service
   await quit(app)
 })
 
-test('sections that are not built say so and have no controls', async () => {
+test('every section of the spec is built: none says it is not available yet', async () => {
   const { app, page } = await launch()
-  await page.getByRole('button', { name: /Backup & Recovery/ }).click()
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Backup & Recovery')
-  await expect(page.getByText('Not available yet.')).toBeVisible()
-  await expect(page.locator('main').getByRole('button')).toHaveCount(0)
+  await expect(page.getByRole('navigation', { name: 'Sections' }).getByRole('button')).toHaveCount(18)
+  await expect(page.getByText('(not available yet)')).toHaveCount(0)
   await quit(app)
 })
 
@@ -1209,6 +1207,123 @@ test('firewall: stop allowing a service, allow a port, panic mode, each reviewed
   await dialog.getByRole('button', { name: 'Make default' }).click()
   await expect(page.getByRole('status', { name: 'Result' })).toHaveText('Done: Make “home” the default zone.')
   expect(await calls()).toEqual(['remove public ssh', 'add public samba-client', 'keep c1', 'add public 8443/tcp', 'undo c4', 'panic true', 'panic false', 'network home', 'undo n', 'default home'])
+  await quit(app)
+})
+
+test('backup & recovery: what is set up and how old, read on this system (read-only), and the undo list', async () => {
+  const { app, page } = await launch()
+  await nav(page, 'Backup & Recovery').click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Backup & Recovery')
+  await expect(page.getByRole('region', { name: 'Protection' })).toBeVisible({ timeout: 60_000 })
+  await expect(page.getByRole('region', { name: 'Not checked' })).toContainText('Whether a backup can actually be restored')
+  await expect(page.getByRole('region', { name: 'Changes made here' })).toBeVisible()
+  const axe = await new AxeBuilder({ page }).setLegacyMode(true).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
+  expect(axe.violations.map((v) => `${v.id} — ${v.help}`)).toEqual([])
+  await quit(app)
+})
+
+test('system checkup: Fix recommended turns on your own screen lock after review, and it can be restored (private session)', async () => {
+  test.skip(!process.env.SM_PRIVATE_DESKTOP, 'changes GNOME settings: scripts/test-desktop-settings.sh runs it on a private session bus with a throwaway home')
+  const gs = (...a: string[]) => execFileSync('gsettings', a, { encoding: 'utf8' }).trim()
+  gs('set', 'org.gnome.desktop.screensaver', 'lock-enabled', 'false')
+  gs('set', 'org.gnome.desktop.session', 'idle-delay', '300')
+  const { app, page } = await launch()
+  await nav(page, 'System Checkup').click()
+  const item = page.getByRole('list', { name: 'Recommendations' }).getByRole('listitem').filter({ hasText: 'screen' }).first()
+  await expect(item).toBeVisible({ timeout: 120_000 })
+  await expect(item.getByRole('checkbox')).toBeChecked()
+  await page.getByRole('button', { name: /^Fix recommended/ }).click()
+  const dialog = page.getByRole('dialog', { name: 'Fix recommended' })
+  await expect(dialog).toContainText('Turn on screen lock')
+  expect(gs('get', 'org.gnome.desktop.screensaver', 'lock-enabled')).toBe('false') // reviewing changes nothing
+  await dialog.getByRole('button', { name: 'Make these changes' }).click()
+  await expect(page.getByRole('status', { name: 'Result' })).toContainText('Turn on screen lock: done.', { timeout: 120_000 })
+  expect(gs('get', 'org.gnome.desktop.screensaver', 'lock-enabled')).toBe('true')
+  await nav(page, 'Backup & Recovery').click()
+  const changes = page.getByRole('list', { name: 'Changes made here' })
+  await changes.getByRole('button', { name: 'Restore: Turn on screen lock' }).click()
+  await expect(page.getByRole('status', { name: 'Result' })).toContainText('Restored')
+  expect(gs('get', 'org.gnome.desktop.screensaver', 'lock-enabled')).toBe('false')
+  await quit(app)
+})
+
+test('system checkup: a list from every part, Fix recommended reviewed first, then done (stand-in handlers: nothing on this computer changes)', async () => {
+  const { app, page } = await launch()
+  await app.evaluate(({ ipcMain }) => {
+    const g = globalThis as unknown as { sm: { fixed: string[][]; done: boolean } }
+    g.sm = { fixed: [], done: false }
+    const fix = { key: 'screen-lock-off', label: 'Turn on screen lock', does: 'Turns on GNOME’s automatic screen lock.', admin: false, unavailable: null, timed: false }
+    const open = { key: 'wide-open:public', label: 'Close ports 1025–65535', does: 'Removes the ranges.', admin: true, unavailable: null, timed: true }
+    const items = [
+      { id: 'security:wide-open:public', area: 'security', severity: 'high', title: 'Ports 1025–65535 are open in “public”', detail: 'Close them.', goto: { section: 'security', label: 'Open the Security Center' }, fix: open },
+      { id: 'storage:/', area: 'storage', severity: 'medium', title: '/ is nearly full', detail: '2.0 GB free (4%).', goto: { section: 'storage', label: 'Open Storage & Cleanup' }, fix: null },
+      { id: 'security:screen-lock-off', area: 'security', severity: 'low', title: 'The screen never locks by itself', detail: 'Turn it on.', goto: { section: 'security', label: 'Open the Security Center' }, fix }
+    ]
+    for (const c of ['checkup:run', 'checkup:fix']) ipcMain.removeHandler(c)
+    ipcMain.handle('checkup:run', () => ({ items: g.sm.done ? items.slice(0, 2) : items, checked: ['Security', 'Disk space'], couldNot: ['Services: took too long'], at: Date.now() }))
+    ipcMain.handle('checkup:fix', (_e, keys: string[]) => {
+      g.sm.fixed.push(keys)
+      g.sm.done = true
+      return keys.map((key) => ({ key, label: 'Turn on screen lock', ok: true, message: 'Turn on screen lock: done. It is listed under Backup & Recovery, where it can be undone.' }))
+    })
+  })
+  await nav(page, 'System Checkup').click()
+  const list = page.getByRole('list', { name: 'Recommendations' })
+  await expect(list.getByRole('listitem')).toHaveText([/Ports 1025–65535 are open/, /\/ is nearly full/, /The screen never locks/])
+  await expect(page.getByRole('region', { name: 'What was checked' })).toContainText('Services: took too long')
+  // The one that reverts by itself is not in the bundle
+  await expect(list.getByRole('checkbox')).toHaveCount(1)
+  await expect(list.getByText('reverts by itself unless you keep it')).toBeVisible()
+  const axe = await new AxeBuilder({ page }).setLegacyMode(true).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
+  expect(axe.violations.map((v) => `${v.id} — ${v.help}`)).toEqual([])
+  await page.getByRole('button', { name: 'Fix recommended (1)' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Fix recommended' })
+  await expect(dialog).toContainText('Turns on GNOME’s automatic screen lock.')
+  expect(await app.evaluate(() => (globalThis as unknown as { sm: { fixed: string[][] } }).sm.fixed)).toEqual([]) // reviewing changes nothing
+  await dialog.getByRole('button', { name: 'Make these changes' }).click()
+  await expect(page.getByRole('status', { name: 'Result' })).toContainText('Turn on screen lock: done.')
+  expect(await app.evaluate(() => (globalThis as unknown as { sm: { fixed: string[][] } }).sm.fixed)).toEqual([['screen-lock-off']])
+  await expect(list.getByRole('listitem')).toHaveCount(2)
+  await expect(page.getByRole('button', { name: /^Fix recommended/ })).toHaveCount(0)
+  await quit(app)
+})
+
+test('troubleshooting: the problems listed, a read-only check run on this system, steps and a plain verdict (no internet check: it reaches outside)', async () => {
+  const { app, page } = await launch()
+  await nav(page, 'Troubleshooting').click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Troubleshooting')
+  const list = page.getByRole('list', { name: 'Problems' })
+  await expect(list.getByRole('listitem')).toHaveCount(5)
+  await expect(list.getByRole('listitem').filter({ hasText: 'No internet' })).toContainText('Reaches outside')
+  await page.getByRole('button', { name: 'Check: Overheating' }).click()
+  const found = page.getByRole('status', { name: 'What was found' })
+  await expect(found).toBeVisible({ timeout: 60_000 })
+  expect((await found.innerText()).length).toBeGreaterThan(20)
+  await page.getByRole('button', { name: 'Check: No sound' }).click()
+  await expect(page.getByRole('list', { name: 'Steps' })).toContainText('The sound system is running', { timeout: 30_000 })
+  const axe = await new AxeBuilder({ page }).setLegacyMode(true).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
+  expect(axe.violations.map((v) => `${v.id} — ${v.help}`)).toEqual([])
+  await quit(app)
+})
+
+test('automation: the checks listed with their schedule off, run now from the page, the answer and last run shown (a development build schedules nothing)', async () => {
+  const { app, page } = await launch()
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler('automation:run')
+    ipcMain.handle('automation:run', () => ({ ok: true, summary: 'Nothing needs attention' }))
+  })
+  await nav(page, 'Automation').click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Automation')
+  await expect(page.getByRole('region', { name: 'System Checkup' })).toContainText('Never run yet')
+  await expect(page.getByRole('region', { name: 'Look for updates' })).toBeVisible()
+  await expect(page.getByRole('radio', { name: 'Off', checked: true })).toHaveCount(2)
+  await expect(page.getByText('development build, so there is no installed program')).toBeVisible()
+  await page.getByRole('button', { name: 'Run now: System Checkup' }).click()
+  await expect(page.getByRole('status', { name: 'Result' })).toHaveText('System Checkup: Nothing needs attention.')
+  await page.getByRole('radio', { name: 'Every day' }).first().click()
+  await expect(page.getByRole('status', { name: 'Result' })).toContainText('Not changed: ')
+  const axe = await new AxeBuilder({ page }).setLegacyMode(true).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
+  expect(axe.violations.map((v) => `${v.id} — ${v.help}`)).toEqual([])
   await quit(app)
 })
 

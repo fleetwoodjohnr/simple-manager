@@ -34,7 +34,7 @@ export function realMounts(mounts: string): { mount: string; type: string }[] {
     .map((f) => ({ mount: f[1].replace(/\\040/g, ' '), type: f[2] }))
 }
 
-async function drives(): Promise<StorageStatus['drives']> {
+export async function drives(): Promise<StorageStatus['drives']> {
   const list = process.platform === 'linux' ? realMounts(await fs.readFile('/proc/self/mounts', 'utf8').catch(() => '')) : [{ mount: process.platform === 'win32' ? path.parse(process.env.SystemRoot || 'C:\\').root : '/', type: '' }]
   const seen = new Set<string>()
   const out: StorageStatus['drives'] = []

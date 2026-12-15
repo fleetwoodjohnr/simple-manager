@@ -41,3 +41,5 @@ Planned reuse, added to this table as each piece is copied:
 ## Third-party dependencies
 
 Runtime: `electron-updater` (MIT). Everything else is bundled at build time: React, Radix, zustand, lucide-react (all MIT/ISC). Each release includes a CycloneDX SBOM (`simple-manager-sbom.cdx.json`) listing exact versions of the JavaScript dependencies. `sm-native`'s Rust dependencies are pinned in `native/Cargo.lock` (built with `--locked`) and audited against RustSec in CI (`scripts/audit-native.sh`); the SBOM does not list them yet.
+
+M8 (0.8.0) copied no code: the checkup, troubleshooting, backup status and automation modules are new, written for Simple Manager (they read the other modules and the system's own tools).

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.0 — 2026-12-15 (beta)
+
+- **System Checkup**: one list of what needs attention from every part of the app (Security Center findings, updates waiting, nearly full drives, failing drives and worn batteries, temperatures at their limit, failed services, slow-computer causes, no snapshots or backups), most important first, with where to look. It also says what it could not check. **Fix recommended** bundles the fixes the Security Center already offers: you read what each does, tick the ones you want, and they are done one after the other and can be undone afterwards. A fix that could cut a connection (and so reverts by itself unless kept) is never part of the bundle.
+- **Troubleshooting**: read-only checks for *No internet* (link, route, name lookup, direct connection: tells a dead connection from a DNS problem), *Wi-Fi problems*, *No sound*, *Slow computer* and *Overheating*. Each shows its steps and a plain verdict. Only the internet check reaches outside, and the page says so: one name lookup and one connection to 1.1.1.1.
+- **Backup & Recovery**: which snapshot and backup tools are set up and how recent the last snapshot is (snapper, Timeshift, Déjà Dup on Linux; Time Machine on macOS and System Restore on Windows, experimental), and every change made from Simple Manager that can be undone. It makes and restores no snapshots itself.
+- **Automation** (Linux): *System Checkup* and *Look for updates* can run by themselves every day or week as systemd user timers, off until you turn them on. They only look and tell you; they never install or change anything, and only tell you when something new needs attention. Windows (Task Scheduler) and macOS (launchd) come later.
+- Not yet: running checks on battery or idle only; scheduled cleanup; a restore test for backups.
+
+
 ## 0.7.2 — 2026-12-15 (beta)
 
 - **Window rules** (Desktop & Customization → Window rules), GNOME: say what happens to a window when it opens: float or tile it, put it on a workspace or display, give it a size, centre or maximise it, keep it on top, show it on every workspace, make it see-through, or turn off window effects for it. Pick the app (or give a window class or part of the title, or a pattern); the rule higher in the list wins; any rule can be switched off. A rule that can't work is explained and nothing is saved.

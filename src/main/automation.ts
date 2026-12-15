@@ -1,0 +1,182 @@
+// Automation (spec §30): opt-in checks that run by themselves on a schedule, as systemd user timers that start
+// `simple-manager --task <id>`. They only look: a task checks, records what it found in the history, and shows a
+// notification when something new needs attention. None installs, removes or changes anything, and nothing here runs
+// with administrator rights. Linux only for now; Task Scheduler and launchd come later.
+import { app, Notification } from 'electron'
+import { promises as fs } from 'node:fs'
+import path from 'node:path'
+import type { AutomationStatus, AutomationTask } from '../shared/ipc-types'
+import * as activity from './activity'
+import * as checkup from './checkup'
+import { runTool } from './exec'
+import { configHome } from './startup'
+import { atomicWrite, readJson, userFile } from './store'
+import * as updates from './updates'
+
+export const TASKS = [
+  { id: 'checkup', title: 'System Checkup', explains: 'Runs the System Checkup and tells you when something new needs attention. It changes nothing.' },
+  { id: 'updates', title: 'Look for updates', explains: 'Looks for updates from the sources you use and tells you when new ones are waiting. It installs nothing: that stays under Updates.' }
+] as const
+export type TaskId = (typeof TASKS)[number]['id']
+const SCHEDULES = ['off', 'daily', 'weekly'] as const
+type Schedule = (typeof SCHEDULES)[number]
+
+export const isTask = (id: unknown): id is TaskId => TASKS.some((t) => t.id === id)
+const unitName = (id: TaskId) => `simple-manager-${id}`
+const unitDir = () => path.join(configHome(), 'systemd', 'user')
+
+// ---------- Unit files ----------
+
+/** A path that is safe to write into a unit file between double quotes: no quote, backslash, % (systemd's specifier), $ or newline. */
+export const safeExe = (exe: string) => path.isAbsolute(exe) && !/["\\%$\n\r]/.test(exe)
+
+export const serviceUnit = (id: TaskId, exe: string) =>
+  `# Made by Simple Manager (Automation). Turn it off there, or run: systemctl --user disable --now ${unitName(id)}.timer\n[Unit]\nDescription=Simple Manager: ${TASKS.find((t) => t.id === id)!.title}\n\n[Service]\nType=oneshot\nExecStart="${exe}" --task ${id}\nNice=10\nIOSchedulingClass=idle\n`
+
+export const timerUnit = (id: TaskId, schedule: 'daily' | 'weekly') =>
+  `# Made by Simple Manager (Automation).\n[Unit]\nDescription=Simple Manager: ${TASKS.find((t) => t.id === id)!.title} (${schedule})\n\n[Timer]\nOnCalendar=${schedule}\nRandomizedDelaySec=30min\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n`
+
+export const scheduleOf = (timer: string): 'daily' | 'weekly' | null => /^OnCalendar=(daily|weekly)\s*$/m.exec(timer)?.[1] as 'daily' | 'weekly' | null ?? null
+export const exeOf = (service: string): string | null => /^ExecStart="([^"]+)" --task [a-z]+\s*$/m.exec(service)?.[1] ?? null
+
+/** The program a timer should start: an installed copy, or the AppImage file. null for a development build. */
+export function currentExe(): string | null {
+  if (!app.isPackaged) return null
+  const exe = process.env.APPIMAGE || process.execPath
+  return safeExe(exe) ? exe : null
+}
+
+// ---------- Status and changes ----------
+
+type Last = { at: number; ok: boolean; summary: string; ids: string[] }
+const lastFile = () => userFile('automation.json')
+const lasts = () => readJson<Partial<Record<TaskId, Last>>>(lastFile(), {})
+
+const systemctl = (args: string[]) => runTool('systemctl', ['--user', ...args], { timeoutMs: 15_000 })
+
+export async function status(): Promise<AutomationStatus> {
+  if (process.platform !== 'linux') return { unavailable: 'Scheduled checks use systemd timers, which are Linux only. Task Scheduler (Windows) and launchd (macOS) come in a later version.', tasks: [] }
+  const probe = await systemctl(['is-system-running'])
+  if (!probe || !probe.stdout.trim()) return { unavailable: 'systemd isn’t available for your user here, so nothing can be scheduled.', tasks: [] }
+  const exe = currentExe()
+  const last = await lasts()
+  const tasks: AutomationTask[] = []
+  for (const t of TASKS) {
+    const timer = await fs.readFile(path.join(unitDir(), `${unitName(t.id)}.timer`), 'utf8').catch(() => null)
+    const service = await fs.readFile(path.join(unitDir(), `${unitName(t.id)}.service`), 'utf8').catch(() => null)
+    const schedule: Schedule = (timer && scheduleOf(timer)) || 'off'
+    let next: number | null = null
+    let stale: string | null = null
+    if (schedule !== 'off') {
+      const show = await systemctl(['show', `${unitName(t.id)}.timer`, '-p', 'ActiveState', '-p', 'NextElapseUSecRealtime'])
+      const f = Object.fromEntries((show?.stdout ?? '').split('\n').map((l) => l.split(/=(.*)/s).slice(0, 2)))
+      const at = Date.parse(f.NextElapseUSecRealtime ?? '')
+      next = f.ActiveState === 'active' && Number.isFinite(at) ? at : null
+      const was = service ? exeOf(service) : null
+      if (f.ActiveState !== 'active') stale = 'The schedule is saved but not running.'
+      else if (!was) stale = 'The schedule’s file was changed by something else.'
+      else if (exe && was !== exe) stale = 'It starts a copy of Simple Manager in another place. Choose the schedule again to point it at this copy.'
+      else if (!(await fs.access(was).then(() => true, () => false))) stale = 'The copy of Simple Manager it starts is gone. Choose the schedule again.'
+    }
+    tasks.push({ id: t.id, title: t.title, explains: t.explains, schedule, next, last: last[t.id] ? { at: last[t.id]!.at, ok: last[t.id]!.ok, summary: last[t.id]!.summary } : null, stale })
+  }
+  return { unavailable: exe ? null : 'This is a development build, so there is no installed program for a timer to start. Use an installed copy or the AppImage.', tasks }
+}
+
+/** A self-updated AppImage gets a new, versioned file name, which leaves a timer pointing at a file that is gone: when
+ * the program it starts no longer exists and this copy can take its place, only the program's path is rewritten. */
+export async function repoint(): Promise<string[]> {
+  const exe = currentExe()
+  const done: string[] = []
+  if (!exe || process.platform !== 'linux') return done
+  for (const t of TASKS) {
+    const file = path.join(unitDir(), `${unitName(t.id)}.service`)
+    const was = await fs.readFile(file, 'utf8').then(exeOf, () => null)
+    if (!was || was === exe || (await fs.access(was).then(() => true, () => false))) continue
+    await atomicWrite(file, serviceUnit(t.id, exe), 0o644)
+    done.push(t.id)
+  }
+  if (done.length) {
+    await systemctl(['daemon-reload'])
+    activity.record('automation', 'Pointed scheduled checks at this copy', 'ok', `${done.join(', ')}: the copy they started was gone`)
+  }
+  return done
+}
+
+export async function setSchedule(id: unknown, schedule: unknown): Promise<AutomationStatus> {
+  if (!isTask(id) || !SCHEDULES.includes(schedule as Schedule)) throw new Error('Invalid request')
+  const timer = `${unitName(id)}.timer`
+  if (schedule === 'off') {
+    await systemctl(['disable', '--now', timer])
+    for (const ext of ['timer', 'service']) await fs.rm(path.join(unitDir(), `${unitName(id)}.${ext}`), { force: true })
+    await systemctl(['daemon-reload'])
+    activity.record('automation', `Stopped scheduled “${TASKS.find((t) => t.id === id)!.title}”`, 'ok')
+    return status()
+  }
+  const exe = currentExe()
+  if (!exe) throw new Error('This is a development build, or its path can’t be put in a timer, so nothing was scheduled.')
+  await fs.mkdir(unitDir(), { recursive: true })
+  await atomicWrite(path.join(unitDir(), `${unitName(id)}.service`), serviceUnit(id, exe), 0o644)
+  await atomicWrite(path.join(unitDir(), `${unitName(id)}.timer`), timerUnit(id, schedule as 'daily' | 'weekly'), 0o644)
+  await systemctl(['daemon-reload'])
+  // enable --now starts the timer; reenabling an already enabled timer with a new schedule needs a restart to take it
+  const r = await systemctl(['enable', '--now', timer])
+  await systemctl(['restart', timer])
+  if (!r || r.code !== 0) {
+    activity.record('automation', `Schedule “${TASKS.find((t) => t.id === id)!.title}”`, 'failed', r?.stderr.trim() || 'systemctl isn’t available')
+    throw new Error(`systemd refused: ${r?.stderr.trim() || 'systemctl isn’t available'}`)
+  }
+  activity.record('automation', `Scheduled “${TASKS.find((t) => t.id === id)!.title}” ${schedule}`, 'ok', exe)
+  return status()
+}
+
+// ---------- Running a task ----------
+
+function notify(title: string, body: string): void {
+  if (Notification.isSupported()) new Notification({ title, body }).show()
+}
+
+/** Runs one task. `quiet`: from the page, where the answer is shown and no notification is wanted. */
+export async function runTask(id: unknown, quiet = false): Promise<{ ok: boolean; summary: string }> {
+  if (!isTask(id)) throw new Error('Invalid request')
+  const title = TASKS.find((t) => t.id === id)!.title
+  let ok = true
+  let summary: string
+  let ids: string[] = []
+  let body = ''
+  try {
+    if (id === 'checkup') {
+      const r = await checkup.run()
+      const worth = r.items.filter((i) => i.severity === 'high' || i.severity === 'medium')
+      ids = worth.map((i) => i.id)
+      summary = worth.length ? `${worth.length} thing${worth.length === 1 ? '' : 's'} need${worth.length === 1 ? 's' : ''} attention: ${worth.slice(0, 3).map((i) => i.title).join('; ')}${worth.length > 3 ? '…' : ''}` : 'Nothing needs attention'
+      body = summary
+    } else {
+      const l = await updates.list(true, false)
+      if (!l.ok) throw new Error(l.message)
+      const waiting = l.value.items.filter((i) => !i.skipped)
+      ids = waiting.map((i) => i.id)
+      const sec = waiting.filter((i) => i.security === 'yes').length
+      // A refresh the system won't allow from a timer (it asks for a password) is reported here, never answered
+      const partly = l.value.problems.length ? ` (${l.value.problems.length} source${l.value.problems.length === 1 ? '' : 's'} couldn’t be checked: ${l.value.problems[0].slice(0, 120)})` : ''
+      summary = (waiting.length ? `${waiting.length} update${waiting.length === 1 ? ' is' : 's are'} waiting${sec ? `, ${sec} for security` : ''}` : l.value.checked.length ? 'No updates are waiting' : 'No source could be checked') + partly
+      body = summary
+    }
+  } catch (e) {
+    ok = false
+    summary = `Couldn’t run: ${(e as Error).message}`
+  }
+  const before = await lasts()
+  const fresh = ids.filter((x) => !before[id]?.ids.includes(x))
+  await atomicWrite(lastFile(), JSON.stringify({ ...before, [id]: { at: Date.now(), ok, summary, ids } }, null, 2))
+  activity.record('automation', `${title}${quiet ? '' : ' (scheduled)'}`, ok ? 'ok' : 'failed', summary)
+  if (!quiet && ok && fresh.length) notify(`Simple Manager: ${title}`, body)
+  return { ok, summary }
+}
+
+/** `--task <id>` on the command line: run it with no window, then quit. null when the arguments name no task. */
+export function taskArg(argv: string[]): { id: TaskId } | 'invalid' | null {
+  const i = argv.indexOf('--task')
+  if (i < 0) return null
+  return isTask(argv[i + 1]) ? { id: argv[i + 1] as TaskId } : 'invalid'
+}

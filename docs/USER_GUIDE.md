@@ -85,6 +85,22 @@ Choose updates and **Review…**: Simple Manager asks each package manager what 
 
 The page says which sources it checked ("No updates from system packages and Flatpak") and which it doesn't check yet, such as Snaps, AppImages and GitHub apps. On Windows it checks nothing yet and says so.
 
+## System Checkup
+
+Looks at every part of Simple Manager and lists what needs attention, most important first, with a button that opens the right page. It also says which parts it could not read. **Fix recommended** is offered when some of the findings have a fix from the Security Center: tick the ones you want, read what each does, and confirm. They are done one after the other, and each can be undone from Backup & Recovery. Fixes that could cut a connection are not included: those are done from the Security Center, where you keep or undo them.
+
+## Troubleshooting
+
+Pick what is wrong: *No internet*, *Wi-Fi problems*, *No sound*, *Slow computer* or *Overheating*. Each check only looks, shows what it found at each step and ends with what that most likely means. *No internet* looks up one name and opens one connection to a public address (1.1.1.1), which it says before you start.
+
+## Backup & Recovery
+
+Shows whether a snapshot or backup tool (snapper, Timeshift, Déjà Dup; Time Machine on macOS, System Restore on Windows) is set up and how old the last snapshot is, and lists every change you made from Simple Manager that can be undone, with a Restore button. Simple Manager doesn't make or restore snapshots itself, and it can't tell you that a backup can be restored: only trying one does.
+
+## Automation
+
+Two checks can run by themselves, every day or every week: the System Checkup, and a look for updates. They are off until you turn one on, they only look and tell you (a notification, only for something new), and they never install or change anything. On Linux they are systemd user timers; Run now tries one straight away. Turn a schedule off to remove its timer.
+
 ## Simple and Advanced
 
 **Settings → Interface mode**. Simple mode explains things in plain words. Advanced mode adds the raw evidence behind every result, such as the detected data, tool paths and versions. Both modes follow the same safety rules.

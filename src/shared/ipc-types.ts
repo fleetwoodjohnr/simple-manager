@@ -673,6 +673,86 @@ export interface DesktopWidgets {
   styleSpec: Record<string, { kind: 'enum' | 'bool' | 'int' | 'float' | 'color'; range: [number, number] | [string, string][] | null }>
   layouts: { name: string; shown: number }[]
 }
+export interface AutomationTask {
+  id: 'checkup' | 'updates'
+  title: string
+  explains: string
+  schedule: 'off' | 'daily' | 'weekly'
+  /** When the timer next fires; null when it isn't running. */
+  next: number | null
+  last: { at: number; ok: boolean; summary: string } | null
+  /** Why a saved schedule isn't doing what it says, or null. */
+  stale: string | null
+}
+export interface AutomationStatus {
+  /** Why nothing can be scheduled here, or null. */
+  unavailable: string | null
+  tasks: AutomationTask[]
+}
+export interface TroubleshootFlow {
+  id: 'internet' | 'wifi' | 'sound' | 'slow' | 'hot'
+  title: string
+  summary: string
+  /** What the check sends outside this computer, or null when nothing leaves it. */
+  reaches: string | null
+}
+export interface TroubleshootStep {
+  title: string
+  state: 'ok' | 'problem' | 'unknown' | 'skipped'
+  detail: string
+}
+export interface TroubleshootVerdict {
+  /** found: the likely cause; fine: nothing wrong; unclear: couldn't be told. */
+  state: 'found' | 'fine' | 'unclear'
+  title: string
+  text: string
+  goto?: { section: string; label: string }
+}
+export interface TroubleshootResult {
+  flow: TroubleshootFlow['id']
+  steps: TroubleshootStep[]
+  verdict: TroubleshootVerdict
+  at: number
+}
+/** One thing the System Checkup suggests, from any part of the app. */
+export interface Recommendation {
+  /** Stable across checks, for Dismiss. */
+  id: string
+  area: 'security' | 'updates' | 'storage' | 'hardware' | 'startup' | 'performance' | 'backup'
+  severity: 'high' | 'medium' | 'low' | 'info'
+  title: string
+  detail: string
+  /** Where to look at it: a section's id and what to call the link. */
+  goto: { section: string; label: string }
+  /** A Security Center fix Simple Manager can make from here, after you have read what it does. */
+  fix: { key: string; label: string; does: string; admin: boolean; unavailable: string | null; timed: boolean } | null
+}
+export interface CheckupResult {
+  items: Recommendation[]
+  /** What was looked at, and what could not be, and why: a clean result never hides a part that was not read. */
+  checked: string[]
+  couldNot: string[]
+  at: number
+}
+export interface BackupTool {
+  id: string
+  name: string
+  /** configured: set up and doing something; installed: there, but nothing set up; unknown: couldn't be read. */
+  state: 'configured' | 'installed' | 'unknown'
+  detail: string
+  /** When the last snapshot or backup was made; null when it isn't known. */
+  last: number | null
+  automatic: boolean | null
+  /** Read as the system's own tool documents it, not yet run on that system. */
+  experimental: boolean
+}
+export interface BackupStatus {
+  tools: BackupTool[]
+  rootFilesystem: string | null
+  /** recent: a tool made one in the last two weeks. none: nothing set up. unknown: set up but when isn't known, or couldn't be read. */
+  protection: 'recent' | 'old' | 'none' | 'unknown'
+  notChecked: string[]
+}
 export interface DesktopService {
   id: string
   name: string
@@ -1206,6 +1286,15 @@ export interface SimpleManagerApi {
   desktopRules(): Promise<Checked<DesktopRules>>
   desktopWidgets(): Promise<Checked<DesktopWidgets>>
   desktopServices(): Promise<DesktopService[]>
+  backupStatus(): Promise<BackupStatus>
+  automationStatus(): Promise<AutomationStatus>
+  automationSet(id: AutomationTask['id'], schedule: AutomationTask['schedule']): Promise<AutomationStatus>
+  automationRun(id: AutomationTask['id']): Promise<{ ok: boolean; summary: string }>
+  troubleshootFlows(): Promise<TroubleshootFlow[]>
+  troubleshootRun(id: TroubleshootFlow['id']): Promise<TroubleshootResult>
+  checkupRun(): Promise<CheckupResult>
+  checkupFix(keys: string[]): Promise<{ key: string; label: string; ok: boolean; message: string }[]>
+  changesList(): Promise<SecurityChange[]>
   cliveCall(request: CliveRequest): Promise<Checked<unknown>>
   desktopServiceAct(id: string, action: 'start' | 'stop' | 'restart'): Promise<{ ok: true } | { ok: false; message: string }>
   desktopPlaces(query: string): Promise<Checked<PlaceResult[]>>

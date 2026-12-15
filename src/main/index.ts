@@ -8,6 +8,10 @@ import * as activity from './activity'
 import { detect } from './platform/detect'
 import { liveStats } from './platform/stats'
 import { checkForUpdates, installIfRequested, scheduleUpdateCheck } from './updater'
+import * as automation from './automation'
+import * as backup from './backup'
+import * as checkup from './checkup'
+import * as troubleshoot from './troubleshoot'
 import * as changes from './changes'
 import * as desktop from './desktop'
 import * as services from './desktop-services'
@@ -161,6 +165,15 @@ function registerIpc() {
   handle('desktop:rules', () => desktop.rules())
   handle('desktop:widgets', () => desktop.widgets())
   handle('desktop:services', () => services.status())
+  handle('backup:status', () => backup.status())
+  handle('automation:status', () => automation.status())
+  handle('automation:set', (_e, id: unknown, schedule: unknown) => automation.setSchedule(id, schedule))
+  handle('automation:run', (_e, id: unknown) => automation.runTask(id, true))
+  handle('troubleshoot:flows', () => troubleshoot.FLOWS)
+  handle('troubleshoot:run', (_e, id: unknown) => troubleshoot.run(id))
+  handle('checkup:run', () => checkup.run())
+  handle('checkup:fix', (_e, keys: unknown) => checkup.fix(keys))
+  handle('changes:list', () => changes.list())
   handle('clive:call', (_e, r: unknown) => clive.call(r))
   handle('desktop:service-act', (_e, id: unknown, action: unknown) => services.act(id, action))
   handle('desktop:places', (_e, q: unknown) => desktop.places(q))
@@ -262,7 +275,22 @@ function registerIpc() {
 // ---------- lifecycle ----------
 if (process.env.SIMPLE_MANAGER_USER_DATA) app.setPath('userData', process.env.SIMPLE_MANAGER_USER_DATA)
 
-if (!app.requestSingleInstanceLock()) {
+const task = automation.taskArg(process.argv)
+if (task) {
+  // A scheduled task (--task <id>): no window and no single-instance lock, so it runs while the app is open too
+  void app.whenReady().then(async () => {
+    app.setName('Simple Manager')
+    let code = 2
+    if (task !== 'invalid') {
+      hardenSessions()
+      const r = await automation.runTask(task.id).catch(() => ({ ok: false }))
+      code = r.ok ? 0 : 1
+      await new Promise((done) => setTimeout(done, 1500)) // the notification is handed to the desktop
+    }
+    app.exit(code)
+  })
+  app.on('window-all-closed', () => {})
+} else if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
   install.openWith(process.argv)
@@ -281,6 +309,7 @@ if (!app.requestSingleInstanceLock()) {
     buildMenu()
     createWindow(await store.getSettings())
     autoupdate.start(() => mainWindow)
+    void automation.repoint().catch(() => undefined)
     scheduleUpdateCheck(() => mainWindow)
     app.on('activate', async () => {
       if (!mainWindow) createWindow(await store.getSettings())

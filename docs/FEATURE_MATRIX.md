@@ -51,6 +51,7 @@ Legend: **✅ Implemented** (tested on that platform) · **🧪 Implemented, CI-
 | Hardware | ✅ 👁 drive health (udisks2's SMART data, NVMe and SATA, no password), TRIM, battery health, charge rate and time left, temperatures, processor, memory, graphics, firmware, TPM, virtualization, displays, network adapters, USB, sound, Bluetooth | 🧪 processor and memory only | 🧪 processor and memory only |
 | Startup & Services | ✅ login apps (XDG autostart: turned off with a Hidden=true entry in your folder, restorable), your systemd user services (disable/enable), system services and timers 👁, start-up time; the desktop's own parts protected, unknown items review-only | ⬜ listed as not read | ⬜ listed as not read |
 | Desktop & Customization | ✅ GNOME (0.7.0): Desktop Studio's settings, presets (tried for 20 s, then undone unless kept) and profiles; widgets, tiling and effects run from Simple Manager's extension once adopted (rpm, deb). keyboard shortcuts and your own command shortcuts (0.7.1); window rules, widgets (add, set up, look, arrangements) and a CLIVE chat with its background services started and stopped here (0.7.2). ⬜ CLIVE using Simple Manager's information, the wallpaper slideshow service | — | — |
-| Backup & Recovery | ⬜ M8 | ⬜ M8 | ⬜ M8 |
-| Troubleshooting | ⬜ M8 | ⬜ M8 | ⬜ M8 |
-| Automation | ⬜ M8 | ⬜ M8 | ⬜ M8 |
+| System Checkup | ✅ one list from security, updates, storage, hardware, services, performance and backups; Fix recommended runs the Security Center's own fixes after review | 🧪 | 🧪 |
+| Backup & Recovery | ✅ 👁 snapper, Timeshift, Déjà Dup status (parsers unit-tested; real tools not run); undo list of changes made here | 🧪 System Restore (experimental) | 🧪 Time Machine (experimental) |
+| Troubleshooting | ✅ No internet, Wi-Fi, No sound, Slow computer, Overheating (read-only; e2e on this system) | 🧪 internet, slow, overheating only | 🧪 internet, slow, overheating only |
+| Automation | ✅ systemd user timers for the Checkup and an update look, daily or weekly (container-tested on real systemd) | ⬜ Task Scheduler | ⬜ launchd |
