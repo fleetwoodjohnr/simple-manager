@@ -703,8 +703,11 @@ test('open with: a file Simple Manager is opened with goes to its install review
   // Opened with another file while open, as the desktop entry's %U does (a file:// address): this window shows it
   const exe = process.env.SM_PACKAGED ?? ((await import('electron')).default as unknown as string)
   const uri = pathToFileURL(second).href
-  const other = spawn(exe, process.env.SM_PACKAGED ? [uri] : ['.', uri], { env: { ...process.env, ...env, SIMPLE_MANAGER_USER_DATA: userData }, stdio: 'ignore' })
-  expect(await new Promise((done) => other.on('exit', done))).toBe(0) // it hands the file over and quits
+  // --no-sandbox as Playwright gives the first copy (Ubuntu 24.04 runners refuse Chromium's sandbox)
+  const other = spawn(exe, [...(process.env.SM_PACKAGED ? [] : ['.']), '--no-sandbox', uri], { env: { ...process.env, ...env, SIMPLE_MANAGER_USER_DATA: userData }, stdio: ['ignore', 'ignore', 'pipe'] })
+  let err = ''
+  other.stderr.on('data', (d: Buffer) => (err = (err + d.toString()).slice(-4000)))
+  expect(await new Promise((done) => other.on('exit', done)), err).toBe(0) // it hands the file over and quits
   await expect(review).toContainText('Second 2.0.AppImage (a file you chose)')
   if (shots) await page.screenshot({ path: path.join(shots, 'open-with.png') })
   await review.getByRole('button', { name: 'Install' }).click()

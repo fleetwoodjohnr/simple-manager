@@ -1,17 +1,14 @@
 # Changelog
 
-## Unreleased
-
-- **Firewall → Shield in the top bar** (GNOME with firewalld, rpm and deb): a shield beside the Wi-Fi, sound and battery icons while the firewall is on. It comes as Simple Manager's own GNOME Shell extension, which only reads firewalld's state; the switch on the Firewall page turns it on or off (your own setting, no password). After installing, it appears once you log out and back in.
-
 ## 0.6.1 — 2026-12-14 (beta)
 
-Fixes for updating, and opening package files with Simple Manager.
+Fixes for updating, opening package files with Simple Manager, and a firewall shield in the top bar.
 
 - **Updates: package files could fail with "Failed to acquire system repo lock".** dnf5 refuses to change packages while another program is reading the package database. Simple Manager's own app list and security check read it in the background, so one that ran while you typed your password made the update fail. Simple Manager now does these one at a time, waits until no other program (GNOME Software, dnf) is reading the database before installing, and if it's refused anyway, plans the update again and asks once more. If it still can't, nothing changed and it says why.
 - **Simple Manager updates itself in the rpm and deb** through PackageKit, like other package files. It installs only after the signed release checks, and only if the new package updates Simple Manager itself, removes nothing and downgrades nothing. It asks for the administrator password, then offers to restart. Before this, the rpm's own update could fail the same way, through dnf at quit.
 - **Open With → Simple Manager** for .rpm, .deb and AppImage files (rpm and deb installs). The file opens in the install review, also when Simple Manager is already running. Nothing installs until you choose Install.
 - **Firewall**: the status says whether firewalld is running and is refusing connections, with how many it refused in the last day when logging is on. A default zone you've changed from how firewalld ships it is judged by what it lets in, not by its name: a tightened "FedoraWorkstation" zone is no longer reported as loose, and its description says it was changed.
+- **Firewall → Shield in the top bar** (GNOME with firewalld, rpm and deb): a shield beside the Wi-Fi, sound and battery icons while the firewall is on. It comes as Simple Manager's own GNOME Shell extension, which only reads firewalld's state; the switch on the Firewall page turns it on or off (your own setting, no password). After installing, it appears once you log out and back in.
 
 ## 0.6.0 — 2026-12-14 (beta)
 
