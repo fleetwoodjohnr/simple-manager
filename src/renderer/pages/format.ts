@@ -1,3 +1,11 @@
+import { useApp } from '../app/store'
+
+/** Temperatures in the unit chosen in Settings. */
+export function useTemp(): (celsius: number) => string {
+  const unit = useApp((s) => s.settings.temperatureUnit)
+  return (c) => (unit === 'F' ? `${Math.round((c * 9) / 5 + 32)} °F` : `${c} °C`)
+}
+
 /** Decimal units, as the GNOME and macOS file managers show them. */
 export function bytes(n: number): string {
   if (!Number.isFinite(n) || n < 0) return '—'

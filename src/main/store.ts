@@ -65,7 +65,7 @@ export async function getSettings(): Promise<Settings> {
 export function sanitizeSettings(patch: unknown, base: Settings): Settings {
   const next: Settings = { ...base }
   if (typeof patch !== 'object' || !patch) return next
-  const allowed: Partial<Record<keyof Settings, readonly unknown[]>> = { theme: ['system', 'light', 'dark'], mode: ['simple', 'advanced'], updateChannel: ['stable', 'beta'], autoUpdates: ['off', 'notify', 'install'] }
+  const allowed: Partial<Record<keyof Settings, readonly unknown[]>> = { theme: ['system', 'light', 'dark'], mode: ['simple', 'advanced'], updateChannel: ['stable', 'beta'], autoUpdates: ['off', 'notify', 'install'], temperatureUnit: ['C', 'F'] }
   for (const key of Object.keys(DEFAULT_SETTINGS) as (keyof Settings)[]) {
     if (!(key in patch)) continue
     const value = (patch as Record<string, unknown>)[key]

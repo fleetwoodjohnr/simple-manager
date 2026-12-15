@@ -110,7 +110,7 @@ export function driveHealth(kind: DriveInfo['kind'], s: RawSmart | null): { smar
     }
     if (smart.temperatureC !== null && smart.warningC && smart.temperatureC >= smart.warningC) {
       worse('warn')
-      notes.push(`It is at ${smart.temperatureC} °C, at or above the maker’s warning temperature (${smart.warningC} °C).`)
+      notes.push('It is at or above the maker’s warning temperature.')
     }
   } else {
     Object.assign(smart, { failing: s.failing === true, badSectors: num('bad_sectors'), attributesFailing: num('attributes_failing'), attributesFailedBefore: num('attributes_failed_before') })

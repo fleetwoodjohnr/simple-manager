@@ -77,6 +77,17 @@ export function SettingsPage() {
               ]}
             />
           </Row>
+          <Row name="Temperatures" detail="How Hardware and Performance show temperatures.">
+            <Segmented
+              label="Temperatures"
+              value={s.temperatureUnit}
+              onChange={(temperatureUnit) => void updateSettings({ temperatureUnit })}
+              options={[
+                { value: 'C', label: 'Celsius (°C)' },
+                { value: 'F', label: 'Fahrenheit (°F)' }
+              ]}
+            />
+          </Row>
         </Card>
 
         <Card title="Simple Manager updates">

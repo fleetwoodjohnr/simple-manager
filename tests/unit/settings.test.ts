@@ -11,6 +11,8 @@ describe('settings from the renderer', () => {
     expect(s.updateCheck).toBe(true)
     expect(s.reduceMotion).toBe(true)
     expect('evil' in s).toBe(false)
+    expect(sanitizeSettings({ temperatureUnit: 'F' }, DEFAULT_SETTINGS).temperatureUnit).toBe('F')
+    expect(sanitizeSettings({ temperatureUnit: 'K' }, DEFAULT_SETTINGS).temperatureUnit).toBe('C')
   })
   it('ignores non-objects', () => {
     expect(sanitizeSettings(null, DEFAULT_SETTINGS)).toEqual(DEFAULT_SETTINGS)

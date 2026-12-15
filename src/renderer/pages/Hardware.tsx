@@ -4,7 +4,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { RefreshCw } from 'lucide-react'
 import type { DriveInfo, HardwareStatus, HealthLevel } from '../../shared/ipc-types'
 import { Btn, Card, PageHeader, StatusChip, cx } from '../ui'
-import { bytes } from './format'
+import { bytes, useTemp } from './format'
 
 function Item({ name, children }: { name: string; children: ReactNode }) {
   return (
@@ -34,6 +34,7 @@ const counted = (xs: string[]) => [...new Set(xs)].map((x) => (xs.filter((y) => 
 const hm = (h: number) => `${Math.floor(h)} h ${Math.round((h % 1) * 60)} min`
 
 function Drive({ d }: { d: DriveInfo }) {
+  const temp = useTemp()
   const s = d.smart
   const h = HEALTH[d.health.level]
   const kind = d.rotation === 0 ? (d.kind === 'nvme' ? 'NVMe solid-state drive' : 'Solid-state drive') : d.rotation > 0 ? `Hard disk, ${d.rotation} rpm` : d.removable ? 'Removable drive' : 'Drive'
@@ -56,7 +57,7 @@ function Drive({ d }: { d: DriveInfo }) {
       <Dl>
         {s?.temperatureC != null && (
           <Item name="Temperature">
-            {s.temperatureC} °C{s.warningC ? ` (the maker warns at ${s.warningC} °C${s.criticalC ? `, critical at ${s.criticalC} °C` : ''})` : ''}
+            {temp(s.temperatureC)}{s.warningC ? ` (the maker warns at ${temp(s.warningC)}${s.criticalC ? `, critical at ${temp(s.criticalC)}` : ''})` : ''}
           </Item>
         )}
         {s && <Item name="Powered on for">{hours(s.powerOnHours)}</Item>}
@@ -92,6 +93,7 @@ function Drive({ d }: { d: DriveInfo }) {
 }
 
 export function HardwarePage() {
+  const temp = useTemp()
   const [data, setData] = useState<HardwareStatus | { error: string } | null>(null)
   const [busy, setBusy] = useState(false)
   async function load() {
@@ -207,8 +209,8 @@ export function HardwarePage() {
               <Dl>
                 {d.sensors.map((s, i) => (
                   <Item key={i} name={`${CHIP[s.chip.replace(/_\d+$/, '')] ?? s.chip} (${s.label})`}>
-                    {s.celsius} °C
-                    {s.critical ? ` (critical at ${s.critical} °C)` : s.high ? ` (high at ${s.high} °C)` : ''}
+                    {temp(s.celsius)}
+                    {s.critical ? ` (critical at ${temp(s.critical)})` : s.high ? ` (high at ${temp(s.high)})` : ''}
                     {s.critical && s.celsius >= s.critical - 5 ? ' — close to its limit' : ''}
                   </Item>
                 ))}

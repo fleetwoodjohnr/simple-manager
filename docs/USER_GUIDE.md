@@ -62,6 +62,7 @@ Everything Simple Manager does is listed here, newest first: settings changes, u
 ## Settings
 
 - **Appearance**: light, dark or system theme; text size; high contrast; reduced motion.
+- **Interface**: Simple or Advanced mode; temperatures in Celsius or Fahrenheit.
 - **Simple Manager updates**: check automatically (at most once a day); release channel; check now.
 
 ## Updates

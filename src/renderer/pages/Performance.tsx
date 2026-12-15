@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { RefreshCw } from 'lucide-react'
 import type { PerfAdvice, PerfSample, PowerProfiles, ProcessDetail, ProcessInfo } from '../../shared/ipc-types'
 import { Btn, Card, Modal, PageHeader, Segmented, StatusChip, cx, inputCls } from '../ui'
-import { bytes, duration } from './format'
+import { bytes, duration, useTemp } from './format'
 
 const EVERY_MS = 2000
 const KEEP = (15 * 60_000) / EVERY_MS
@@ -212,6 +212,7 @@ function ProcessModal({ p, close, reload }: { p: ProcessInfo; close: () => void;
 }
 
 export function PerformancePage() {
+  const temp = useTemp()
   const [history, setHistory] = useState<PerfSample[]>([])
   const [windowMin, setWindowMin] = useState<'1' | '5' | '15'>('5')
   const [advice, setAdvice] = useState<PerfAdvice | null>(null)
@@ -301,7 +302,7 @@ export function PerformancePage() {
               <Graph label="Processor use" values={series((x) => x.cpu.percent)} />
               <div className="mt-2 grid grid-cols-3 gap-2">
                 <Fig name="Now">{p1(s.cpu.percent)}</Fig>
-                <Fig name="Temperature">{s.cpu.tempC === null ? 'Not read' : `${s.cpu.tempC} °C`}</Fig>
+                <Fig name="Temperature">{s.cpu.tempC === null ? 'Not read' : temp(s.cpu.tempC)}</Fig>
                 <Fig name="Running for">{duration(s.uptimeSec)}</Fig>
                 {s.load && <Fig name="Load (1, 5, 15 min)">{s.load.map((l) => l.toFixed(2)).join(', ')}</Fig>}
                 {s.pressure?.cpu != null && <Fig name="Waiting for the processor">{s.pressure.cpu}% of the time</Fig>}
@@ -362,7 +363,7 @@ export function PerformancePage() {
                 {s.gpu.busy !== null && <Graph label="Graphics use" values={series((x) => x.gpu?.busy ?? null)} />}
                 <div className="mt-2 grid grid-cols-3 gap-2">
                   <Fig name="Busy">{p1(s.gpu.busy)}</Fig>
-                  <Fig name="Temperature">{s.gpu.tempC === null ? 'Not read' : `${s.gpu.tempC} °C`}</Fig>
+                  <Fig name="Temperature">{s.gpu.tempC === null ? 'Not read' : temp(s.gpu.tempC)}</Fig>
                   {s.gpu.vramTotal !== null && (
                     <Fig name="Its own memory">
                       {bytes(s.gpu.vramUsed ?? 0)} of {bytes(s.gpu.vramTotal)}

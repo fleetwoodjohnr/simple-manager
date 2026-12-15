@@ -213,6 +213,24 @@ test('hardware: read-only on every system; each drive udisks2 reports has a heal
   await quit(app)
 })
 
+test('settings: temperatures in Fahrenheit, on Hardware, and saved', async () => {
+  test.skip(process.platform !== 'linux', 'temperature sensors are read on Linux')
+  const { app, page, userData } = await launch()
+  await nav(page, 'Settings').click()
+  await page.getByRole('radiogroup', { name: 'Temperatures' }).getByRole('radio', { name: 'Fahrenheit (°F)' }).click()
+  const h = await page.evaluate(() => window.simpleManager.hardwareStatus())
+  test.skip(!h.sensors.length, 'no temperature sensors here')
+  await nav(page, 'Hardware').click()
+  const temps = page.getByRole('region', { name: 'Temperatures' })
+  await expect(temps).toContainText('°F')
+  await expect(temps).not.toContainText('°C')
+  // a sensor's limit, which doesn't change while the test reads it
+  const limit = h.sensors.find((x) => x.critical)?.critical
+  if (limit) await expect(temps).toContainText(`critical at ${Math.round((limit * 9) / 5 + 32)} °F`)
+  await quit(app)
+  expect(JSON.parse(readFileSync(path.join(userData, 'settings.json'), 'utf8')).temperatureUnit).toBe('F') // kept for next time
+})
+
 test('performance: live figures, advice with its evidence, processes; Simple Manager itself can’t be ended (read-only)', async () => {
   const { app, page } = await launch()
   await nav(page, 'Performance').click()

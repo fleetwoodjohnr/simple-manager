@@ -12,6 +12,8 @@ export interface Settings {
   uiScale: number
   reduceMotion: boolean
   highContrast: boolean
+  /** How temperatures are shown: Celsius or Fahrenheit. */
+  temperatureUnit: 'C' | 'F'
   updateCheck: boolean
   updateChannel: UpdateChannel
   lastUpdateCheck: number
@@ -39,6 +41,7 @@ export const DEFAULT_SETTINGS: Settings = {
   uiScale: 1,
   reduceMotion: false,
   highContrast: false,
+  temperatureUnit: 'C',
   updateCheck: true,
   updateChannel: 'stable',
   lastUpdateCheck: 0,

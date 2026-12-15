@@ -22,7 +22,7 @@ describe('drive health', () => {
     expect(driveHealth('nvme', { ...NVME, percent_used: 100 }).health.level).toBe('warn')
     expect(driveHealth('nvme', { ...NVME, percent_used: 89 }).health.level).toBe('ok')
     expect(driveHealth('nvme', { ...NVME, media_errors: 3 }).health.notes[0]).toMatch(/3 errors/)
-    expect(driveHealth('nvme', { ...NVME, temperature_k: 357 }).health.notes[0]).toMatch(/84 °C.*83 °C/)
+    expect(driveHealth('nvme', { ...NVME, temperature_k: 357 }).health).toMatchObject({ level: 'warn', notes: ['It is at or above the maker’s warning temperature.'] })
     // A warning never hides a failure that came before it.
     expect(driveHealth('nvme', { ...NVME, critical_warnings: ['degraded'], media_errors: 1 }).health.level).toBe('bad')
   })
