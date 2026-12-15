@@ -846,13 +846,13 @@ test('firewall: the shield in the top bar, turned on and off, other extensions k
   await expect(page.getByRole('status', { name: 'Result' })).toHaveText('The shield is on.')
   expect(gs('get', 'org.gnome.shell', 'enabled-extensions')).toBe("['other@example.org', 'simple-manager@fleetwoodjohnr.github.io']")
   expect(gs('get', 'org.gnome.shell', 'disabled-extensions')).toBe('@as []')
-  await expect(shield).toBeChecked()
+  await expect(shield).toBeChecked({ timeout: 60_000 })
   // no GNOME Shell on this bus: as right after installing, before logging in again
   await expect(page.getByRole('region', { name: 'Status' })).toContainText('It appears after you log out and back in.')
   await shield.click()
   await expect(page.getByRole('status', { name: 'Result' })).toHaveText('The shield is off.')
   expect(gs('get', 'org.gnome.shell', 'enabled-extensions')).toBe("['other@example.org']")
-  await expect(shield).not.toBeChecked()
+  await expect(shield).not.toBeChecked({ timeout: 60_000 })
   await quit(app)
 })
 

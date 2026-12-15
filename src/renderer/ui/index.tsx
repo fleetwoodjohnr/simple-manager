@@ -258,13 +258,14 @@ export function Modal({
 
 // ---------- form controls ----------
 
-export function Switch({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
+export function Switch({ checked, onChange, label, disabled }: { disabled?: boolean; checked: boolean; onChange: (v: boolean) => void; label: string }) {
   return (
     <RSwitch.Root
+      disabled={disabled}
       checked={checked}
       onCheckedChange={onChange}
       aria-label={label}
-      className="relative h-[18px] w-[30px] shrink-0 rounded-full bg-border-strong transition-colors data-[state=checked]:bg-accent"
+      className="relative h-[18px] w-[30px] shrink-0 rounded-full bg-border-strong transition-colors data-[state=checked]:bg-accent disabled:opacity-60"
     >
       <RSwitch.Thumb className="block size-[14px] translate-x-[2px] rounded-full bg-white shadow transition-transform data-[state=checked]:translate-x-[14px]" />
     </RSwitch.Root>

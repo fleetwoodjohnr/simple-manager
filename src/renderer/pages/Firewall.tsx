@@ -154,6 +154,7 @@ export function FirewallPage() {
                 <Row name="Shield in the top bar" detail={`A shield beside the battery while the firewall is on. It only reads the firewall’s state.${page.shield.note ? ` ${page.shield.note}` : ''}`}>
                   <Switch
                     checked={page.shield.on}
+                    disabled={busy || working}
                     label="Shield in the top bar"
                     onChange={(on) => void act(window.simpleManager.firewallShield(on), () => (on ? 'The shield is on.' : 'The shield is off.'))}
                   />
