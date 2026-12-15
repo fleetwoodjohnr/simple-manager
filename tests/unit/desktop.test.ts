@@ -47,7 +47,8 @@ describe('requests from the page', () => {
   })
 })
 
-describe('handing the desktop over and back', () => {
+// Linux paths and GNOME's lists: not run where the paths aren't
+describe.skipIf(process.platform === 'win32')('handing the desktop over and back', () => {
   let dir = ''
   const enabled = () => parseStrv(gnome.lists['enabled-extensions'] ?? '')
   beforeEach(() => {

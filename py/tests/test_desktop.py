@@ -11,6 +11,16 @@ import unittest
 SIDECAR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "sm_py.py")
 
 
+def catches_sigterm():
+    from gi.repository import GLib
+
+    try:
+        from gi.repository import GLibUnix
+    except ImportError:
+        GLibUnix = None
+    return hasattr(GLibUnix, "signal_add") or hasattr(GLib, "unix_signal_add")
+
+
 class DesktopTests(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
@@ -77,8 +87,11 @@ class DesktopTests(unittest.TestCase):
         self.assertNotIn("Mine", [p["name"] for p in self.ask("state")["result"]["profiles"]])
 
     def test_quitting_undoes_a_preview(self):
+        # the signal path needs a PyGObject with GLibUnix.signal_add; the closed input always works
         for how in ("closed input", "SIGTERM"):
             with self.subTest(how):
+                if how == "SIGTERM" and not catches_sigterm():
+                    self.skipTest("this PyGObject cannot catch a signal in the main loop")
                 self.process = self.start()
                 self.ask("preview", profile="preset-hyprland")
                 if how == "SIGTERM":
