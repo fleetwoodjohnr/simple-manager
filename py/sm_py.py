@@ -656,6 +656,10 @@ def security_firewall(_params, done):
                 parts["ssh_key"] = False
             _headline, findings = evaluate(firewall_snapshot(parts))
             done({"findings": [{"id": f.id, "severity": f.severity, "title": f.title, "detail": f.detail} for f in findings],
+                  "logDenied": parts["log"],
+                  "sambaAllowed": {name: "samba-client" in entry["services"]
+                                   for name, entry in parts["active"][1].items()
+                                   if isinstance(entry.get("services"), (list, tuple))},
                   "unread": skipped + [k for k in tasks if parts[k] is None]})
 
     def on_active(zones, error):

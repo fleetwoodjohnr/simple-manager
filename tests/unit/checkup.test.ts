@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-const security = vi.hoisted(() => ({ report: vi.fn(), fix: vi.fn() }))
+const security = vi.hoisted(() => ({ report: vi.fn(), fix: vi.fn(), verifyCheckupFix: vi.fn() }))
 vi.mock('../../src/main/security', () => security)
 vi.mock('../../src/main/backup', () => ({}))
 vi.mock('../../src/main/hardware', () => ({}))
@@ -68,6 +68,7 @@ describe('Fix recommended', () => {
   it('runs only fixes found now, with no timer, one after another, and says what each did', async () => {
     const spec = (confirmSeconds: number | null, unavailable: string | null = null) => ({ label: 'L', does: 'D', admin: false, unavailable, confirmSeconds })
     security.report.mockResolvedValue({ findings: [{ key: 'screen-lock-off', fix: spec(null) }, { key: 'wide-open:public', fix: spec(60) }, { key: 'samba-client:public', fix: spec(null, 'Needs the rpm or deb.') }] })
+    security.verifyCheckupFix.mockResolvedValue(true)
     security.fix.mockResolvedValue({ ok: true, value: null })
     const r = await fix(['screen-lock-off', 'wide-open:public', 'samba-client:public', 'gone'])
     expect(r.map((x) => [x.key, x.ok])).toEqual([['screen-lock-off', true], ['wide-open:public', false], ['samba-client:public', false], ['gone', false]])
@@ -79,4 +80,20 @@ describe('Fix recommended', () => {
     await expect(fix('screen-lock-off')).rejects.toThrow('Invalid request')
     await expect(fix(Array(21).fill('x'))).rejects.toThrow('Invalid request')
   })
+})
+
+it('preserves critical severity and evidence separately from action risk', () => {
+  const [critical] = fromSecurity([finding('exploited', 'critical')], [])
+  expect(critical.severity).toBe('critical')
+  expect(critical.evidence?.detail).toBe('seen')
+})
+
+it('requires readback even when the action reports success, and deduplicates requests', async () => {
+  security.report.mockResolvedValue({ findings: [{ key: 'screen-lock-off', fix: { label: 'Lock', confirmSeconds: null } }] })
+  security.fix.mockResolvedValue({ ok: true, value: { id: 'test' } })
+  security.verifyCheckupFix.mockResolvedValue(false)
+  const result = await fix(['screen-lock-off','screen-lock-off'])
+  expect(result).toHaveLength(1)
+  expect(result[0].ok).toBe(false)
+  expect(result[0].message).toContain('could not be verified')
 })

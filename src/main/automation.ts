@@ -147,7 +147,7 @@ export async function runTask(id: unknown, quiet = false): Promise<{ ok: boolean
   try {
     if (id === 'checkup') {
       const r = await checkup.run()
-      const worth = r.items.filter((i) => i.severity === 'high' || i.severity === 'medium')
+      const worth = r.items.filter((i) => i.severity === 'critical' || i.severity === 'high' || i.severity === 'medium')
       ids = worth.map((i) => i.id)
       summary = worth.length ? `${worth.length} thing${worth.length === 1 ? '' : 's'} need${worth.length === 1 ? 's' : ''} attention: ${worth.slice(0, 3).map((i) => i.title).join('; ')}${worth.length > 3 ? '…' : ''}` : 'Nothing needs attention'
       body = summary

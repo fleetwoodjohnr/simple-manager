@@ -379,6 +379,20 @@ export function fixFor(key: string, info: SystemInfo): SecurityFix | null {
   return { label: f.label, does: f.does, admin: f.admin, confirmSeconds: f.confirmSeconds ?? null, unavailable: f.firewall && !info.install.privileged ? info.install.reason : null }
 }
 
+// A missing finding alone could mean a provider stopped answering. Verify the specific live setting instead.
+export async function verifyCheckupFix(key: string): Promise<boolean> {
+  const setting = FIXES[key]?.gs
+  if (setting) {
+    const [name, expected] = setting
+    const [schema, field] = changes.GS[name]
+    const current = await gs(schema, field)
+    return current?.replace(/^uint32 /, '') === expected
+  }
+  if (key !== 'logging-off' && !key.startsWith('samba-client:')) return false
+  const fw = await call<{ logDenied?: unknown; sambaAllowed?: Record<string, boolean> }>('security.firewall')
+  return key === 'logging-off' ? fw.logDenied === 'unicast' : fw.sambaAllowed?.[key.slice('samba-client:'.length)] === false
+}
+
 export async function fix(key: string): Promise<SecurityOutcome> {
   // The finding must be there now, with a fix this copy may make
   const f = (await report()).findings.find((x) => x.key === key)

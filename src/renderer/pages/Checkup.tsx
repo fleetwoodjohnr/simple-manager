@@ -6,7 +6,7 @@ import type { CheckupResult, Recommendation } from '../../shared/ipc-types'
 import { go } from '../app/store'
 import { Btn, Card, Modal, PageHeader, cx } from '../ui'
 
-const LEVEL: Record<Recommendation['severity'], string> = { high: 'Important', medium: 'Worth doing', low: 'Minor', info: 'For your information' }
+const LEVEL: Record<Recommendation['severity'], string> = { critical: 'Critical', high: 'High', medium: 'Medium', low: 'Low', info: 'Informational' }
 const AREA: Record<Recommendation['area'], string> = { security: 'Security', updates: 'Updates', storage: 'Storage', hardware: 'Hardware', startup: 'Services', performance: 'Performance', backup: 'Backup' }
 
 export function CheckupPage() {
@@ -23,8 +23,8 @@ export function CheckupPage() {
     try {
       const r = await window.simpleManager.checkupRun()
       setResult(r)
-      // The fixes that need no timer are ticked to begin with: this is "Fix recommended"; each is still read first
-      setPicked(r.items.filter((i) => i.fix && !i.fix.unavailable && !i.fix.timed).map((i) => i.fix!.key))
+      // Only user settings that need no timer are ticked to begin with: this is "Fix recommended"; each is still read first
+      setPicked(r.items.filter((i) => i.fix && !i.fix.admin && !i.fix.unavailable && !i.fix.timed).map((i) => i.fix!.key))
     } catch (e) {
       setResult({ error: (e as Error).message })
     }
@@ -54,16 +54,16 @@ export function CheckupPage() {
     <div className="mx-auto max-w-3xl">
       <PageHeader
         title="System Checkup"
-        description="Looks at every part of Simple Manager and lists what needs attention, most important first. Nothing changes until you choose it."
+        description="Reviews security, cached updates, storage capacity, hardware, services, performance and backup status. File contents are outside this check."
         actions={
-          <Btn onClick={() => void check()} disabled={busy}>
-            <RefreshCw className={cx('size-3.5', busy && 'animate-spin')} aria-hidden="true" /> Check again
+          <Btn variant="primary" onClick={() => void check()} disabled={busy || working}>
+            <RefreshCw className={cx('size-3.5', busy && 'animate-spin')} aria-hidden="true" /> Scan My System
           </Btn>
         }
       />
       {!result && (
         <p className="flex items-center gap-2 text-[13px] text-text-2">
-          <Loader2 className="size-4 animate-spin" aria-hidden="true" /> Checking everything. This can take a minute…
+          <Loader2 className="size-4 animate-spin" aria-hidden="true" /> Checking your system. This can take a minute…
         </p>
       )}
       {result && 'error' in result && <p role="alert" className="text-[13px]">{result.error}</p>}
@@ -71,18 +71,36 @@ export function CheckupPage() {
         <div role="status" aria-label="Result" className="mb-3 rounded-lg border border-border bg-panel p-3 text-[13px]">
           <ul className="space-y-1">
             {outcome.map((o, n) => (
-              <li key={`${o.key}${n}`}>{o.ok ? '' : 'Not done: '}{o.message}</li>
+              <li key={`${o.key}${n}`}>{o.ok ? '' : 'Check required · '}{o.message}</li>
             ))}
           </ul>
         </div>
       )}
       {r && (
         <>
+          <div className="mb-3 rounded-xl border border-border bg-panel p-4">
+            <div className="flex flex-wrap justify-between gap-2 text-xs text-text-2">
+              <span>{new Date(r.at).toLocaleString()}{Number.isFinite(r.durationMs) && ` · ${(r.durationMs / 1000).toFixed(1)} s`}</span>
+              <span>{r.checked.length} categories checked · {r.couldNot.length} limitations</span>
+            </div>
+            <div className="mt-3 grid grid-cols-3 gap-3 sm:grid-cols-5" aria-label="Findings by severity">
+              {(Object.keys(LEVEL) as Recommendation['severity'][]).map(level => {
+                const count = r.items.filter(item => item.severity === level).length
+                return <div key={level}>
+                  <strong className="block text-xl tabular-nums">{count}</strong>
+                  <span className="text-xs">{LEVEL[level]}</span>
+                  <div className="mt-1 h-1.5 overflow-hidden rounded bg-panel-2" aria-hidden="true">
+                    <div className={cx('h-full', level === 'critical' || level === 'high' ? 'bg-danger' : 'bg-accent')} style={{width: (100 * count / Math.max(1,r.items.length)) + '%'}} />
+                  </div>
+                </div>
+              })}
+            </div>
+          </div>
           <Card
-            title={r.items.length ? `${r.items.length} thing${r.items.length === 1 ? '' : 's'} to look at` : 'Nothing needs attention'}
+            title={r.items.length ? `${r.items.length} thing${r.items.length === 1 ? '' : 's'} to look at` : 'No findings in the checks completed'}
             actions={
               fixable.length > 0 && (
-                <Btn variant="primary" disabled={!chosen.length || working} onClick={() => setReview(true)}>
+                <Btn variant="primary" disabled={!chosen.length || working || busy} onClick={() => setReview(true)}>
                   Fix recommended ({chosen.length})
                 </Btn>
               )
@@ -101,6 +119,13 @@ export function CheckupPage() {
                       <p className="text-[12px] text-text-2">{LEVEL[i.severity]} · {AREA[i.area]}</p>
                       <p className="mt-1 text-[12.5px] leading-relaxed text-text-2">{i.detail}</p>
                       {i.fix && !noFix(i) && <p className="mt-1 text-[12.5px]"><b>Fix:</b> {i.fix.label}. {i.fix.does}{i.fix.admin ? ' Asks for an administrator password.' : ''}</p>}
+                      {i.evidence && <details className="mt-2 text-xs leading-relaxed">
+                        <summary className="cursor-pointer font-medium">Evidence and impact</summary>
+                        <p>{i.evidence.detail} {i.evidence.verified} {i.evidence.source}</p>
+                        <p>{i.evidence.why} {i.evidence.risk}</p>
+                        <p>{i.evidence.benefit} {i.evidence.compatibility}</p>
+                        <p>{i.evidence.admin} {i.evidence.reversible}</p>
+                      </details>}
                       {noFix(i) && <p className="mt-1 text-[12px] text-text-2">{noFix(i)}</p>}
                     </div>
                     <Btn onClick={() => go(i.goto.section)}>{i.goto.label}</Btn>
@@ -124,12 +149,13 @@ export function CheckupPage() {
           </Card>
         </>
       )}
-      <Modal open={review} onOpenChange={(o) => !working && setReview(o)} title="Fix recommended" description="Read what each one does. They are done one after the other, and each can be undone afterwards under Backup & Recovery.">
+      <Modal open={review} onOpenChange={(o) => !working && setReview(o)} title="Fix recommended" description="Review the effects below. Each setting is checked after the change. Review recorded changes under Backup & Recovery.">
         <ul className="mb-4 space-y-2 text-[13px]">
           {chosen.map((i) => (
             <li key={i.id}>
               <b>{i.fix!.label}.</b> {i.fix!.does}
-              {i.fix!.admin ? ' Asks for an administrator password.' : ''}
+              {i.fix!.admin ? ' Requires administrator authorization.' : ' Uses your account.'}
+              {i.actionRisk && <p className="mt-1 text-xs text-text-2">Action risk · {i.actionRisk}. {i.evidence?.compatibility} {i.evidence?.reversible}</p>}
             </li>
           ))}
         </ul>

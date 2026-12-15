@@ -26,8 +26,8 @@ Each row requires implementation, regression tests, integration evidence and use
 | M7.8 | Complete versioned desktop profiles | Partial, import/export and scheduling |
 | M7.9 | Owned daemon, migration journal and recovery | Partial, optional systemd service and restoration. Startup, conflict and output tested in a Fedora 45 container with a stand-in legacy unit. Real login unverified |
 | M7.10 | Restricted CLIVE tools and proposal review | Partial, legacy service still external |
-| M8.1 | Evidence, severity, confidence and risk | Partial, Checkup aggregation |
-| M8.2 | Scan coordination and reviewed fixes | Partial, security fixes only |
+| M8.1 | Evidence, severity, confidence and risk | Partial, critical severity preserved, security evidence and fix risk displayed. Confidence and other modules pending |
+| M8.2 | Scan coordination and reviewed fixes | Partial, severity distribution, coverage, duration and setting readback for eligible security fixes. File scans pending |
 | M8.3 | Platform security and supported fixes | Partial, see feature matrix |
 | M8.4 | Native malware scans and signatures | Partial, engine status only |
 | M8.5 | Vendor-aware advisory matching | Partial, update CVEs and KEV only |
@@ -65,3 +65,7 @@ The isolated service test verified readiness, a system reading, private new stat
 ## Regression and cleanup checkpoint
 
 185 Python tests and 12 targeted service tests passed. The initial private desktop run passed 10 of 11 tests. The firewall shield assertion timed out during refresh despite the setting changing. A targeted rerun passed with the same wait as initial startup. The 19 storage tests passed with a 30-second per-test deadline after one default timeout under load. Fixtures cover changed contents with unchanged count, redirected Trash directories, and a changed cache marker. Use disposable homes only.
+
+## Checkup checkpoint
+
+Typecheck and build passed. Targeted Vitest runs for security, automation and checkup passed 17 tests, with one container-only skip. The disposable-home Electron cleanup test passed. In the same run the shield test reached its 120-second overall deadline, so the earlier isolated pass is not proof of consistent timing.

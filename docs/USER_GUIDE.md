@@ -87,7 +87,9 @@ The page says which sources it checked ("No updates from system packages and Fla
 
 ## System Checkup
 
-Looks at every part of Simple Manager and lists what needs attention, most important first, with a button that opens the right page. It also says which parts it could not read. **Fix recommended** is offered when some of the findings have a fix from the Security Center: tick the ones you want, read what each does, and confirm. They are done one after the other, and each can be undone from Backup & Recovery. Fixes that could cut a connection are not included: those are done from the Security Center, where you keep or undo them.
+**Scan My System** checks security, cached update information, disk capacity, hardware, services, performance and backup status. It shows counts by severity, elapsed time and reported gaps in coverage. A checkup does not scan files for malware. Open **Evidence and impact** on a security recommendation to see the source, reason, benefit and possible consequences.
+
+Under **Fix recommended**, review the individual changes. Administrator actions start unchecked and require operating system authorization. Fixes that need a timed confirmation stay in Security Center. The app checks supported active settings again after each change. If verification fails, inspect the current setting and the history in Backup & Recovery before retrying. A live setting check cannot establish persistence across reboots.
 
 ## Troubleshooting
 

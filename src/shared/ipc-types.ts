@@ -725,7 +725,9 @@ export interface Recommendation {
   /** Stable across checks, for Dismiss. */
   id: string
   area: 'security' | 'updates' | 'storage' | 'hardware' | 'startup' | 'performance' | 'backup'
-  severity: 'high' | 'medium' | 'low' | 'info'
+  severity: 'critical' | 'high' | 'medium' | 'low' | 'info'
+  evidence?: Pick<SecurityFinding, 'detail' | 'why' | 'risk' | 'benefit' | 'compatibility' | 'admin' | 'reversible' | 'source' | 'verified'>
+  actionRisk?: 'low' | 'medium' | 'high'
   title: string
   detail: string
   /** Where to look at it: a section's id and what to call the link. */
@@ -734,6 +736,7 @@ export interface Recommendation {
   fix: { key: string; label: string; does: string; admin: boolean; unavailable: string | null; timed: boolean } | null
 }
 export interface CheckupResult {
+  durationMs: number
   items: Recommendation[]
   /** What was looked at, and what could not be, and why: a clean result never hides a part that was not read. */
   checked: string[]

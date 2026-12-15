@@ -1,6 +1,7 @@
 // System Checkup (spec §28): reads every part of the app that can say something about this computer, and turns what
 // they found into one short list, most important first. It changes nothing by itself. A fix is offered only where the
 // Security Center already has one, and only runs after the person has read what it does and said yes.
+import { performance as clock } from 'node:perf_hooks'
 import type { BackupStatus, CheckupResult, HardwareStatus, PerfAdvice, Recommendation, SecurityFinding, StartupStatus, StorageStatus, UpdateList } from '../shared/ipc-types'
 import * as activity from './activity'
 import * as backup from './backup'
@@ -13,10 +14,10 @@ import { getSettings } from './store'
 import * as updates from './updates'
 
 type Item = Recommendation
-const SEVERITY: Item['severity'][] = ['high', 'medium', 'low', 'info']
+const SEVERITY: Item['severity'][] = ['critical', 'high', 'medium', 'low', 'info']
 const GB = 1024 ** 3
 
-const sev = (s: SecurityFinding['severity']): Item['severity'] => (s === 'critical' || s === 'serious' ? 'high' : s === 'warning' ? 'medium' : 'low')
+const sev = (s: SecurityFinding['severity']): Item['severity'] => (s === 'critical' ? 'critical' : s === 'serious' ? 'high' : s === 'warning' ? 'medium' : 'low')
 
 export function fromSecurity(findings: SecurityFinding[], ignored: string[]): Item[] {
   return findings
@@ -25,6 +26,11 @@ export function fromSecurity(findings: SecurityFinding[], ignored: string[]): It
       id: `security:${f.key}`,
       area: 'security' as const,
       severity: sev(f.severity),
+      evidence: {
+        detail: f.detail, why: f.why, risk: f.risk, benefit: f.benefit, compatibility: f.compatibility,
+        admin: f.admin, reversible: f.reversible, source: f.source, verified: f.verified
+      },
+      actionRisk: f.fix ? (f.fix.confirmSeconds !== null || f.fix.admin ? 'high' as const : 'low' as const) : undefined,
       title: f.title,
       detail: f.recommended || f.detail,
       goto: { section: 'security', label: 'Open the Security Center' },
@@ -108,11 +114,12 @@ async function part<T>(name: string, ms: number, fn: () => Promise<T>, out: { ch
 }
 
 export async function run(): Promise<CheckupResult> {
+  const started = clock.now()
   const out = { checked: [] as string[], couldNot: [] as string[] }
   const ignored = (await getSettings()).ignoredFindings
   const parts = await Promise.all([
     part('Security', 90_000, () => security.report(), out, (r) => {
-      out.couldNot.push(...r.problems)
+      out.couldNot.push(...r.problems, ...r.notChecked.map(item => 'Security — ' + item))
       return fromSecurity(r.findings, ignored)
     }),
     // from the last check of the Updates page: a checkup doesn't refresh the package lists, which may ask for a password
@@ -130,7 +137,7 @@ export async function run(): Promise<CheckupResult> {
     part('Performance', 30_000, () => performance.advice(), out, fromPerformance),
     part('Snapshots and backups', 30_000, () => backup.status(), out, fromBackup)
   ])
-  return { items: order(parts.flat()), checked: out.checked, couldNot: out.couldNot, at: Date.now() }
+  return { durationMs: Math.round(clock.now() - started), items: order(parts.flat()), checked: out.checked, couldNot: out.couldNot, at: Date.now() }
 }
 
 /** The fixes the person approved, one after the other: each is looked up again as a finding found now, and one that
@@ -139,14 +146,28 @@ export async function fix(keys: unknown): Promise<{ key: string; label: string; 
   if (!Array.isArray(keys) || keys.length > 20 || !keys.every((k) => typeof k === 'string' && k.length <= 120)) throw new Error('Invalid request')
   const found = (await security.report()).findings
   const results: { key: string; label: string; ok: boolean; message: string }[] = []
-  for (const key of keys as string[]) {
+  for (const key of new Set(keys as string[])) {
     const f = found.find((x) => x.key === key)
     if (!f?.fix || f.fix.unavailable || f.fix.confirmSeconds !== null) {
       results.push({ key, label: f?.fix?.label ?? key, ok: false, message: !f?.fix ? 'This is no longer found, or has no fix here.' : f.fix.unavailable ?? 'This one has to be done from the Security Center, where you can keep or undo it.' })
       continue
     }
-    const r = await security.fix(key)
-    results.push({ key, label: f.fix.label, ok: r.ok, message: r.ok ? (r.value ? `${f.fix.label}: done. It is listed under Backup & Recovery, where it can be undone.` : `${f.fix.label}: nothing needed changing.`) : r.message })
+    const label = f.fix.label
+    try {
+      const r = await security.fix(key)
+      if (!r.ok) {
+        results.push({ key, label, ok: false, message: r.message })
+        continue
+      }
+      const verified = !r.value?.note && await security.verifyCheckupFix(key).catch(() => false)
+      const message = !verified
+        ? r.value?.note || label + ' could not be verified. Review the current setting and change history before trying again.'
+        : r.value ? label + ': done. Verified the active setting. Undo is available under Backup & Recovery.'
+          : label + ': nothing needed changing. Verified the active setting.'
+      results.push({ key, label, ok: verified, message })
+    } catch {
+      results.push({ key, label, ok: false, message: label + ' was interrupted. Check the current setting and change history.' })
+    }
   }
   activity.record('checkup', 'Applied the recommended fixes', results.every((r) => r.ok) ? 'ok' : 'failed', results.map((r) => `${r.label}: ${r.ok ? 'done' : 'not done'}`).join('; '))
   return results
