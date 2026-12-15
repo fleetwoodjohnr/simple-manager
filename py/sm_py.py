@@ -9,7 +9,8 @@ or {"id": n, "error": {"code": "...", "message": "..."}}. `hello` returns PROTOC
 whose protocol differs from its own. Methods only read, except `packages.remove`, which asks PackageKit (and through
 it the user's administrator password) to remove what the user reviewed (packagekit.py), and `flatpak.change` /
 `flatpak.reset`, which write the user's own Flatpak overrides and can only take permissions away (flatpak_perms.py),
-and `power.set`, which asks the power-profiles service to switch profile, and `vpn.proton`, which closes Proton VPN's
+and `power.set`, which asks the power-profiles service to switch profile, `desktop.*` except `desktop.state`, which write the
+user's own desktop settings (desktop.py), and `vpn.proton`, which closes Proton VPN's
 app and uses Proton's own command line to connect, disconnect or sign out, then reopens the app.
 """
 import os
@@ -1299,6 +1300,31 @@ def power_set(params, done):
     done({"active": profile})
 
 
+def _customize(params, done, name, *keys):
+    """desktop.py's functions; what they refuse is said in words."""
+    import desktop
+
+    try:
+        args = [params[k] for k in keys]
+        done(getattr(desktop, name)(*args))
+    except (ValueError, KeyError, PermissionError, desktop.Unavailable, OSError) as exc:
+        done(error=Error("refused", str(exc) or "That could not be done."))
+
+
+for _name, _fn, _keys in (("state", "state", ()), ("set", "set_value", ("id", "value")), ("reset", "reset", ("section",)),
+                          ("preview", "preview", ("profile",)), ("keep", "keep", ()), ("revert", "revert", ()),
+                          ("save", "save_profile", ("name",)), ("delete", "delete_profile", ("profile",)),
+                          ("prepare", "prepare", ())):
+    method("desktop." + _name)(lambda params, done, fn=_fn, keys=_keys: _customize(params, done, fn, *keys))
+
+
+def _end_preview():
+    """A preset being tried goes back when the app quits."""
+    desktop = sys.modules.get("desktop")
+    if desktop:
+        desktop.revert()
+
+
 def dispatch(line):
     try:
         req = json.loads(line)
@@ -1349,6 +1375,7 @@ def main():
         chunk = os.read(0, 65536)
         if not chunk:  # the app closed our stdin: finish what was asked, then exit
             STATE["eof"] = True
+            _end_preview()
             if STATE["in_flight"] == 0:
                 loop.quit()
             return False
@@ -1360,6 +1387,18 @@ def main():
                 dispatch(line.decode("utf-8", "replace"))
         return True
 
+    def on_term():
+        _end_preview()
+        loop.quit()
+        return False
+
+    try:
+        from gi.repository import GLibUnix
+
+        signal_add = GLibUnix.signal_add
+    except ImportError:  # older PyGObject
+        signal_add = GLib.unix_signal_add
+    signal_add(GLib.PRIORITY_HIGH, signal.SIGTERM, on_term)
     GLib.io_add_watch(GLib.IOChannel.unix_new(0), GLib.PRIORITY_DEFAULT, GLib.IOCondition.IN | GLib.IOCondition.HUP, on_input)
     loop.run()
 

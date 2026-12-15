@@ -566,6 +566,69 @@ export interface FirewallPage {
   shield: FirewallShield | null
 }
 
+export interface DesktopSetting {
+  id: string
+  section: string
+  group: string
+  label: string
+  description: string
+  kind: 'bool' | 'int' | 'float' | 'enum' | 'color' | 'string' | 'list'
+  value: boolean | number | string | string[]
+  min: number | null
+  max: number | null
+  step: number
+  unit: string
+  choices: [value: string, label: string][]
+  /** Only shown while this on/off setting is on. */
+  requires: string
+  /** Why it can't be changed here; "" when it can. */
+  problem: string
+  experimental: boolean
+}
+
+export interface DesktopProfile {
+  id: string
+  name: string
+  description: string
+  builtin: boolean
+  active: boolean
+  /** How many settings differ from the profile now; counted for the active one. */
+  changed: number
+}
+
+export interface DesktopSettings {
+  sections: { id: string; label: string }[]
+  settings: DesktopSetting[]
+  profiles: DesktopProfile[]
+  /** A preset being tried, and the seconds left before it is undone. */
+  pending: { profile: string; seconds: number } | null
+}
+
+/** Which of the two runs widgets, tiling and effects. */
+export interface DesktopOwner {
+  running: 'manager' | 'studio' | 'none'
+  adopted: boolean
+  studioInstalled: boolean
+  /** Why Simple Manager's extension can't take over yet; null when it can. */
+  waiting: string | null
+}
+
+export type DesktopPage =
+  | { supported: false; reason: string }
+  /** owner: null where Simple Manager's extension isn't installed. */
+  | { supported: true; owner: DesktopOwner | null; settings: Checked<DesktopSettings> }
+
+export type DesktopChange =
+  | { op: 'set'; id: string; value: DesktopSetting['value'] }
+  | { op: 'reset'; section: string }
+  | { op: 'preview'; profile: string }
+  | { op: 'keep' }
+  | { op: 'revert' }
+  | { op: 'save'; name: string }
+  | { op: 'delete'; profile: string }
+
+export type DesktopOutcome = { ok: true; problems: string[] } | { ok: false; message: string }
+
 export interface FirewallShield {
   on: boolean
   /** Why it isn't shown although on (log in again, GNOME's extensions off, an error); null when nothing to add. */
@@ -1008,6 +1071,9 @@ export interface SimpleManagerApi {
   firewallChange(change: ZoneChange): Promise<SecurityOutcome>
   firewallPanic(on: boolean): Promise<SecurityOutcome>
   firewallShield(on: boolean): Promise<SecurityOutcome>
+  desktopPage(): Promise<DesktopPage>
+  desktopAdopt(on: boolean): Promise<DesktopOutcome>
+  desktopChange(change: DesktopChange): Promise<DesktopOutcome>
   firewallNetworkZone(change: NetworkZone): Promise<SecurityOutcome>
   firewallDefaultZone(zone: string): Promise<SecurityOutcome>
   dnsStatus(): Promise<Checked<DnsStatus>>

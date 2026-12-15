@@ -1,0 +1,95 @@
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { adopt, DESKTOP_STUDIO, toCall, toOwner } from '../../src/main/desktop'
+import { EXTENSION, formatStrv, parseStrv, shellFlag } from '../../src/main/shell-extension'
+
+// GNOME's lists and the running shell, in memory
+const gnome = vi.hoisted(() => ({ lists: {} as Record<string, string>, info: '' }))
+vi.mock('../../src/main/exec', () => ({
+  runTool: async (tool: string, args: string[]) => {
+    if (tool === 'gnome-extensions') return { code: 0, stdout: gnome.info }
+    const [op, , key, value] = args
+    if (op === 'set') gnome.lists[key] = value
+    return { code: 0, stdout: gnome.lists[key] ?? '@as []' }
+  }
+}))
+vi.mock('../../src/main/platform/detect', () => ({ detect: async () => ({ os: { family: 'linux' }, desktop: { environment: 'GNOME' } }) }))
+vi.mock('../../src/main/sidecar', () => ({ call: async () => null }))
+vi.mock('../../src/main/activity', () => ({ record: () => {} }))
+
+const base = { info: 'Name: Simple Manager\n  Version: 2\n  State: ACTIVE\n', enabled: [EXTENSION], disabled: [] as string[], allOff: false, studio: true, asked: true }
+
+describe('who runs the desktop', () => {
+  it('is us only when asked, on, loaded and Desktop Studio is off', () => {
+    expect(toOwner(base)).toMatchObject({ running: 'manager', waiting: null })
+    expect(toOwner({ ...base, enabled: [DESKTOP_STUDIO, EXTENSION] }).running).toBe('studio')
+    expect(toOwner({ ...base, enabled: [DESKTOP_STUDIO, EXTENSION], disabled: [DESKTOP_STUDIO] }).running).toBe('manager')
+    expect(toOwner({ ...base, studio: false, enabled: [DESKTOP_STUDIO, EXTENSION] }).running).toBe('manager')
+    expect(toOwner({ ...base, asked: false }).running).toBe('none')
+    expect(toOwner({ ...base, enabled: [] }).running).toBe('none')
+  })
+
+  it('waits for a new login while GNOME still runs the old extension, so Desktop Studio is not turned off for nothing', () => {
+    expect(toOwner({ ...base, asked: false, info: 'Version: 1\nState: ACTIVE' }).waiting).toMatch(/Log out/)
+    expect(toOwner({ ...base, asked: false, info: null }).waiting).toMatch(/Log out/)
+    expect(toOwner({ ...base, asked: false, info: 'Version: 2\nState: ERROR' }).waiting).toMatch(/couldn’t start/)
+    expect(toOwner({ ...base, allOff: true }).waiting).toMatch(/turned off/)
+  })
+})
+
+describe('requests from the page', () => {
+  it('passes only known operations with plain values', () => {
+    expect(toCall({ op: 'set', id: 'tiling.enabled', value: true })?.[0]).toBe('desktop.set')
+    expect(toCall({ op: 'preview', profile: 'preset-minimal' })).toEqual(['desktop.preview', { profile: 'preset-minimal' }, null])
+    for (const bad of [null, {}, { op: 'prepare' }, { op: 'set', id: 'x', value: { a: 1 } }, { op: 'set', id: 'x', value: NaN }, { op: 'save', name: 'x'.repeat(81) }]) expect(toCall(bad)).toBeNull()
+  })
+})
+
+describe('handing the desktop over and back', () => {
+  let dir = ''
+  const enabled = () => parseStrv(gnome.lists['enabled-extensions'] ?? '')
+  beforeEach(() => {
+    dir = mkdtempSync(path.join(os.tmpdir(), 'sm-desktop-'))
+    for (const uuid of [EXTENSION, DESKTOP_STUDIO]) {
+      mkdirSync(path.join(dir, 'data', 'gnome-shell', 'extensions', uuid), { recursive: true })
+      writeFileSync(path.join(dir, 'data', 'gnome-shell', 'extensions', uuid, 'metadata.json'), '{}')
+    }
+    vi.stubEnv('XDG_CONFIG_HOME', path.join(dir, 'config'))
+    vi.stubEnv('XDG_DATA_HOME', path.join(dir, 'home-data'))
+    vi.stubEnv('XDG_DATA_DIRS', path.join(dir, 'data'))
+    gnome.info = 'Version: 2\nState: ACTIVE'
+    gnome.lists = { 'enabled-extensions': formatStrv(['other@x', DESKTOP_STUDIO, EXTENSION]) }
+  })
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('turns Desktop Studio’s extension off and ours on, and puts it back', async () => {
+    expect(await adopt(true)).toEqual({ ok: true, problems: [] })
+    expect(enabled()).toEqual(['other@x', EXTENSION])
+    expect(existsSync(shellFlag('desktop'))).toBe(true)
+    expect(existsSync(shellFlag('no-shield'))).toBe(false)
+    expect(await adopt(false)).toEqual({ ok: true, problems: [] })
+    expect(enabled()).toEqual(['other@x', EXTENSION, DESKTOP_STUDIO])
+    expect(existsSync(shellFlag('desktop'))).toBe(false)
+  })
+
+  it('keeps the shield off if it was, and Desktop Studio off if it was', async () => {
+    gnome.lists = { 'enabled-extensions': formatStrv(['other@x']) }
+    await adopt(true)
+    expect(existsSync(shellFlag('no-shield'))).toBe(true)
+    await adopt(false)
+    expect(enabled()).toEqual(['other@x'])
+    expect(existsSync(shellFlag('no-shield'))).toBe(false)
+  })
+
+  it('changes nothing while GNOME still runs the old extension', async () => {
+    gnome.info = 'Version: 1\nState: ACTIVE'
+    expect(await adopt(true)).toMatchObject({ ok: false })
+    expect(enabled()).toContain(DESKTOP_STUDIO)
+    expect(existsSync(shellFlag('desktop'))).toBe(false)
+  })
+})

@@ -16,6 +16,7 @@ import { PerformancePage } from '../pages/Performance'
 import { StartupPage } from '../pages/Startup'
 import { StoragePage } from '../pages/Storage'
 import { PrivacyPage } from '../pages/Privacy'
+import { DesktopPage } from '../pages/Desktop'
 import { SettingsPage } from '../pages/Settings'
 import { NotAvailable } from '../pages/NotAvailable'
 
@@ -113,6 +114,7 @@ function Page({ id }: { id: string }) {
   if (id === 'firewall') return <FirewallPage />
   if (id === 'network') return <NetworkPage />
   if (id === 'privacy') return <PrivacyPage />
+  if (id === 'desktop') return <DesktopPage />
   if (id === 'hardware') return <HardwarePage />
   if (id === 'performance') return <PerformancePage />
   if (id === 'startup') return <StartupPage />

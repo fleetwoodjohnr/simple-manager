@@ -1,0 +1,648 @@
+/* Desktop Studio's shared glass-card language. User-selected card, text and
+   accent colours are still applied inline; these translucent surfaces supply
+   hierarchy without replacing those settings. */
+
+.df-widget {
+    padding: 0;
+}
+
+.df-widget-body {
+    spacing: 8px;
+    padding: 16px 18px;
+}
+
+.df-header {
+    spacing: 10px;
+    min-height: 28px;
+}
+
+.df-header-icon {
+    border-radius: 10px;
+    padding: 5px;
+}
+
+.df-title {
+    font-size: 0.90em;
+    font-weight: bold;
+    letter-spacing: 0.2px;
+}
+
+.df-header-meta {
+    font-size: 0.78em;
+    font-weight: bold;
+}
+/* The CLIVE card's model switcher: the model name as a quiet pill. */
+.df-clive-model {
+    border-radius: 76.85em;
+    padding: 0.15em 0.55em;
+    background-color: transparent;
+}
+.df-clive-model:hover, .df-clive-model:focus { background-color: rgba(127,127,127,0.16); }
+.df-clive-model:active { background-color: rgba(127,127,127,0.26); }
+.df-clive-model-box { spacing: 0.3em; }
+.df-clive-model-icon { icon-size: 0.9em; }
+
+.df-clock-time {
+    font-size: 3.15em;
+    font-weight: 300;
+    letter-spacing: -1px;
+}
+.df-clock-date { font-size: 0.96em; }
+
+.df-weather-current { spacing: 8px; }
+.df-temp          { font-size: 2.7em; font-weight: 300; }
+.df-condition     { font-size: 1.02em; font-weight: bold; }
+.df-detail        { font-size: 0.82em; }
+.df-forecast      { spacing: 4px; }
+.df-forecast-day  {
+    font-size: 0.78em;
+    spacing: 1px;
+    padding: 4px 5px;
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: transparent;
+    text-align: center;
+}
+
+.df-list { spacing: 7px; }
+
+.df-row {
+    spacing: 8px;
+    font-size: 0.94em;
+    padding: 7px 10px;
+    border-radius: 12px;
+    background-color: rgba(255,255,255,0.065);
+    border-width: 1px;
+    border-color: transparent;
+}
+.df-up            { color: #26a269; }
+.df-down          { color: #e01b24; }
+
+.df-stock-row { spacing: 10px; }
+.df-stock-symbol { font-weight: bold; letter-spacing: 0.4px; }
+.df-change {
+    min-width: 72px;
+    border-radius: 8px;
+    padding: 3px 7px;
+    font-size: 0.78em;
+    font-weight: bold;
+    text-align: right;
+}
+.df-change-up   { color: #8ff0a4; background-color: rgba(38,162,105,0.18); }
+.df-change-down { color: #ff7b83; background-color: rgba(224,27,36,0.18); }
+
+.df-calendar-row { spacing: 9px; }
+.df-cal-date {
+    font-size: 0.78em;
+    font-weight: bold;
+    width: 92px;
+    padding: 4px 7px;
+    border-radius: 8px;
+}
+.df-cal-summary { font-size: 0.92em; }
+
+.df-reminder-row { spacing: 7px; }
+.df-reminder-overdue { background-color: rgba(224,27,36,0.10); }
+.df-reminder-text { font-size: 0.92em; }
+.df-due-badge {
+    border-radius: 8px;
+    padding: 3px 7px;
+    font-size: 0.76em;
+    font-weight: bold;
+    background-color: rgba(255,255,255,0.09);
+}
+.df-due-overdue { color: #ff7b83; background-color: rgba(224,27,36,0.18); }
+
+.df-meter-group {
+    spacing: 5px;
+    padding: 7px 10px;
+    border-radius: 12px;
+    background-color: rgba(255,255,255,0.055);
+    border-width: 1px;
+    border-color: transparent;
+}
+.df-meter-label { font-size: 0.82em; font-weight: bold; }
+.df-meter-value { font-size: 0.82em; font-weight: bold; }
+
+.df-meter-track   { height: 8px; border-radius: 4px; background-color: rgba(255,255,255,0.14); }
+
+/* System card: optional temperature and network sections, styled like the
+   meters above them so the card reads as one list. */
+.df-system-section {
+    spacing: 4px;
+    padding: 7px 10px;
+    border-radius: 12px;
+    background-color: rgba(255,255,255,0.055);
+    border-width: 1px;
+    border-color: transparent;
+}
+.df-temp-row { spacing: 12px; }
+.df-temp-chip { spacing: 6px; }
+.df-temp-value { font-size: 0.82em; font-weight: bold; }
+.df-system-network { spacing: 6px; }
+.df-system-network-icon { icon-size: 1.1em; }
+.df-theme-dark .df-temp-warm { color: #ffb340; }
+.df-theme-dark .df-temp-hot { color: #ff6961; }
+.df-theme-light .df-temp-warm { color: #b25000; }
+.df-theme-light .df-temp-hot { color: #c9001b; }
+.df-meter-fill    { height: 8px; border-radius: 4px; }
+
+.df-error         { font-size: 0.80em; color: #ffbe6f; padding-top: 4px; }
+.df-stale         { font-size: 0.76em; padding-top: 4px; }
+.df-empty         { font-size: 0.92em; padding: 8px 2px; }
+
+/* -- layout editing ------------------------------------------------------ */
+/* St's CSS is a subset: borders are solid only, so the editing outline uses
+   the accent-neutral white the cards already draw their text in. */
+
+.df-edit-backdrop { background-color: rgba(0,0,0,0.18); }
+
+.df-grip {
+    background-color: #0a84ff;
+    border-radius: 5px;
+    border-width: 1px;
+    border-color: rgba(255,255,255,0.84);
+}
+.df-grip:hover { background-color: #62a0ea; }
+
+.df-grip-n, .df-grip-s, .df-grip-e, .df-grip-w {
+    border-radius: 7px;
+}
+
+.df-move-surface {
+    border-width: 1px;
+    border-color: rgba(255,255,255,0.18);
+}
+
+.df-move-surface-active {
+    border-width: 2px;
+    border-color: rgba(10,132,255,0.88);
+    background-color: rgba(10,132,255,0.035);
+}
+
+.df-edit-hint {
+    background-color: rgba(0,0,0,0.85);
+    color: #ffffff;
+    border-radius: 12px;
+    padding: 10px 12px 10px 18px;
+    font-size: 13px;
+    spacing: 14px;
+}
+
+.df-edit-done {
+    background-color: rgba(255,255,255,0.15);
+    border-radius: 8px;
+    padding: 6px 16px;
+    font-weight: bold;
+}
+.df-edit-done:hover  { background-color: rgba(255,255,255,0.28); }
+.df-edit-done:active { background-color: rgba(255,255,255,0.40); }
+
+/* -- interactive widgets ------------------------------------------------- */
+
+.df-add {
+    border-radius: 99px;
+    padding: 3px 9px;
+    color: rgba(255,255,255,0.75);
+    font-size: 1.15em;
+    font-weight: bold;
+    background-color: rgba(255,255,255,0.08);
+    border-width: 1px;
+    border-color: transparent;
+}
+.df-add:hover { background-color: rgba(255,255,255,0.18); color: #ffffff; }
+.df-add:active { background-color: rgba(255,255,255,0.26); }
+
+.df-tick {
+    border-radius: 9px;
+    padding: 3px;
+    color: rgba(255,255,255,0.72);
+}
+.df-tick:hover { background-color: rgba(255,255,255,0.20); }
+
+/* -- add-reminder dialog ------------------------------------------------- */
+
+.df-theme-light .df-dialog {
+    color: #172033;
+    background-color: #fafafb;
+}
+.df-theme-dark .df-dialog {
+    color: #f7faff;
+    background-color: #2e2e33;
+}
+
+.df-dialog-title   { font-size: 15px; font-weight: bold; padding-bottom: 12px; }
+.df-dialog-content { spacing: 10px; padding: 4px 2px; }
+.df-dialog-label   { font-size: 11px; font-weight: bold; padding-top: 4px; }
+.df-chips          { spacing: 6px; }
+
+.df-chip {
+    border-radius: 8px;
+    padding: 5px 12px;
+    font-size: 12px;
+    background-color: rgba(255,255,255,0.10);
+    border-width: 1px;
+    border-color: transparent;
+}
+.df-chip:hover    { background-color: rgba(255,255,255,0.20); }
+.df-chip:checked  { background-color: rgba(53,132,228,0.85); color: #ffffff; }
+
+.df-entry {
+    border-radius: 0.62em;
+    padding: 0.62em 0.77em;
+    background-color: rgba(255,255,255,0.10);
+    color: #ffffff;
+    caret-color: #ffffff;
+    selection-background-color: rgba(53,132,228,0.85);
+    selected-color: #ffffff;
+}
+.df-entry:focus { background-color: rgba(255,255,255,0.18); }
+
+.df-theme-dark .df-entry {
+    color: #f7faff;
+    caret-color: #f7faff;
+    background-color: rgba(255,255,255,0.10);
+    border-width: 1px;
+    border-color: rgba(255,255,255,0.12);
+}
+.df-theme-dark .df-entry:hover,
+.df-theme-dark .df-entry:focus { background-color: rgba(255,255,255,0.18); }
+.df-theme-dark .df-entry StLabel.hint-text { color: rgba(247,250,255,0.62); }
+
+.df-theme-light .df-chip,
+.df-theme-light .df-entry {
+    color: #172033;
+    caret-color: #172033;
+    background-color: rgba(23,32,51,0.055);
+    border-width: 1px;
+    border-color: rgba(23,32,51,0.10);
+}
+.df-theme-light .df-chip:hover,
+.df-theme-light .df-entry:hover,
+.df-theme-light .df-entry:focus { background-color: rgba(23,32,51,0.09); }
+.df-theme-light .df-entry StLabel.hint-text { color: rgba(23,32,51,0.58); }
+.df-theme-light .df-chip:checked {
+    color: #ffffff;
+    background-color: #0a84ff;
+}
+
+.df-theme-light .df-dialog .modal-dialog-button {
+    color: #172033;
+    background-color: rgba(23,32,51,0.08);
+}
+.df-theme-light .df-dialog .modal-dialog-button:hover,
+.df-theme-light .df-dialog .modal-dialog-button:focus {
+    color: #172033;
+    background-color: rgba(23,32,51,0.13);
+}
+.df-theme-dark .df-dialog .modal-dialog-button {
+    color: #f7faff;
+    background-color: rgba(255,255,255,0.10);
+}
+.df-theme-dark .df-dialog .modal-dialog-button:hover,
+.df-theme-dark .df-dialog .modal-dialog-button:focus {
+    color: #ffffff;
+    background-color: rgba(255,255,255,0.17);
+}
+
+/* -- to-do -------------------------------------------------------------- */
+
+.df-todo-scroll { padding-top: 0; }
+.df-todo-row {
+    spacing: 5px;
+    padding: 7px;
+    border-radius: 12px;
+    background-color: rgba(255,255,255,0.06);
+    border-width: 1px;
+    border-color: transparent;
+}
+
+.df-drag-handle,
+.df-todo-delete {
+    border-radius: 7px;
+    padding: 3px;
+    color: rgba(255,255,255,0.58);
+}
+.df-drag-handle:hover,
+.df-todo-delete:hover { background-color: rgba(255,255,255,0.16); color: #ffffff; }
+
+.df-todo-text {
+    padding: 4px 3px;
+    text-align: left;
+    border-radius: 7px;
+}
+.df-todo-text:hover { background-color: rgba(255,255,255,0.10); }
+
+.df-status {
+    min-width: 76px;
+    border-radius: 8px;
+    padding: 4px 7px;
+    font-size: 0.72em;
+    font-weight: bold;
+    background-color: rgba(255,255,255,0.12);
+    border-width: 1px;
+    border-color: transparent;
+}
+.df-status:hover { background-color: rgba(255,255,255,0.22); }
+.df-status-in_progress { color: #99c1f1; background-color: rgba(53,132,228,0.18); }
+.df-status-blocked { color: #ffbe6f; background-color: rgba(229,165,10,0.18); }
+.df-status-done { color: #8ff0a4; background-color: rgba(38,162,105,0.18); }
+
+.df-drop-before {
+    border-top-width: 2px;
+    border-color: #62a0ea;
+}
+.df-drop-after {
+    border-bottom-width: 2px;
+    border-color: #62a0ea;
+}
+
+.df-status-menu .popup-menu-item { font-size: 0.92em; }
+
+/* -- news --------------------------------------------------------------- */
+
+.df-news-list { spacing: 7px; }
+
+.df-news-item {
+    border-radius: 13px;
+    padding: 10px;
+    text-align: left;
+    background-color: rgba(255,255,255,0.065);
+    border-width: 1px;
+    border-color: transparent;
+    box-shadow: none;
+    transition-duration: 0ms;
+}
+.df-news-item:hover { background-color: rgba(255,255,255,0.12); }
+.df-news-item:active { background-color: rgba(255,255,255,0.20); }
+
+.df-news-content { spacing: 9px; }
+.df-news-index {
+    width: 25px;
+    border-radius: 9px;
+    padding: 5px 0;
+    font-size: 0.78em;
+    font-weight: bold;
+    text-align: center;
+}
+.df-news-headline { font-size: 0.92em; font-weight: bold; }
+.df-news-headline-viewport { min-height: 1.35em; }
+/* The gap between the two copies of a headline in the hover ticker. */
+.df-news-ticker { spacing: 14px; }
+.df-news-meta {
+    font-size: 0.76em;
+    padding-top: 3px;
+}
+
+/* -- adaptive liquid glass ---------------------------------------------- */
+
+.df-theme-light .df-row,
+.df-theme-light .df-todo-row,
+.df-theme-light .df-meter-group,
+.df-theme-light .df-system-section,
+.df-theme-light .df-news-item,
+.df-theme-light .df-forecast-day {
+    background-color: rgba(255,255,255,0.32);
+    border-width: 1px;
+    border-color: rgba(23,32,51,0.10);
+    box-shadow: none;
+}
+
+.df-theme-dark .df-row,
+.df-theme-dark .df-todo-row,
+.df-theme-dark .df-meter-group,
+.df-theme-dark .df-system-section,
+.df-theme-dark .df-news-item,
+.df-theme-dark .df-forecast-day {
+    background-color: rgba(255,255,255,0.055);
+    border-width: 1px;
+    border-color: rgba(255,255,255,0.10);
+    box-shadow: none;
+}
+
+.df-theme-light .df-add,
+.df-theme-light .df-tick,
+.df-theme-light .df-drag-handle,
+.df-theme-light .df-todo-delete,
+.df-theme-light .df-status {
+    color: rgba(23,32,51,0.78);
+    background-color: rgba(23,32,51,0.055);
+    border-color: rgba(23,32,51,0.08);
+}
+
+.df-theme-light .df-add:hover,
+.df-theme-light .df-tick:hover,
+.df-theme-light .df-drag-handle:hover,
+.df-theme-light .df-todo-delete:hover,
+.df-theme-light .df-status:hover,
+.df-theme-light .df-news-item:hover {
+    color: #172033;
+    background-color: rgba(23,32,51,0.10);
+}
+
+.df-theme-light .df-meter-track { background-color: rgba(23,32,51,0.12); }
+.df-theme-dark .df-meter-track { background-color: rgba(255,255,255,0.15); }
+.df-theme-light .df-due-badge { background-color: rgba(23,32,51,0.055); }
+.df-theme-light .df-empty { color: rgba(23,32,51,0.62); }
+.df-theme-dark .df-empty { color: rgba(247,250,255,0.64); }
+
+.df-theme-light .df-change-up,
+.df-theme-light .df-status-done {
+    color: #187a46;
+    background-color: rgba(48,209,88,0.16);
+}
+.df-theme-light .df-change-down,
+.df-theme-light .df-due-overdue {
+    color: #b4233c;
+}
+.df-theme-light .df-status-in_progress {
+    color: #075ea8;
+    background-color: rgba(10,132,255,0.15);
+}
+.df-theme-light .df-status-blocked {
+    color: #805500;
+    background-color: rgba(255,159,10,0.17);
+}
+.df-theme-light .df-reminder-overdue {
+    background-color: rgba(255,55,95,0.12);
+}
+
+.df-theme-light .df-add:focus,
+.df-theme-light .df-status:focus,
+.df-theme-dark .df-add:focus,
+.df-theme-dark .df-status:focus {
+    border-width: 2px;
+    border-color: rgba(10,132,255,0.72);
+    box-shadow: none;
+}
+
+.df-theme-light .df-news-item:focus,
+.df-theme-dark .df-news-item:focus {
+    border-width: 1px;
+    border-color: rgba(10,132,255,0.72);
+    box-shadow: none;
+}
+
+.df-theme-dark .df-add,
+.df-theme-dark .df-tick,
+.df-theme-dark .df-drag-handle,
+.df-theme-dark .df-todo-delete,
+.df-theme-dark .df-status {
+    border-color: rgba(255,255,255,0.08);
+}
+
+/* GNOME panel and Dash-to-Dock rules are generated at runtime from the
+   validated Overall settings.  Keeping arbitrary user colors out of this
+   static sheet also lets the extension unload every override cleanly. */
+
+/* -- CLIVE --------------------------------------------------------------- */
+/* Sized in em throughout: the card root sets its own font-size from the
+   Text-size setting, so px here would ignore it. Accent-tinted surfaces --
+   the user's own bubble, Approve, the approval card's border -- are set
+   inline from the widget's accent rather than hardcoded here. */
+
+.df-clive-transcript { spacing: 0.62em; padding: 0.46em 0.15em; }
+.df-clive-mode { font-size: 0.80em; opacity: 0.7; }
+.df-clive-speaker { font-size: 0.76em; font-weight: bold; letter-spacing: 0.3px; }
+.df-clive-message { font-size: 0.92em; }
+.df-clive-welcome { padding: 0.31em 0.15em; opacity: 0.85; }
+.df-clive-actions { spacing: 0.46em; padding-top: 0.46em; }
+
+/* Speaker bubbles. The gutter has no content, only a floor on its width, so
+   a long turn still leaves the opposite margin visible. */
+.df-clive-gutter { min-width: 3.08em; }
+.df-clive-bubble {
+    font-size: 0.92em;
+    padding: 0.46em 0.69em;
+    border-radius: 0.92em;
+    background-color: rgba(255,255,255,0.07);
+    border-width: 1px;
+    border-color: transparent;
+}
+
+.df-clive-preview {
+    spacing: 0.31em;
+    padding: 0.62em 0.77em;
+    border-radius: 0.92em;
+    border-width: 1px;
+    border-color: rgba(255,255,255,0.28);
+    background-color: rgba(255,255,255,0.06);
+}
+
+.df-clive-button {
+    border-radius: 0.77em;
+    padding: 0.46em 0.77em;
+    font-size: 0.92em;
+    background-color: rgba(255,255,255,0.10);
+    border-width: 1px;
+    border-color: transparent;
+}
+.df-clive-button:hover,
+.df-clive-button:focus { background-color: rgba(255,255,255,0.20); }
+.df-clive-approve { font-weight: bold; }
+
+/* Staged files reuse the preview box, so the two read as the same kind of
+   aside on the conversation. The remove button follows .df-tick above. */
+.df-clive-attached { spacing: 0.31em; }
+.df-clive-attachment-rows { spacing: 0.15em; }
+.df-clive-attachment { spacing: 0.46em; }
+.df-clive-chip-remove {
+    border-radius: 7.62em;
+    padding: 0.15em;
+    color: rgba(255,255,255,0.72);
+}
+.df-clive-chip-remove:hover,
+.df-clive-chip-remove:focus { background-color: rgba(255,255,255,0.20); }
+
+/* A notice is a failure, not a hint: it uses the same warning token as the
+   other cards' error line rather than the dimmed activity colour. */
+.df-clive-notice { color: #ffbe6f; opacity: 1.0; }
+
+/* The transcript is the point of the card: keep a readable slice of it even
+   when the card is resized well below its natural height. */
+.df-clive-scroll { min-height: 4.31em; }
+
+/* The card holds the desktop keyboard while this is set. The cue goes on the
+   entry rather than the card border, which belongs to the glass surface.
+   St's CSS is a subset -- no border shorthand -- so the two halves are set
+   separately, exactly as the layout-editing outline above does. */
+.df-entry-capturing {
+    border-width: 1px;
+    border-color: rgba(50,173,230,0.95);
+}
+
+.df-theme-light .df-clive-bubble {
+    background-color: rgba(255,255,255,0.38);
+    border-color: rgba(23,32,51,0.10);
+}
+.df-theme-light .df-clive-preview {
+    background-color: rgba(255,255,255,0.42);
+}
+.df-theme-light .df-clive-button {
+    color: rgba(23,32,51,0.82);
+    background-color: rgba(23,32,51,0.06);
+    border-color: rgba(23,32,51,0.10);
+}
+.df-theme-light .df-clive-button:hover,
+.df-theme-light .df-clive-button:focus { background-color: rgba(23,32,51,0.12); }
+.df-theme-light .df-clive-notice { color: #a2540a; }
+.df-theme-light .df-clive-chip-remove { color: rgba(23,32,51,0.78); }
+.df-theme-light .df-clive-chip-remove:hover,
+.df-theme-light .df-clive-chip-remove:focus { background-color: rgba(23,32,51,0.12); }
+
+.df-theme-dark .df-clive-bubble {
+    background-color: rgba(255,255,255,0.06);
+    border-color: rgba(255,255,255,0.10);
+}
+.df-theme-dark .df-clive-preview {
+    background-color: rgba(255,255,255,0.05);
+}
+.df-theme-dark .df-clive-button {
+    color: #f7faff;
+    background-color: rgba(255,255,255,0.10);
+    border-color: rgba(255,255,255,0.12);
+}
+.df-theme-dark .df-clive-button:hover,
+.df-theme-dark .df-clive-button:focus { background-color: rgba(255,255,255,0.20); }
+/* The user's own bubble is tinted with the accent inline, so it needs no
+   outline of its own in either theme. */
+.df-theme-light .df-clive-bubble-mine,
+.df-theme-dark .df-clive-bubble-mine { border-color: transparent; }
+
+/* CLIVE's confirmation card: amber, because it is the one stop no approval
+   mode skips. */
+.df-clive-confirmation { border-color: rgba(255,179,64,0.65); }
+.df-clive-warning { color: #ffb340; }
+.df-theme-light .df-clive-warning { color: #9a4d00; }
+.df-clive-confirm-title { font-weight: bold; }
+.df-clive-confirm-detail { font-size: 0.86em; }
+
+/* Compact CLIVE card (Settings → Appearance): more conversation per card. */
+.df-clive-compact .df-clive-transcript { spacing: 0.3em; }
+.df-clive-compact .df-clive-message { font-size: 0.92em; }
+.df-clive-compact .df-clive-bubble { padding: 0.25em 0.5em; }
+.df-clive-compact .df-clive-actions { spacing: 0.3em; }
+
+/* CLIVE's staged files, above the composer, and the files on sent messages. */
+.df-clive-attachment { spacing: 0.4em; }
+.df-clive-attachment-icon { icon-size: 1em; }
+.df-clive-drop-hint { font-style: italic; padding: 0.2em 0.4em; }
+.df-clive-message-files { padding: 0 0.6em; }
+.df-clive-files-mine { text-align: right; }
+
+/* CLIVE card: icons follow the card's text scale. */
+.df-clive-icon { icon-size: 0.95em; }
+.df-clive-links { spacing: 0.3em; padding: 0 0.6em; }
+.df-clive-link { font-size: 0.86em; padding: 0.1em 0.45em; border-radius: 0.6em;
+    background-color: rgba(127,127,127,0.14); }
+.df-clive-link:hover, .df-clive-link:focus { background-color: rgba(127,127,127,0.26); }
+.df-clive-action { padding: 0 0.6em; opacity: 0.8; }
+.df-clive-action-blocked, .df-clive-action-declined { color: #ffb340; opacity: 1; }
+.df-theme-light .df-clive-action-blocked, .df-theme-light .df-clive-action-declined { color: #9a4d00; }
+
+/* Where a dragged window will snap to. */
+.df-snap-preview {
+    background-color: rgba(53, 132, 228, 0.22);
+    border: 2px solid rgba(53, 132, 228, 0.75);
+    border-radius: 12px;
+}

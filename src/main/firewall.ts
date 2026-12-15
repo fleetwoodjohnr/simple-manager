@@ -1,5 +1,6 @@
 // Firewall reads beyond detection: firewalld through the sidecar, nftables through the administrator helper.
 import { existsSync } from 'node:fs'
+import { mkdir, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { Checked, FirewallDetails, FirewallEvents, FirewallPage, FirewallService, FirewallShield, FirewallZone, ListeningSocket, NetworkZone, NftState, SecurityOutcome, ZoneChange } from '../shared/ipc-types'
 import * as activity from './activity'
@@ -7,6 +8,7 @@ import * as changes from './changes'
 import { runTool } from './exec'
 import { runHelper } from './helper'
 import { detect } from './platform/detect'
+import { EXTENSION, extensionInstalled, formatStrv, parseStrv, shellFlag, shellSetting } from './shell-extension'
 import { call } from './sidecar'
 
 const strs = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [])
@@ -190,21 +192,10 @@ export async function page(): Promise<FirewallPage> {
   return { details: fw, listening: listen, events, changes: await changes.list(), unavailable: d ? await mayChange(false) : null, allServices: services, shield: d ? await shield() : null }
 }
 
-/** Simple Manager's GNOME Shell extension (packaging/gnome-extension): the shield in the top bar. */
-export const EXTENSION = 'simple-manager@fleetwoodjohnr.github.io'
-
-/** A string array as gsettings prints it: ['a', "it's"] or @as []. */
-export const parseStrv = (text: string): string[] => [...text.matchAll(/'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)"/g)].map((m) => (m[1] ?? m[2]).replace(/\\(.)/g, '$1'))
-export const formatStrv = (list: string[]): string => `[${list.map((s) => `'${s.replace(/[\\']/g, '\\$&')}'`).join(', ')}]`
-
-const shellSetting = (key: string) => runTool('gsettings', ['get', 'org.gnome.shell', key], { timeoutMs: 5000 }).then((r) => (r?.code === 0 ? r.stdout.trim() : null))
-
 /** Offered on GNOME with firewalld, where the rpm or deb installed the extension; null elsewhere. Reading asks for nothing. */
 export async function shield(): Promise<FirewallShield | null> {
   const info = await detect()
-  const dirs = (process.env.XDG_DATA_DIRS || '/usr/local/share:/usr/share').split(':').filter(Boolean)
-  if (!/gnome/i.test(info.desktop.environment ?? '') || info.firewall.backend !== 'firewalld') return null
-  if (!dirs.some((d) => existsSync(path.join(d, 'gnome-shell', 'extensions', EXTENSION, 'metadata.json')))) return null
+  if (!/gnome/i.test(info.desktop.environment ?? '') || info.firewall.backend !== 'firewalld' || !extensionInstalled()) return null
   const [enabled, disabled, allOff, shown] = await Promise.all([
     shellSetting('enabled-extensions'),
     shellSetting('disabled-extensions'),
@@ -212,7 +203,7 @@ export async function shield(): Promise<FirewallShield | null> {
     runTool('gnome-extensions', ['info', EXTENSION], { timeoutMs: 5000 })
   ])
   if (enabled === null) return null
-  const on = parseStrv(enabled).includes(EXTENSION) && !parseStrv(disabled ?? '').includes(EXTENSION)
+  const on = parseStrv(enabled).includes(EXTENSION) && !parseStrv(disabled ?? '').includes(EXTENSION) && !existsSync(shellFlag('no-shield'))
   // The running shell finds a newly installed extension only at the next login
   const state = shown?.code === 0 ? (/State:\s*(.+)/.exec(shown.stdout)?.[1].trim() ?? null) : null
   const note = !on
@@ -235,8 +226,16 @@ export async function setShield(on: unknown): Promise<SecurityOutcome> {
   if (!now || enabled === null) return { ok: false, cancelled: false, message: 'The shield comes with the rpm and deb, on GNOME with firewalld.' }
   const others = (v: string | null) => parseStrv(v ?? '').filter((u) => u !== EXTENSION)
   const set = (key: string, list: string[]) => runTool('gsettings', ['set', 'org.gnome.shell', key, formatStrv(list)], { timeoutMs: 5000 })
+  // The extension also runs the desktop parts where asked to (desktop.ts): then it stays on and only hides the shield.
+  const keep = on || existsSync(shellFlag('desktop'))
+  if (!on && keep) {
+    await mkdir(path.dirname(shellFlag('no-shield')), { recursive: true })
+    await writeFile(shellFlag('no-shield'), '')
+  } else {
+    await rm(shellFlag('no-shield'), { force: true })
+  }
   const results = await Promise.all([
-    set('enabled-extensions', on ? [...others(enabled), EXTENSION] : others(enabled)),
+    set('enabled-extensions', keep ? [...others(enabled), EXTENSION] : others(enabled)),
     ...(on && parseStrv(disabled ?? '').includes(EXTENSION) ? [set('disabled-extensions', others(disabled))] : [])
   ])
   if (results.some((r) => r?.code !== 0)) {

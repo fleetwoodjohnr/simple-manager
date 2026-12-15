@@ -1,0 +1,170 @@
+// Desktop & Customization (spec §23, Linux, GNOME): Desktop Studio's settings, presets and profiles through the
+// sidecar, and handing its desktop parts (widgets, tiling, effects) to Simple Manager's own GNOME extension. Nothing
+// here asks for a password: these are your own settings.
+import { existsSync } from 'node:fs'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import type { Checked, DesktopOutcome, DesktopOwner, DesktopPage, DesktopSettings } from '../shared/ipc-types'
+import * as activity from './activity'
+import { runTool } from './exec'
+import { detect } from './platform/detect'
+import { call } from './sidecar'
+import { EXTENSION, extensionInstalled, formatStrv, parseStrv, shellFlag, shellSetting } from './shell-extension'
+
+export const DESKTOP_STUDIO = 'desktop-studio@jrf.local'
+/** The first version of our extension that has the desktop parts. */
+const WITH_DESKTOP = 2
+
+const dataDirs = () => [process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local/share'), ...(process.env.XDG_DATA_DIRS || '/usr/local/share:/usr/share').split(':')].filter(Boolean)
+const studioInstalled = () => dataDirs().some((d) => existsSync(path.join(d, 'gnome-shell', 'extensions', DESKTOP_STUDIO, 'metadata.json')))
+
+/** Who runs the desktop parts, from GNOME's settings and what the running shell has loaded. */
+export function toOwner(s: { info: string | null; enabled: string[]; disabled: string[]; allOff: boolean; studio: boolean; asked: boolean }): DesktopOwner {
+  const on = (uuid: string) => s.enabled.includes(uuid) && !s.disabled.includes(uuid)
+  const studioOn = s.studio && on(DESKTOP_STUDIO)
+  const version = Number(/Version:\s*(\d+)/.exec(s.info ?? '')?.[1] ?? 0)
+  const state = /State:\s*(.+)/.exec(s.info ?? '')?.[1].trim() ?? ''
+  const waiting =
+    version < WITH_DESKTOP
+      ? 'Log out and back in first: GNOME is still running the extension from before this update, or hasn’t found it yet.'
+      : ['ERROR', 'OUT OF DATE'].includes(state)
+        ? `GNOME Shell couldn’t start Simple Manager’s extension (${state.toLowerCase()}).`
+        : s.allOff
+          ? 'GNOME’s extensions are turned off (Extensions app → Use Extensions).'
+          : null
+  const running = studioOn ? 'studio' : s.asked && on(EXTENSION) && !waiting ? 'manager' : 'none'
+  return { running, adopted: s.asked, studioInstalled: s.studio, waiting }
+}
+
+async function owner(): Promise<DesktopOwner | null> {
+  if (!extensionInstalled()) return null
+  const [enabled, disabled, allOff, info] = await Promise.all([
+    shellSetting('enabled-extensions'),
+    shellSetting('disabled-extensions'),
+    shellSetting('disable-user-extensions'),
+    runTool('gnome-extensions', ['info', EXTENSION], { timeoutMs: 5000 })
+  ])
+  if (enabled === null) return null
+  return toOwner({
+    info: info?.code === 0 ? info.stdout : null,
+    enabled: parseStrv(enabled),
+    disabled: parseStrv(disabled ?? ''),
+    allOff: allOff === 'true',
+    studio: studioInstalled(),
+    asked: existsSync(shellFlag('desktop'))
+  })
+}
+
+async function supported(): Promise<string | null> {
+  const info = await detect()
+  if (info.os.family !== 'linux' || !/gnome/i.test(info.desktop.environment ?? '')) return 'Desktop customization works with GNOME on Linux.'
+  return null
+}
+
+const settings = async (): Promise<Checked<DesktopSettings>> => {
+  try {
+    return { ok: true, value: await call<DesktopSettings>('desktop.state') }
+  } catch (e) {
+    return { ok: false, message: (e as Error).message }
+  }
+}
+
+export async function page(): Promise<DesktopPage> {
+  const reason = await supported()
+  if (reason) return { supported: false, reason }
+  const [who, state] = await Promise.all([owner(), settings()])
+  return { supported: true, owner: who, settings: state }
+}
+
+const str = (v: unknown, max = 100): v is string => typeof v === 'string' && v.length <= max
+const value = (v: unknown) => typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v)) || str(v, 4096) || (Array.isArray(v) && v.length <= 200 && v.every((x) => str(x, 255)))
+
+/** The sidecar's desktop.* method for a request from the page, or null if it isn't one. The sidecar checks them again. */
+export function toCall(c: unknown): [method: string, params: Record<string, unknown>, label: string | null] | null {
+  const r = (c ?? {}) as Record<string, unknown>
+  if (r.op === 'set' && str(r.id) && value(r.value)) return ['desktop.set', { id: r.id, value: r.value }, `Changed the desktop setting ${r.id}`]
+  if (r.op === 'reset' && str(r.section)) return ['desktop.reset', { section: r.section }, `Reset the desktop settings in ${r.section}`]
+  if (r.op === 'preview' && str(r.profile)) return ['desktop.preview', { profile: r.profile }, null]
+  if (r.op === 'keep') return ['desktop.keep', {}, 'Kept a desktop preset']
+  if (r.op === 'revert') return ['desktop.revert', {}, null]
+  if (r.op === 'save' && str(r.name, 80)) return ['desktop.save', { name: r.name }, 'Saved the desktop as a profile']
+  if (r.op === 'delete' && str(r.profile)) return ['desktop.delete', { profile: r.profile }, 'Deleted a desktop profile']
+  return null
+}
+
+export async function change(c: unknown): Promise<DesktopOutcome> {
+  const request = toCall(c)
+  if (!request) throw new Error('Invalid request')
+  const reason = await supported()
+  if (reason) return { ok: false, message: reason }
+  const [method, params, label] = request
+  try {
+    // reset answers with a list of what couldn't be changed, preview with that list in `problems`
+    const r = await call<string[] | { problems?: string[] } | null>(method, params)
+    const problems = Array.isArray(r) ? r : (r?.problems ?? [])
+    if (label) activity.record('desktop', label, 'ok')
+    return { ok: true, problems }
+  } catch (e) {
+    const message = (e as Error).message
+    if (label) activity.record('desktop', label, 'failed', message)
+    return { ok: false, message }
+  }
+}
+
+const setShell = async (key: string, list: string[]) => (await runTool('gsettings', ['set', 'org.gnome.shell', key, formatStrv(list)], { timeoutMs: 5000 }))?.code === 0
+
+/** Hands Desktop Studio's desktop parts to Simple Manager's extension, or gives them back. Its settings, widgets and
+ * background services stay as they are: only which of the two extensions is on changes, and the extension's flag. */
+export async function adopt(on: unknown): Promise<DesktopOutcome> {
+  if (typeof on !== 'boolean') throw new Error('Invalid request')
+  const label = on ? 'Let Simple Manager run the desktop parts' : 'Stop Simple Manager running the desktop parts'
+  const fail = (message: string): DesktopOutcome => {
+    activity.record('desktop', label, 'failed', message)
+    return { ok: false, message }
+  }
+  const reason = await supported()
+  const who = reason ? null : await owner()
+  if (!who) return { ok: false, message: reason ?? 'This needs the rpm or deb, which install Simple Manager’s GNOME extension.' }
+  if (on && who.waiting) return { ok: false, message: who.waiting }
+  const [enabledText, disabledText] = await Promise.all([shellSetting('enabled-extensions'), shellSetting('disabled-extensions')])
+  if (enabledText === null) return fail('GNOME’s settings couldn’t be read.')
+  const enabled = parseStrv(enabledText)
+  const disabled = parseStrv(disabledText ?? '')
+  const flag = shellFlag('desktop')
+  await mkdir(path.dirname(flag), { recursive: true })
+
+  if (on) {
+    try {
+      await call('desktop.prepare')
+    } catch (e) {
+      return fail((e as Error).message)
+    }
+    const hadStudio = enabled.includes(DESKTOP_STUDIO) && !disabled.includes(DESKTOP_STUDIO)
+    // The shield was off (our extension with it): it stays off.
+    if (!enabled.includes(EXTENSION) || disabled.includes(EXTENSION)) await writeFile(shellFlag('no-shield'), '')
+    await writeFile(flag, JSON.stringify({ studioWasOn: hadStudio || who.adopted }))
+    const ok =
+      (await setShell('enabled-extensions', [...enabled.filter((u) => u !== DESKTOP_STUDIO && u !== EXTENSION), EXTENSION])) &&
+      (!disabled.includes(EXTENSION) || (await setShell('disabled-extensions', disabled.filter((u) => u !== EXTENSION))))
+    if (!ok) {
+      await rm(flag, { force: true })
+      return fail('GNOME’s settings couldn’t be changed.')
+    }
+  } else {
+    let studioWasOn = false
+    try {
+      studioWasOn = JSON.parse(await readFile(flag, 'utf8')).studioWasOn === true
+    } catch {
+      // never adopted, or the file was changed: Desktop Studio is left as it is
+    }
+    await rm(flag, { force: true })
+    const shieldOff = existsSync(shellFlag('no-shield'))
+    let next = shieldOff ? enabled.filter((u) => u !== EXTENSION) : enabled
+    if (studioWasOn && studioInstalled() && !next.includes(DESKTOP_STUDIO)) next = [...next, DESKTOP_STUDIO]
+    if (!(await setShell('enabled-extensions', next))) return fail('GNOME’s settings couldn’t be changed.')
+    if (shieldOff) await rm(shellFlag('no-shield'), { force: true })
+  }
+  activity.record('desktop', label, 'ok')
+  return { ok: true, problems: [] }
+}

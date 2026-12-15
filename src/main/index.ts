@@ -9,6 +9,7 @@ import { detect } from './platform/detect'
 import { liveStats } from './platform/stats'
 import { checkForUpdates, installIfRequested, scheduleUpdateCheck } from './updater'
 import * as changes from './changes'
+import * as desktop from './desktop'
 import * as dns from './dns'
 import * as vpn from './vpn'
 import * as ssh from './ssh'
@@ -151,6 +152,9 @@ function registerIpc() {
   handle('firewall:change', (_e, c: unknown) => firewall.change(c))
   handle('firewall:panic', (_e, on: unknown) => firewall.panic(on))
   handle('firewall:shield', (_e, on: unknown) => firewall.setShield(on))
+  handle('desktop:page', () => desktop.page())
+  handle('desktop:adopt', (_e, on: unknown) => desktop.adopt(on))
+  handle('desktop:change', (_e, c: unknown) => desktop.change(c))
   handle('firewall:networkZone', (_e, c: unknown) => firewall.networkZone(c))
   handle('firewall:defaultZone', (_e, z: unknown) => firewall.defaultZone(z))
   handle('dns:status', () => dns.status())

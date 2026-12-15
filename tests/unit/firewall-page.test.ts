@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { addressOwners, formatStrv, judge, mergeWildcards, parseSs, parseStrv, toEvents, toFirewallDetails } from '../../src/main/firewall'
+import { addressOwners, judge, mergeWildcards, parseSs, toEvents, toFirewallDetails } from '../../src/main/firewall'
+import { formatStrv, parseStrv } from '../../src/main/shell-extension'
 
 // ss -H -tulnp as it prints them, other users' programs unnamed
 const SS = `udp UNCONN 0      0                                0.0.0.0:5353  0.0.0.0:*

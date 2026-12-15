@@ -1,8 +1,10 @@
 #!/bin/sh
 # The GNOME extension (packaging/gnome-extension) in a headless GNOME Shell inside a throwaway Fedora container, never
 # in the desktop session: a stand-in firewalld on the container's system bus starts, stops, starts failed and starts
-# again, and the shell is asked (org.gnome.Shell.Eval) whether the shield shows. A test-only extension turns on the
-# shell's unsafe mode, which Eval needs; it never ships.
+# again, and the shell is asked (org.gnome.Shell.Eval) whether the shield shows. Then the desktop parts: a stand-in
+# Desktop Studio extension (the same code under its own UUID, with its original shader type names) is enabled beside
+# ours, adopted, switched back on and given back, and the two must never run at once. A test-only extension turns on
+# the shell's unsafe mode, which Eval needs; it never ships.
 #   scripts/test-gnome-extension-container.sh [fedora release, default 45]
 set -eu
 cd "$(dirname "$0")/.."
@@ -13,7 +15,17 @@ podman run --rm -v "$PWD:/src:ro,z" "registry.fedoraproject.org/fedora:${1:-45}"
   uuid=simple-manager@fleetwoodjohnr.github.io
   ext=/usr/share/gnome-shell/extensions
   mkdir -p $ext/$uuid $ext/sm-test-unsafe@test
-  cp /src/packaging/gnome-extension/* $ext/$uuid/
+  cp -r /src/packaging/gnome-extension/. $ext/$uuid/
+  cp -r $ext/$uuid/schemas /tmp/schemas && glib-compile-schemas --strict /tmp/schemas
+  cmp /tmp/schemas/gschemas.compiled $ext/$uuid/schemas/gschemas.compiled || echo "note: the committed gschemas.compiled differs from this GLib build"
+  ds=desktop-studio@jrf.local
+  mkdir -p $ext/$ds
+  cp -r $ext/$uuid/studio/. $ext/$uuid/stylesheet.css $ext/$uuid/schemas $ext/$ds/
+  sed -i "/SimpleManager\${typeName}/d" $ext/$ds/shader.js
+  # Under its real folder names: GNOME names classes after the folder and file, which is why ours are called differently.
+  mv $ext/$ds/smFeatures $ext/$ds/features && mv $ext/$ds/smWidgets $ext/$ds/widgets
+  sed -i "s#/smFeatures/#/features/#; s#/smWidgets/#/widgets/#" $ext/$ds/*.js $ext/$ds/features/*.js $ext/$ds/widgets/*.js
+  printf "{\"uuid\": \"$ds\", \"name\": \"stand-in\", \"description\": \"test\", \"shell-version\": [\"50\", \"51\"], \"session-modes\": [\"user\", \"unlock-dialog\"], \"version\": 13, \"settings-schema\": \"org.gnome.shell.extensions.desktop-studio\"}" > $ext/$ds/metadata.json
   printf "{\"uuid\": \"sm-test-unsafe@test\", \"name\": \"test\", \"description\": \"test\", \"shell-version\": [\"50\", \"51\"]}" > $ext/sm-test-unsafe@test/metadata.json
   printf "import {Extension} from \"resource:///org/gnome/shell/extensions/extension.js\";\nexport default class extends Extension { enable() { global.context.unsafe_mode = true; } disable() {} }\n" > $ext/sm-test-unsafe@test/extension.js
 
@@ -40,6 +52,10 @@ PY
   mkdir -m 700 /tmp/xdg && chown tester /tmp/xdg
   bus=$(setpriv --reuid=tester --regid=tester --init-groups env HOME=/home/tester XDG_RUNTIME_DIR=/tmp/xdg dbus-daemon --session --fork --print-address)
   as_tester gsettings set org.gnome.shell enabled-extensions "[\"sm-test-unsafe@test\", \"$uuid\"]"
+  as_tester mkdir -p /home/tester/.config/desktop-studio /home/tester/.config/simple-manager-shell
+  as_tester sh -c "cat > /home/tester/.config/desktop-studio/config.json" <<JSON
+{"version": 5, "widgets": [{"id": "c1", "type": "clock", "enabled": true, "monitor": 0, "x": 40, "y": 40, "width": 320, "height": 200}]}
+JSON
   as_tester gnome-shell --headless --wayland --no-x11 --virtual-monitor 1280x800 > /tmp/shell.log 2>&1 &
   as_tester gdbus wait --session --timeout 90 org.gnome.Shell
   sleep 5
@@ -65,6 +81,48 @@ PY
   kill $fw; wait $fw 2>/dev/null || true
   python3 /tmp/firewalld.py RUNNING & fw=$!
   expect "firewalld running again: the shield shows" "true"
+  asked=/home/tester/.config/simple-manager-shell
+  host="Main.extensionManager.lookup(\"$uuid\").stateObj"
+  other="Main.extensionManager.lookup(\"$ds\")?.stateObj"
+  # ours running? how many widgets? which parts failed? then theirs running?
+  parts="[!!$host?._studio, $host?._studio?._widgets?.length ?? 0, $host?._studio?._desktopSettings?.failed?.length ?? 0, !!$other?._sessionActive].join()"
+  parts_are() {
+    i=0
+    until [ "$(ev "$parts")" = "(true, '\''\"$2\"'\'')" ]; do
+      i=$((i + 1)); [ $i -lt 30 ] || { echo "FAIL $1: $(ev "$parts")"; grep -iE -A8 "JS ERROR|simple-manager" /tmp/shell.log | tail -40; exit 1; }
+      sleep 0.5
+    done
+    echo "ok   $1"
+  }
+  extensions() { as_tester gsettings set org.gnome.shell enabled-extensions "$1"; }
+  both="[\"sm-test-unsafe@test\", \"$ds\", \"$uuid\"]"
+  ours="[\"sm-test-unsafe@test\", \"$uuid\"]"
+  parts_are "not adopted: no desktop parts" "false,0,0,false"
+  extensions "$both"
+  parts_are "Desktop Studio on, not adopted: only its own run" "false,0,0,true"
+  as_tester touch $asked/desktop
+  sleep 2
+  parts_are "asked for while Desktop Studio is on: ours stay off" "false,0,0,true"
+  extensions "$ours"
+  parts_are "adopted: ours run with the widget, Desktop Studio is gone" "true,1,0,false"
+  as_tester gdbus call --session --dest org.jrf.DesktopStudio.Shell --object-path /org/jrf/DesktopStudio/Shell --method org.freedesktop.DBus.Peer.Ping > /dev/null
+  echo "ok   the desktop bridge answers under its old name"
+  extensions "$both"
+  parts_are "Desktop Studio switched back on: ours let go" "false,0,0,true"
+  extensions "$ours"
+  parts_are "off again: ours take over again" "true,1,0,false"
+  as_tester touch $asked/no-shield
+  expect "shield turned off while the desktop parts stay" ""
+  parts_are "desktop parts still running" "true,1,0,false"
+  as_tester rm $asked/no-shield
+  expect "shield back" "true"
+  as_tester rm $asked/desktop
+  parts_are "given back: no desktop parts" "false,0,0,false"
+  extensions "$both"
+  parts_are "Desktop Studio runs as before" "false,0,0,true"
+  extensions "$ours"
+  expect "shield still there" "true"
+
   as_tester gsettings set org.gnome.shell enabled-extensions "[\"sm-test-unsafe@test\"]"
   expect "turned off: the indicator is removed" ""
   if grep -iE "JS ERROR|$uuid" /tmp/shell.log; then echo "FAIL the shell logged the above"; exit 1; fi
