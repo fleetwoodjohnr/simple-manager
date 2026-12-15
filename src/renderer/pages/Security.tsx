@@ -178,7 +178,8 @@ function Checks() {
                   Lets other computers sign in to this one.{' '}
                   {ssh.on ? `On: ${ssh.running ? 'running' : 'not running now'}${ssh.atBoot ? ', and starts with the computer' : ', but doesn’t start with the computer'}.` : 'Off: not running, and doesn’t start with the computer.'} {ssh.unavailable ?? 'Turning it off doesn’t end sessions already signed in. Your system asks for an administrator password.'}
                 </p>
-                {!ssh.unavailable && <Switch checked={ssh.on} label="SSH server" onChange={(on) => !working && void act(window.simpleManager.sshSet(on), () => (on ? 'The SSH server is on.' : 'The SSH server is off.'))} />}
+                {!ssh.unavailable && <Switch checked={ssh.on} label="SSH server" // The switch follows at once: the whole recheck can take a while
+                    onChange={(on) => !working && void act(window.simpleManager.sshSet(on).finally(async () => setSsh(await window.simpleManager.sshStatus())), () => (on ? 'The SSH server is on.' : 'The SSH server is off.'))} />}
               </div>
             </Card>
           )}

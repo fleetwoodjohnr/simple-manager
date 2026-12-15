@@ -117,14 +117,16 @@ ok "eight level changes in a row: resolved restarted each time"
 # the SSH server off and on, with its socket too: nothing may answer on port 22 while off
 answers() { python3 -c "import socket; socket.create_connection((\"127.0.0.1\", 22), 3)" 2>/dev/null; }
 rm -f /etc/ssh/sshd_config.d/49-simple-manager.conf
-systemctl enable --now sshd > /dev/null 2>&1; sleep 1; answers || fail "sshd does not answer before the test"
+# from a clean start: the reloads above, close together, can leave sshd down until systemd restarts it 42 s later
+start() { systemctl reset-failed $1 > /dev/null 2>&1 || true; { systemctl enable $1 && systemctl restart $1; } > /tmp/start.log 2>&1 || { cat /tmp/start.log; systemctl status $1 --no-pager -l | tail -20; fail "$1 did not start"; }; }
+start sshd; sleep 1; answers || { systemctl status sshd --no-pager -l | tail -20; fail "sshd does not answer before the test"; }
 out=$($sm ssh-server off) || fail "ssh-server off: $out"
 ! systemctl is-active --quiet sshd && ! systemctl is-enabled --quiet sshd && ! answers || fail "sshd still on after off: $out"
 ok "ssh-server off: stopped, disabled, port 22 closed"
 out=$($sm ssh-server on) || fail "ssh-server on: $out"
 sleep 1; systemctl is-active --quiet sshd && systemctl is-enabled --quiet sshd && answers || fail "sshd not back on: $out"
 ok "ssh-server on: running, enabled, answering"
-systemctl disable --now sshd > /dev/null 2>&1; systemctl enable --now sshd.socket > /dev/null 2>&1; answers || fail "the socket does not answer"
+systemctl disable --now sshd > /dev/null 2>&1; start sshd.socket; answers || fail "the socket does not answer"
 out=$($sm ssh-server off) || fail "ssh-server off with the socket: $out"
 ! systemctl is-active --quiet sshd.socket && ! systemctl is-enabled --quiet sshd.socket && ! answers || fail "the socket is still on: $out"
 ok "ssh-server off: a socket that would start it is off too"
