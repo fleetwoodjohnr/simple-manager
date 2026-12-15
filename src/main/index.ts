@@ -161,6 +161,10 @@ function registerIpc() {
   handle('firewall:change', (_e, c: unknown) => firewall.change(c))
   handle('firewall:panic', (_e, on: unknown) => firewall.panic(on))
   handle('firewall:shield', (_e, on: unknown) => firewall.setShield(on))
+  handle('desktop:slideshow-folder', async () => {
+    const choice = await dialog.showOpenDialog({ title: 'Choose a slideshow folder', properties: ['openDirectory'] })
+    return choice.canceled ? null : choice.filePaths[0] ?? null
+  })
   // Only return previews of local pictures selected in a native dialog.
   handle('desktop:pictures', async () => {
     const selection = await dialog.showOpenDialog(mainWindow!, {

@@ -760,6 +760,7 @@ export interface BackupStatus {
   notChecked: string[]
 }
 export interface DesktopService {
+  migration?: 'available' | 'started' | 'active' | 'invalid'
   id: string
   name: string
   about: string
@@ -1285,6 +1286,7 @@ export interface SimpleManagerApi {
   firewallChange(change: ZoneChange): Promise<SecurityOutcome>
   firewallPanic(on: boolean): Promise<SecurityOutcome>
   firewallShield(on: boolean): Promise<SecurityOutcome>
+  desktopSlideshowFolder(): Promise<string | null>
   desktopPictures(): Promise<{ uri: string; label: string; thumbnail: string }[]>
   desktopPage(): Promise<DesktopPage>
   desktopAdopt(on: boolean): Promise<DesktopOutcome>
@@ -1303,7 +1305,7 @@ export interface SimpleManagerApi {
   checkupFix(keys: string[]): Promise<{ key: string; label: string; ok: boolean; message: string }[]>
   changesList(): Promise<SecurityChange[]>
   cliveCall(request: CliveRequest): Promise<Checked<unknown>>
-  desktopServiceAct(id: string, action: 'start' | 'stop' | 'restart'): Promise<{ ok: true } | { ok: false; message: string }>
+  desktopServiceAct(id: string, action: 'start' | 'stop' | 'restart' | 'adopt' | 'restore'): Promise<{ ok: true } | { ok: false; message: string }>
   desktopPlaces(query: string): Promise<Checked<PlaceResult[]>>
   firewallNetworkZone(change: NetworkZone): Promise<SecurityOutcome>
   firewallDefaultZone(zone: string): Promise<SecurityOutcome>

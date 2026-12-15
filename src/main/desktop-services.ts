@@ -1,12 +1,16 @@
-// The background services Desktop Studio runs for the desktop: the one that fetches widget data (weather, news, calendar,
-// stocks), CLIVE, and the model runtime CLIVE can use. Simple Manager starts, stops and restarts them as your own user
-// services; it doesn't replace them. Fixed unit names only: the page never names a unit.
+// User service management. Only fixed unit names and actions cross the process boundary.
 import type { DesktopService } from '../shared/ipc-types'
 import * as activity from './activity'
 import { runTool } from './exec'
 
+const manager = 'simple-manager-widgets'
 export const SERVICES = [
-  { id: 'desktop-studiod', name: 'Widget data', about: 'Fetches the weather, news, calendar, stocks and system numbers the widgets show, and changes the wallpaper on schedule.' },
+  { id: manager, name: 'Simple Manager widget data', about: 'Runs widgets and wallpaper slideshows independently after you close this window.' },
+  {
+    id: 'desktop-studiod',
+    name: 'Widget data',
+    about: 'Fetches the weather, news, calendar, stocks and system numbers the widgets show, and changes the wallpaper on schedule.'
+  },
   { id: 'desktop-studio-clive', name: 'CLIVE', about: 'The assistant that can use your apps on request.' },
   { id: 'desktop-studio-ollama', name: 'CLIVE’s local model', about: 'Runs an AI model on this computer, if you chose one, so nothing leaves it.' }
 ] as const
@@ -28,16 +32,72 @@ export function parseShow(text: string): Map<string, Record<string, string>> {
 }
 
 export async function status(): Promise<DesktopService[]> {
-  const r = await runTool('systemctl', ['--user', 'show', '--no-pager', '-p', 'Id,LoadState,ActiveState,SubState,UnitFileState', '--', ...SERVICES.map((s) => unit(s.id))], { timeoutMs: 8000 })
+  const r = await runTool(
+    'systemctl',
+    ['--user', 'show', '--no-pager', '-p', 'Id,LoadState,ActiveState,SubState,UnitFileState', '--', ...SERVICES.map((s) => unit(s.id))],
+    { timeoutMs: 8000 }
+  )
   const shown = r && r.code === 0 ? parseShow(r.stdout) : new Map()
-  return SERVICES.map((s) => {
+  const migration =
+    shown.get(unit(manager))?.LoadState === 'loaded'
+      ? await import('./widget-migration').then(async (m) => (await m.previous())?.state ?? ('available' as const)).catch(() => 'invalid' as const)
+      : undefined
+  return SERVICES.filter((s) => s.id !== manager || migration).map((s) => {
     const f = shown.get(unit(s.id))
     const installed = !!f && f.LoadState === 'loaded'
-    return { id: s.id, name: s.name, about: s.about, installed, state: !f ? 'unknown' : !installed ? 'not-installed' : f.ActiveState === 'active' ? 'running' : f.ActiveState === 'failed' ? 'failed' : 'stopped', enabled: f?.UnitFileState === 'enabled' }
+    return {
+      ...(s.id === manager ? { migration } : {}),
+      id: s.id,
+      name: s.name,
+      about: s.about,
+      installed,
+      state:
+        !f ||
+        !['loaded', 'not-found'].includes(f.LoadState) ||
+        (installed && (!['active', 'inactive', 'failed'].includes(f.ActiveState) || f.UnitFileState === 'enabled-runtime'))
+          ? 'unknown'
+          : !installed
+            ? 'not-installed'
+            : f.ActiveState === 'active'
+              ? 'running'
+              : f.ActiveState === 'failed'
+                ? 'failed'
+                : 'stopped',
+      enabled: f?.UnitFileState === 'enabled'
+    }
   })
 }
 
+let changing = false
 export async function act(id: unknown, action: unknown): Promise<{ ok: true } | { ok: false; message: string }> {
+  if (changing) return { ok: false, message: 'A service change is in progress.' }
+  changing = true
+  try {
+    if (id === manager && (action === 'adopt' || action === 'restore')) {
+      const label = action === 'adopt' ? 'Switched to Simple Manager widget data' : 'Restored previous widget service'
+      try {
+        await (await import('./widget-migration')).switchWidgets(action === 'adopt', status)
+        activity.record('desktop', label, 'ok')
+        return { ok: true }
+      } catch (e) {
+        const message = (e as Error).message
+        activity.record('desktop', label, 'failed', message)
+        return { ok: false, message }
+      }
+    }
+    if (id === manager) throw new Error('Invalid request')
+    if (id === 'desktop-studiod' && (action === 'start' || action === 'restart')) {
+      const current = (await status()).find((s) => s.id === manager)
+      if (current && (current.migration !== 'available' || current.enabled || current.state === 'running'))
+        return { ok: false, message: 'Restore the previous widget service first.' }
+    }
+    return await simpleAction(id, action)
+  } finally {
+    changing = false
+  }
+}
+
+async function simpleAction(id: unknown, action: unknown): Promise<{ ok: true } | { ok: false; message: string }> {
   const s = SERVICES.find((x) => x.id === id)
   if (!s || (action !== 'start' && action !== 'stop' && action !== 'restart')) throw new Error('Invalid request')
   const label = `${action === 'start' ? 'Started' : action === 'stop' ? 'Stopped' : 'Restarted'} ${s.name}`

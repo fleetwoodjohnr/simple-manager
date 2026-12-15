@@ -1,0 +1,21 @@
+[Unit]
+Description=Simple Manager widget providers and slideshow
+PartOf=graphical-session.target
+Conflicts=desktop-studiod.service
+After=desktop-studiod.service
+
+[Service]
+Type=notify
+TimeoutStartSec=20
+ExecStart=/usr/bin/python3 -I -B "/opt/Simple Manager/resources/py/widget_service.py"
+Restart=on-failure
+RestartSec=15s
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=%h/.local/share/desktop-studio
+
+[Install]
+WantedBy=graphical-session.target

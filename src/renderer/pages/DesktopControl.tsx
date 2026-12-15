@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { DesktopSetting } from '../../shared/ipc-types'
-import { Switch, inputCls } from '../ui'
+import { Btn, Switch, inputCls } from '../ui'
 
 export function Control({
   setting: x,
@@ -89,6 +89,15 @@ export function Control({
   }
   return (
     <form className="w-52 shrink-0" onSubmit={(e) => (e.preventDefault(), commit())}>
+      {x.id === 'wallpaper.folder' && (
+        <div className="mb-2 space-y-1 text-xs text-text-2">
+          <p>Slideshows need a running widget data service. Check Widgets → Background services.</p>
+          <Btn size="sm" type="button" disabled={disabled} onClick={async () => {
+            const folder = await window.simpleManager.desktopSlideshowFolder()
+            if (folder) set(folder)
+          }}>Choose folder…</Btn>
+        </div>
+      )}
       <input className={inputCls} aria-label={x.label} disabled={disabled} value={text} onChange={(e) => setDraft(e.target.value)} onBlur={commit} />
     </form>
   )

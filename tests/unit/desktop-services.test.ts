@@ -38,11 +38,12 @@ describe('Desktop Studio’s services', () => {
   })
   it('starts, stops and restarts only these units, after `--`', async () => {
     expect(await act('desktop-studiod', 'restart')).toEqual({ ok: true })
-    expect(ran[0]).toEqual(['--user', 'restart', '--', 'desktop-studiod.service'])
+    expect(ran[0].slice(0,2)).toEqual(['--user','show'])
+    expect(ran[1]).toEqual(['--user', 'restart', '--', 'desktop-studiod.service'])
     await expect(act('sshd', 'stop')).rejects.toThrow('Invalid request')
     await expect(act('desktop-studiod', 'disable')).rejects.toThrow('Invalid request')
     await expect(act('desktop-studiod.service --now', 'start')).rejects.toThrow('Invalid request')
-    expect(ran).toHaveLength(1)
+    expect(ran).toHaveLength(2)
   })
   it('passes on what systemctl said when it fails', async () => {
     answer = { code: 1, stdout: '', stderr: 'Unit desktop-studiod.service not found.\nmore' }

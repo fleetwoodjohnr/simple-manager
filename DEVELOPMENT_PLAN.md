@@ -19,12 +19,12 @@ Each row requires implementation, regression tests, integration evidence and use
 | M7.1 | Interactive desktop canvas over registry | Partial, draft review and readback passed private desktop test, multi-monitor and crash recovery pending |
 | M7.2 | Reusable graphical setting previews over M7.1 | Partial, scene and preset thumbnails, physical display tests pending |
 | M7.3 | Widget editor and background providers | Partial, placement and resize passed keyboard UI and stale batch tests. Verify physical monitors and closed UI |
-| M7.4 | Wallpaper gallery and slideshow | Selected-picture thumbnails implemented, needs daemon and monitor tests |
+| M7.4 | Wallpaper gallery and slideshow | Partial, native picture and folder selection, slideshow tested with isolated GSettings. Needs monitor tests |
 | M7.5 | Native panels and docks | Partial, verify supported interfaces |
 | M7.6 | Window rules and workspaces | Partial, graphical editing and conflicts |
 | M7.7 | Keyboard shortcut map | Partial, reserved keys and real compositor tests |
 | M7.8 | Complete versioned desktop profiles | Partial, import/export and scheduling |
-| M7.9 | Owned daemon, migration journal and recovery | Partial, extension only, real login unverified |
+| M7.9 | Owned daemon, migration journal and recovery | Partial, optional systemd service and restoration. Startup, conflict and output tested in a Fedora 45 container with a stand-in legacy unit. Real login unverified |
 | M7.10 | Restricted CLIVE tools and proposal review | Partial, legacy service still external |
 | M8.1 | Evidence, severity, confidence and risk | Partial, Checkup aggregation |
 | M8.2 | Scan coordination and reviewed fixes | Partial, security fixes only |
@@ -57,3 +57,7 @@ Each row requires implementation, regression tests, integration evidence and use
 ## Release gate
 
 Require clean and interrupted upgrade tests from v0.7.0 through v0.7.2 and the 0.8.0 state, configuration preservation, real service takeover and rollback, scanner and recovery validation, signed artifact checks and supported platform regression runs. Keep untested capabilities labeled. No v1.0 release until these gates pass.
+
+## Widget service checkpoint
+
+The isolated service test verified readiness, a system reading, private new state files, slideshow settings and shutdown without Electron. The first run exposed an import-time umask issue. The corrected entry point passed the Python suite (137 tests), and 48 additional donor tests passed separately. The Fedora 45 container test checked the packaged systemd unit with a stand-in previous service. The first test harness had a shell quoting error in its JSON check. The corrected harness passed. Pending work includes real login and package lifecycle tests, custom XDG paths and physical multi-monitor behavior.

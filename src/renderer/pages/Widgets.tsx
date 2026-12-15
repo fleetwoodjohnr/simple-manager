@@ -381,14 +381,16 @@ function Layouts({ layouts, busy, send }: { layouts: DesktopWidgets['layouts']; 
 
 const STATE_WORDS: Record<DesktopService['state'], string> = { running: 'Running', stopped: 'Stopped', failed: 'Stopped with an error', 'not-installed': 'Not installed', unknown: 'Can’t tell' }
 
-/** The services Desktop Studio runs, which the widgets get their data from. Started and stopped as your own services. */
+/** User services shared with the CLIVE page. Widget data can have only one owner. */
 export function Services({ only }: { only?: string[] }) {
   const [list, setList] = useState<DesktopService[] | null>(null)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
   const load = async () => setList(await window.simpleManager.desktopServices().catch(() => []))
   useEffect(() => void load(), [])
-  async function act(id: string, action: 'start' | 'stop' | 'restart') {
+  const [review, setReview] = useState<'adopt'|'restore'|null>(null)
+  async function act(id: string, action: Parameters<typeof window.simpleManager.desktopServiceAct>[1]) {
+    setReview(null)
     setBusy(true)
     setProblem('')
     try {
@@ -399,10 +401,13 @@ export function Services({ only }: { only?: string[] }) {
       setBusy(false)
     }
   }
+  const manager = list?.find(s=>s.migration)
+  const legacy = list?.find(s=>s.id==='desktop-studiod')
+  const switching = manager && (manager.migration!=='available'||manager.enabled||manager.state==='running')
   const shown = (list ?? []).filter((x) => !only || only.includes(x.id))
   return (
     <Card title="Background services" className="mt-3">
-      <p className="mb-1 text-[12px] leading-relaxed text-text-2">Widgets get their weather, news and calendar from a service Desktop Studio installs. Without it they show nothing new. Simple Manager can start, stop and restart these; it doesn’t replace them.</p>
+      <p className="mb-1 text-[12px] leading-relaxed text-text-2">{only ? 'These services run under your user account.' : manager ? 'Choose one provider for widget updates and wallpaper slideshows. You can switch back here.' : 'Widget updates require Desktop Studio or the Simple Manager service included in the RPM and DEB packages.'}</p>
       {problem && <p role="alert" className="text-[13px] text-danger">{problem}</p>}
       {list && !shown.length && <p className="py-2 text-[13px] text-text-2">None found. Install Desktop Studio for widget data and CLIVE.</p>}
       <ul className="divide-y divide-border">
@@ -414,7 +419,12 @@ export function Services({ only }: { only?: string[] }) {
               </p>
               <p className="text-[12px] leading-relaxed text-text-2">{x.about}</p>
             </div>
-            {x.installed && (
+            {x.migration ? (
+              x.migration==='invalid' ? <p role="alert">Recovery record damaged. Check the user services manually.</p> :
+              x.migration==='available' ? (switching ? <p>Managed outside this app</p> :
+                <Btn size="sm" disabled={busy || x.state==='unknown' || !legacy || legacy.state==='unknown'} onClick={()=>setReview('adopt')}>Use Simple Manager…</Btn>) :
+                <Btn size="sm" disabled={busy} onClick={()=>setReview('restore')}>{x.migration==='started'?'Resume recovery…':'Restore previous service…'}</Btn>
+            ) : x.installed && !(x.id==='desktop-studiod' && switching) && (
               <span className="flex shrink-0 gap-2">
                 {x.state !== 'running' && (
                   <Btn size="sm" disabled={busy} aria-label={`Start ${x.name}`} onClick={() => void act(x.id, 'start')}>
@@ -436,6 +446,19 @@ export function Services({ only }: { only?: string[] }) {
           </li>
         ))}
       </ul>
+      <Modal open={!!review} onOpenChange={o=>!o && setReview(null)}
+        title={review==='adopt'?'Switch widget data to Simple Manager?':'Restore previous service?'}
+        footer={<>
+          <Btn onClick={()=>setReview(null)}>Cancel</Btn>
+          <Btn variant="primary" onClick={()=>review && manager && void act(manager.id,review)}>{review==='adopt'?'Back up and switch':'Restore service'}</Btn>
+        </>}>
+        {review==='adopt' ? <ol className="list-decimal space-y-2 pl-5">
+          <li>Verify your settings and back up existing widget and desktop configuration inside Simple Manager’s user data folder.</li>
+          <li>{legacy?.installed ? 'Stop Desktop Studio’s widget service and turn off its automatic start. Desktop Studio stays installed.' : 'No previous widget service was detected.'}</li>
+          <li>Start the new service now and at graphical login. It uses the same settings, contacts any configured feeds and runs slideshows even with the app closed.</li>
+          <li>Verify the switch. If startup fails, try to restore the previous service automatically.</li>
+        </ol> : <p>Stop Simple Manager’s widget service and restore the previous startup and running state. Your current settings and edits will stay in place.</p>}
+      </Modal>
     </Card>
   )
 }

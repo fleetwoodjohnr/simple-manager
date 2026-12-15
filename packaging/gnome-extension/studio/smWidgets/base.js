@@ -175,7 +175,7 @@ export const DesktopWidget = GObject.registerClass({
      */
     update(state) {
         if (!state) {
-            this.setStatus('Waiting for desktop-studiod…', false);
+            this.setStatus('Waiting for widget data…', false);
             return;
         }
         if (state.data)

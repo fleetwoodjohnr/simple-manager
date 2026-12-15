@@ -179,7 +179,7 @@ function Owner({ owner, busy, adopt }: { owner: DesktopOwner | null; busy: boole
         <ul className="list-disc space-y-1.5 pl-5 text-[13px] leading-relaxed text-text-2">
           <li>Simple Manager’s extension runs your widgets, tiling and effects{owner.studioInstalled ? ', and Desktop Studio’s extension is turned off' : ''}.</li>
           <li>Your settings, widgets and keyboard shortcuts stay as they are: both read the same files.</li>
-          <li>Keep Desktop Studio installed: it still fetches your widgets’ weather, news and calendar and runs CLIVE. Simple Manager sets up the widgets and starts or stops those services.</li>
+          <li>Choose a widget data service under Widgets → Background services. Keep Desktop Studio for its CLIVE service.</li>
           {owner.studioInstalled && <li>Don’t press Enable on Desktop Studio’s Widgets page: that hands the desktop back to it.</li>}
           <li>You can give it back here at any time. Do that before uninstalling Simple Manager.</li>
         </ul>
