@@ -39,6 +39,14 @@ Removal is refused, with the reason, when the package manager won't do it (for e
 
 Apps installed by hand (a program in a folder, a source checkout) can't be removed from here: there is no package manager to ask what they own. Simple Manager says so instead of guessing.
 
+## VPN
+
+**Security Center → VPN** shows Proton VPN (its state, whether a sign-in is stored, and the last problem in its log) and any other VPN set up in your system's network settings. Connecting, disconnecting and signing out of Proton VPN close its app and open it again, because its app and command line can't run together.
+
+No internet after a VPN? If Proton VPN left its blocking connections behind, the page says so and offers **Restore internet…**: it lists them, removes them, and tests name lookups. Traffic then goes out without the VPN. With Proton's *permanent* kill switch on, blocking is what you asked for, so nothing is removed: connect Proton VPN or turn that setting off in its app.
+
+The page also warns when lookups can go around the tunnel, and when encrypted DNS is required while a VPN is up (the Strict level), which many VPN DNS servers don't offer. **Test name lookups** asks for `fedoraproject.org` past the cache and says which interface answered.
+
 ## Updates
 
 Every update available for this computer, from the package manager or store that installed each app: system packages (through PackageKit on Linux), Flatpak apps and runtimes, and Homebrew on macOS. Each shows the installed and new version, where it comes from, the release notes and advisory links, whether it fixes a security problem (or that the package manager doesn't say), and whether anything must restart.

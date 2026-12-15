@@ -174,6 +174,14 @@ Moved to later: changing UFW and nftables rules; the Windows Defender Firewall a
 - ✅ Open With for .rpm, .deb and AppImage files (`mimeTypes` in `electron-builder.yml`; `openWith` in `src/main/install.ts`), first start and a running copy.
 - ✅ Firewall status line; a changed default zone judged by its settings (`zone_changed` in `py/sm_py.py`).
 
+## 0.6.2 — opening packages, VPN
+
+- ✅ An .rpm or .deb opened with Simple Manager goes to the system's password prompt when its plan only installs and updates; anything blocked stops at the review (`src/renderer/pages/Install.tsx`).
+- ✅ **Security Center → VPN** (spec §15): `src/main/vpn.ts`, `vpn.status`, `vpn.lookup` and `vpn.proton` in `py/sm_py.py`, reusing Fedora Firewall GUI's `protonvpn.py`. Connections are changed with `nmcli` as you, only from a session at the computer, and only ones the page lists. No new helper verbs.
+  - Tests: `tests/unit/vpn.test.ts` (classification, each check), the page read-only with axe and the restore flow with stand-in answers (e2e), `scripts/test-vpn-container.sh` (real NetworkManager).
+  - Not verified: Proton's connect, disconnect and sign out against a real account; the checks against a connected Proton tunnel (they follow its source: the tunnel takes the `~.` routing domain).
+  - Not covered: Tailscale, Mullvad and other VPNs that don't use NetworkManager (a `tun` device is listed, with no buttons).
+
 ## M7 — Desktop & CLIVE 🟡
 
 - ✅ Simple Manager's GNOME Shell extension (`packaging/gnome-extension`, UUID `simple-manager@fleetwoodjohnr.github.io`, GNOME 50 and 51), installed by the rpm and deb under `/usr/share/gnome-shell/extensions`. One extension for all of Simple Manager's desktop parts, each a module of its own; Desktop Studio's parts move into it next.

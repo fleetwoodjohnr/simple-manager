@@ -3,6 +3,7 @@
 ## 0.6.2 — unreleased
 
 - **Open With installs right away.** An .rpm or .deb opened with Simple Manager goes straight to your system's password prompt. One that would remove or downgrade packages stops at the review, with the reason. AppImages, and files chosen, dropped or downloaded inside the app, are still reviewed first.
+- **Security Center → VPN.** Proton VPN's state and its last logged problem, with connect, disconnect, sign out and open; other VPNs set up in NetworkManager, with connect and disconnect. It says when something is likely to break the internet or name lookups: blocking connections Proton VPN left behind (**Restore internet** removes them), lookups going around the tunnel, DNS required to be encrypted while a VPN is up, and the kill switch being off. **Test name lookups** asks for one name past the cache and says which interface answered.
 
 ## 0.6.1 — 2026-12-14 (beta)
 

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { AlertTriangle, Lightbulb, Loader2, RefreshCw, ShieldAlert } from 'lucide-react'
 import type { HardeningChange, HardeningLevel, HardeningStatus, SecurityFinding, SecurityReport, Severity } from '../../shared/ipc-types'
 import { Btn, Card, Modal, PageHeader, Segmented, StatusChip, cx } from '../ui'
+import { VpnPage } from './Vpn'
 import { go, updateSettings, useApp } from '../app/store'
 import { useChanges } from './changes'
 
@@ -31,6 +32,26 @@ const Items = ({ label, items }: { label: string; items: string[] }) => (
 )
 
 export function SecurityPage() {
+  const [tab, setTab] = useState<'checks' | 'vpn'>('checks')
+  return (
+    <>
+      <div className="mb-4">
+        <Segmented
+          label="Security Center section"
+          value={tab}
+          onChange={setTab}
+          options={[
+            { value: 'checks', label: 'Checks' },
+            { value: 'vpn', label: 'VPN' }
+          ]}
+        />
+      </div>
+      {tab === 'checks' ? <Checks /> : <VpnPage />}
+    </>
+  )
+}
+
+function Checks() {
   const [report, setReport] = useState<SecurityReport | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)

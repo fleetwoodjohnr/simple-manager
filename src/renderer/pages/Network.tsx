@@ -154,7 +154,7 @@ export function NetworkPage() {
           {d.unavailable && <p className="mb-3 text-[12.5px] text-text-3">Simple Manager can’t change DNS from here. {d.unavailable}</p>}
           <Card title="Not here yet" className="mb-3">
             <p className="text-[12.5px] leading-relaxed text-text-2">
-              Protection levels for every network (systemd-resolved’s own settings); your own DNS servers, NextDNS and Google Public DNS; DNS tests, benchmarks and leak checks; VPN DNS conflicts. DNS over HTTPS isn’t offered: systemd-resolved doesn’t support it (browsers can use their own). Encrypted DNS hides the names you look up from the network you’re on, not from the DNS provider, and doesn’t make you anonymous.
+              Protection levels for every network (systemd-resolved’s own settings); your own DNS servers, NextDNS and Google Public DNS; DNS benchmarks and leak checks. VPN trouble (leftover kill switch, lookups going around the tunnel, encrypted-only DNS) is under Security Center → VPN. DNS over HTTPS isn’t offered: systemd-resolved doesn’t support it (browsers can use their own). Encrypted DNS hides the names you look up from the network you’re on, not from the DNS provider, and doesn’t make you anonymous.
             </p>
           </Card>
         </>

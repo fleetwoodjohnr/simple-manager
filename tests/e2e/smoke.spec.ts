@@ -149,6 +149,58 @@ test('network: DNS for one network from a preset, reviewed, kept and restored (s
   await quit(app)
 })
 
+test('vpn: the Security Center tab reads this system, read-only', async () => {
+  const { app, page } = await launch()
+  await nav(page, 'Security Center').click()
+  await page.getByRole('radio', { name: 'VPN' }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('VPN')
+  // Elsewhere than Linux it says it isn't available
+  if (process.platform === 'linux') await expect(page.getByRole('region', { name: 'Other VPNs' })).toBeVisible({ timeout: 60_000 })
+  else await expect(page.getByText('VPN status is available on Linux only')).toBeVisible()
+  const r = await new AxeBuilder({ page }).setLegacyMode(true).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
+  expect(r.violations.map((v) => `VPN: ${v.id} — ${v.help}`)).toEqual([])
+  if (shots) await page.screenshot({ path: path.join(shots, 'vpn.png') })
+  await quit(app)
+})
+
+test('vpn: Proton leftovers are listed, confirmed and removed, then lookups are tested (stand-in handlers)', async () => {
+  const { app, page } = await launch()
+  await app.evaluate(({ ipcMain }) => {
+    const g = globalThis as unknown as { sm: { calls: string[] } }
+    g.sm = { calls: [] }
+    const status = () => ({
+      ok: true,
+      value: {
+        connections: [
+          ...(g.sm.calls.includes('restore') ? [] : [{ name: 'pvpn-killswitch', uuid: '1733dc8a-d35e-4fd6-95e4-c5d9a8c36348', device: 'pvpnksintrf0', kind: 'leftover', active: true }]),
+          { name: 'Work', uuid: '2733dc8a-d35e-4fd6-95e4-c5d9a8c36348', device: '', kind: 'vpn', active: false }
+        ],
+        proton: { title: 'Proton VPN is disconnected', detail: 'No tunnel.', credential: 'A sign-in is stored.', lastProblem: '', lastProblemAt: '' },
+        killSwitch: 1,
+        findings: g.sm.calls.includes('restore') ? [] : [{ id: 'leftover', status: 'at-risk', title: 'Proton VPN left its blocking connections behind', detail: 'No Proton tunnel is up.', fix: 'restore' }]
+      }
+    })
+    for (const c of ['vpn:status', 'vpn:lookup', 'vpn:act']) ipcMain.removeHandler(c)
+    ipcMain.handle('vpn:status', status)
+    ipcMain.handle('vpn:lookup', () => ({ ok: true, value: { ok: true, name: 'fedoraproject.org', interface: 'wlan0', message: null } }))
+    ipcMain.handle('vpn:act', (_e, r: { do: string; uuid?: string }) => (g.sm.calls.push(r.uuid ? `${r.do} ${r.uuid}` : r.do), { ok: true, value: r.do === 'restore' ? 'Removed “pvpn-killswitch”.' : 'Connected: Work.' }))
+  })
+  await nav(page, 'Security Center').click()
+  await page.getByRole('radio', { name: 'VPN' }).click()
+  await page.getByRole('button', { name: 'Restore internet…' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Restore internet?' })
+  await expect(dialog.getByRole('list', { name: 'What is removed' })).toHaveText('pvpn-killswitch')
+  const r = await new AxeBuilder({ page }).setLegacyMode(true).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
+  expect(r.violations.map((v) => `restore: ${v.id} — ${v.help}`)).toEqual([])
+  await dialog.getByRole('button', { name: 'Remove them' }).click()
+  await expect(page.getByRole('status', { name: 'Name lookup test' })).toContainText('Name lookups work: fedoraproject.org was answered over wlan0.')
+  await expect(page.getByRole('button', { name: 'Restore internet…' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Connect “Work”' }).click()
+  await expect(page.getByText('Connected: Work.')).toBeVisible()
+  expect(await app.evaluate(() => (globalThis as unknown as { sm: { calls: string[] } }).sm.calls)).toEqual(['restore', 'up 2733dc8a-d35e-4fd6-95e4-c5d9a8c36348'])
+  await quit(app)
+})
+
 test('sections that are not built say so and have no controls', async () => {
   const { app, page } = await launch()
   await page.getByRole('button', { name: /Desktop & Customization/ }).click()

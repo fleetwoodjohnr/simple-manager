@@ -10,6 +10,7 @@ import { liveStats } from './platform/stats'
 import { checkForUpdates, installIfRequested, scheduleUpdateCheck } from './updater'
 import * as changes from './changes'
 import * as dns from './dns'
+import * as vpn from './vpn'
 import * as privacy from './privacy'
 import * as hardware from './hardware'
 import * as performance from './performance'
@@ -152,6 +153,9 @@ function registerIpc() {
   handle('firewall:networkZone', (_e, c: unknown) => firewall.networkZone(c))
   handle('dns:status', () => dns.status())
   handle('dns:setProvider', (_e, c: unknown) => dns.setProvider(c))
+  handle('vpn:status', () => vpn.status())
+  handle('vpn:lookup', () => vpn.lookup())
+  handle('vpn:act', (_e, r: unknown) => vpn.act(r))
   handle('security:downloadKev', () => kev.download())
   handle('hardening:status', () => hardening.status())
   handle('hardening:set', (_e, c: unknown) => hardening.set(c))

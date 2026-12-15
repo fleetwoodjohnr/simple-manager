@@ -15,7 +15,7 @@ export interface Section {
 // The spec's navigation order (§5). `available` flips as each milestone lands; FEATURE_MATRIX.md tracks the detail.
 export const SECTIONS: Section[] = [
   { id: 'overview', label: 'Overview', icon: Home, available: true, summary: 'This computer at a glance.', keywords: ['home', 'dashboard', 'system information', 'health'] },
-  { id: 'security', label: 'Security Center', icon: ShieldCheck, available: true, summary: 'Evidence-based security audit with fixes you can review and undo.', keywords: ['scan for security problems', 'security audit', 'encrypt my drive', 'antivirus', 'vulnerabilities', 'is my computer secure'] },
+  { id: 'security', label: 'Security Center', icon: ShieldCheck, available: true, summary: 'Evidence-based security audit with fixes you can review and undo, and your VPNs.', keywords: ['scan for security problems', 'security audit', 'encrypt my drive', 'antivirus', 'vulnerabilities', 'is my computer secure', 'vpn', 'proton vpn', 'no internet after vpn'] },
   { id: 'firewall', label: 'Firewall', icon: Shield, available: true, summary: 'Firewall status, zones, rules and ports, with automatic rollback for risky changes.', keywords: ['enable my firewall', 'ports', 'rules', 'zones', 'lockdown'] },
   { id: 'network', label: 'Network & Internet', icon: Network, available: true, summary: 'Connections, DNS security, VPN diagnostics and connectivity tests.', keywords: ['change my dns', 'dns', 'wifi', 'vpn', 'internet', 'ping'] },
   { id: 'privacy', label: 'Privacy', icon: Lock, available: true, summary: 'Telemetry, permissions and app sandbox settings, with what each change affects.', keywords: ['telemetry', 'camera', 'microphone', 'location', 'permissions'] },

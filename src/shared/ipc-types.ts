@@ -943,6 +943,44 @@ export interface Drive {
 
 export type SecurityOutcome = { ok: true; value: SecurityChange | null } | { ok: false; cancelled: boolean; message: string }
 
+/** vpn: one to connect and disconnect here; proton: Proton VPN's own; leftover: its kill switch or leak blocking;
+ * tunnel: another program's */
+export interface VpnConnection {
+  name: string
+  uuid: string
+  device: string
+  kind: 'vpn' | 'proton' | 'leftover' | 'tunnel'
+  active: boolean
+}
+
+export interface VpnFinding {
+  id: 'leftover' | 'around' | 'strict' | 'killswitch-off'
+  status: 'at-risk' | 'attention' | 'unknown'
+  title: string
+  detail: string
+  fix?: 'restore' | 'dns-level'
+}
+
+export interface VpnStatus {
+  /** null: NetworkManager couldn't be read */
+  connections: VpnConnection[] | null
+  /** null: Proton VPN's command line isn't installed */
+  proton: { title: string; detail: string; credential: string; lastProblem: string; lastProblemAt: string } | null
+  /** 0 off, 1 standard, 2 permanent; null: unknown */
+  killSwitch: 0 | 1 | 2 | null
+  findings: VpnFinding[]
+}
+
+export interface LookupResult {
+  ok: boolean
+  name: string
+  /** The network interface the answer came over */
+  interface: string | null
+  message: string | null
+}
+
+export type VpnRequest = { do: 'up' | 'down'; uuid: string } | { do: 'restore' | 'retry' | 'disconnect' | 'signout' | 'open' }
+
 export interface SimpleManagerApi {
   platform: NodeJS.Platform
   settingsGet(): Promise<Settings>
@@ -958,6 +996,9 @@ export interface SimpleManagerApi {
   firewallNetworkZone(change: NetworkZone): Promise<SecurityOutcome>
   dnsStatus(): Promise<Checked<DnsStatus>>
   dnsSetProvider(choice: DnsChoice): Promise<SecurityOutcome>
+  vpnStatus(): Promise<Checked<VpnStatus>>
+  vpnLookup(): Promise<Checked<LookupResult>>
+  vpnAct(request: VpnRequest): Promise<Checked<string>>
   securityDownloadKev(): Promise<Checked<KevStatus>>
   hardeningStatus(): Promise<HardeningStatus>
   hardeningSet(change: HardeningChange): Promise<SecurityOutcome>

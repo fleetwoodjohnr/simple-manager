@@ -9,7 +9,8 @@ or {"id": n, "error": {"code": "...", "message": "..."}}. `hello` returns PROTOC
 whose protocol differs from its own. Methods only read, except `packages.remove`, which asks PackageKit (and through
 it the user's administrator password) to remove what the user reviewed (packagekit.py), and `flatpak.change` /
 `flatpak.reset`, which write the user's own Flatpak overrides and can only take permissions away (flatpak_perms.py),
-and `power.set`, which asks the power-profiles service to switch profile.
+and `power.set`, which asks the power-profiles service to switch profile, and `vpn.proton`, which closes Proton VPN's
+app and uses Proton's own command line to connect, disconnect or sign out, then reopens the app.
 """
 import os
 
@@ -303,6 +304,120 @@ def dns_status(_params, done):
 
     nm = NetworkManagerClient()
     nm.get_active_connections(dns_of)
+
+
+# The name Fedora's own connectivity check asks for
+LOOKUP_NAME = "fedoraproject.org"
+NO_CACHE = 1 << 12  # SD_RESOLVED_NO_CACHE (org.freedesktop.resolve1)
+
+
+def _proton_client():
+    import shutil
+    import subprocess
+
+    from firewall_gui.backend.errors import ProtonVpnError
+    from firewall_gui.backend.networkmanager import NetworkManagerClient
+    from firewall_gui.backend.protonvpn import ProtonVpnClient
+
+    class Client(ProtonVpnClient):
+        @staticmethod
+        def _launch_proton_gui():
+            # The app must not get this process's stdout: it carries the protocol
+            executable = shutil.which("protonvpn-app")
+            if executable is None:
+                return ProtonVpnError("Proton VPN's desktop app could not be found")
+            null = subprocess.DEVNULL
+            subprocess.Popen([executable], stdin=null, stdout=null, stderr=null, start_new_session=True)
+            return None
+
+    return Client(NetworkManagerClient())
+
+
+@method("vpn.status")
+def vpn_status(_params, done):
+    """Every VPN, tunnel and dummy connection NetworkManager knows, active or not (Proton's kill switch uses dummy
+    ones), Proton VPN's kill switch setting, and, when its command line is installed, the reused Proton diagnosis
+    (NetworkManager, the keyring's item count and safe states from Proton's log; no secret is read)."""
+    import dataclasses
+    import shutil
+
+    from firewall_gui.backend.networkmanager import NetworkManagerClient
+
+    nm = NetworkManagerClient()
+
+    def listed(conns, error):
+        out = {"connections": None if error else [c for c in conns if nm.is_vpn_like(c["type"])][:100], "killswitch": None, "proton": None}
+        try:
+            with open(os.path.join(GLib.get_user_config_dir(), "Proton", "VPN", "settings.json"), encoding="utf-8") as f:
+                k = json.load(f).get("killswitch")
+            out["killswitch"] = k if k in (0, 1, 2) else None
+        except (OSError, ValueError, AttributeError):
+            pass
+        if shutil.which("protonvpn") is None:
+            return done(out)
+
+        def diagnosed(diagnosis, _error):
+            out["proton"] = dataclasses.asdict(diagnosis)
+            done(out)
+
+        _proton_client().diagnose(diagnosed)
+
+    nm.list_connections(listed)
+
+
+@method("vpn.lookup")
+def vpn_lookup(_params, done):
+    """Asks systemd-resolved for one name, past its cache: whether lookups work, and which interface answered."""
+    import socket
+
+    from gi.repository import Gio
+
+    try:
+        bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+        # ponytail: blocks the loop for up to 8 s; async if anything else needs the sidecar meanwhile
+        addresses = bus.call_sync("org.freedesktop.resolve1", "/org/freedesktop/resolve1", "org.freedesktop.resolve1.Manager", "ResolveHostname",
+                                  GLib.Variant("(isit)", (0, LOOKUP_NAME, 0, NO_CACHE)), GLib.VariantType("(a(iiay)st)"), Gio.DBusCallFlags.NONE, 8000, None).unpack()[0]
+    except GLib.Error as e:
+        return done({"ok": False, "name": LOOKUP_NAME, "interface": None, "message": str(e.message)[:300]})
+    interface = None
+    for a in addresses:
+        try:
+            interface = socket.if_indextoname(a[0]) if a[0] > 0 else None
+        except OSError:
+            continue
+        if interface:
+            break
+    done({"ok": bool(addresses), "name": LOOKUP_NAME, "interface": interface, "message": None})
+
+
+@method("vpn.proton")
+def vpn_proton(params, done):
+    """Connect (again), disconnect, sign out or open Proton VPN, with the reused Proton client. All but "open" close
+    Proton's app first (its app and command line refuse to run together) and reopen it afterwards."""
+    action = params.get("action")
+    if action not in ("retry", "disconnect", "signout", "open"):
+        return done(error=Error("bad-request", "Unknown Proton VPN action."))
+    client = _proton_client()
+
+    def finished(ok, error):
+        if ok and error is None:
+            return done({"ok": True})
+        done(error=Error("failed", str(error or "Proton VPN didn't finish that.")[:300]))
+
+    if action == "retry":
+        client.retry_connection(finished)
+    elif action == "signout":
+        client.reset_credentials(finished)
+    elif action == "open":
+        error = client._launch_proton_gui()
+        finished(error is None, error)
+    else:
+        def stopped(ok, error):
+            if not ok:
+                return finished(False, error)
+            client._run_cli(["disconnect"], lambda _out, e: client._finish_repair(e is None, e, finished))
+
+        client._stop_proton_gui(stopped)
 
 
 @method("firewall.services")
