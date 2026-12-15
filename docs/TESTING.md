@@ -83,3 +83,5 @@ Anything that changes the firewall, DNS, packages, encryption, boot settings or 
 | 2026-12-14 | v0.6.1 checks: typecheck, unit 146, Python 72, e2e (36 passed, 9 that need a packaged build or an outside setting skipped), update rehearsal 4/4 | pass |
 | 2026-12-14 | `scripts/test-gnome-extension-container.sh` on Fedora 44 (GNOME 50.6) and 45 (GNOME 51.2) | pass: no shield without firewalld, shown while running, gone when stopped or failed, back on restart, removed when turned off; no errors in the shell's log |
 | 2026-12-14 | `scripts/test-desktop-settings.sh` with the shield switch (private session bus, throwaway home) | pass; this machine's own extension settings checked unchanged afterwards |
+| 2026-12-14 | v0.6.1 release: CI, then `sign-release.sh` provenance check | CI green on all four platforms and the five clean installs; 21/21 files verified; published (the first signing run stopped on a GitHub download error and passed when run again) |
+| 2026-12-14 | Real update: published 0.6.0 AppImage (checked against its signed `release-meta.json`) → 0.6.1 from GitHub | pass; installed file matches 0.6.1’s `SHA256SUMS` |
