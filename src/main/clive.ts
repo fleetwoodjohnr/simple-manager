@@ -1,7 +1,7 @@
 // CLIVE, Desktop Studio's assistant, as a chat inside Simple Manager. It is CLIVE's own service on the session bus that
 // reads, plans and acts; this only passes a message in, shows what CLIVE says, and passes the person's yes or no back.
 // Its models, keys and which apps it may use stay in Desktop Studio. The sidecar checks each request again.
-import type { Checked } from '../shared/ipc-types'
+import type { Checked, LocalInsight } from '../shared/ipc-types'
 import * as activity from './activity'
 import { call as sidecar } from './sidecar'
 
@@ -44,5 +44,23 @@ export async function call(request: unknown): Promise<Checked<unknown>> {
   } catch (e) {
     if (label) activity.record('desktop', label, 'failed', (e as Error).message)
     return { ok: false, message: (e as Error).message }
+  }
+}
+
+// Separate dispatcher. The caller selects one tool and cannot supply evidence, file paths or actions.
+// Never forward these reports to the external chat service.
+export async function inspect(tool: unknown): Promise<Checked<LocalInsight>> {
+  if (tool !== 'health' && tool !== 'system' && tool !== 'desktop' && tool !== 'cleanup') throw new Error('Invalid report')
+  try {
+    const context = tool === 'health' ? (await import('./checkup')).lastSummary()
+      : tool === 'cleanup' ? await (await import('./storage')).cleanupSummary() : {}
+    if (!context) return { ok: false, message: tool === 'health'
+      ? 'Run System Checkup first. Reports are kept only during this session.'
+      : 'Complete a home scan in Storage & Cleanup first.' }
+    const value = await sidecar<LocalInsight>('clive.inspect', { tool, context })
+    if (value.kind !== tool) throw new Error('Invalid report')
+    return { ok: true, value }
+  } catch {
+    return { ok: false, message: 'The local report is unavailable. Check the Linux sidecar and desktop configuration.' }
   }
 }

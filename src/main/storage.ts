@@ -269,6 +269,16 @@ export async function items(): Promise<CleanupItem[]> {
   return out.sort((a, b) => b.bytes - a.bytes)
 }
 
+export async function cleanupSummary() {
+  const scan = last
+  if (!scan) return null
+  const candidates = await items()
+  if (scan !== last) return null
+  const counts = { at: scan.at, safe: 0, regenerable: 0, review: 0, blocked: 0 }
+  for (const item of candidates) counts[item.blockedBy ? 'blocked' : item.class]++
+  return counts
+}
+
 /** Inside home, no symbolic link on the way, and the path is its own real path. null: safe. */
 async function safePath(p: string): Promise<string | null> {
   const r = path.relative(home(), p)

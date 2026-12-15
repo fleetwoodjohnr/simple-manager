@@ -30,6 +30,7 @@ const api: SimpleManagerApi = {
   checkupRun: () => ipcRenderer.invoke('checkup:run'),
   checkupFix: (keys: string[]) => ipcRenderer.invoke('checkup:fix', keys),
   changesList: () => ipcRenderer.invoke('changes:list'),
+  cliveInspect: (tool) => ipcRenderer.invoke('clive:inspect', tool),
   cliveCall: (request) => ipcRenderer.invoke('clive:call', request),
   desktopServiceAct: (id: string, action: string) => ipcRenderer.invoke('desktop:service-act', id, action),
   desktopPlaces: (query: string) => ipcRenderer.invoke('desktop:places', query),

@@ -789,6 +789,12 @@ export interface CliveState {
   preview?: string
   confirmation?: { calls: CliveCall[] } | null
 }
+export type LocalInsight =
+  | { kind: 'desktop'; displays: number | null; widgets: number; missing: number | null; saved: boolean }
+  | { kind: 'system'; platform: string; architecture: string; processors: number | null }
+  | { kind: 'health'; at: number; findings: number; security: number; critical: number; limitations: number; fixable: number }
+  | { kind: 'cleanup'; at: number; safe: number; regenerable: number; review: number; blocked: number }
+
 export type CliveRequest =
   | { op: 'state' | 'cancel' | 'history' }
   | { op: 'submit'; message: string; conversation?: string }
@@ -1307,6 +1313,7 @@ export interface SimpleManagerApi {
   checkupRun(): Promise<CheckupResult>
   checkupFix(keys: string[]): Promise<{ key: string; label: string; ok: boolean; message: string }[]>
   changesList(): Promise<SecurityChange[]>
+  cliveInspect(tool: LocalInsight['kind']): Promise<Checked<LocalInsight>>
   cliveCall(request: CliveRequest): Promise<Checked<unknown>>
   desktopServiceAct(id: string, action: 'start' | 'stop' | 'restart' | 'adopt' | 'restore'): Promise<{ ok: true } | { ok: false; message: string }>
   desktopPlaces(query: string): Promise<Checked<PlaceResult[]>>

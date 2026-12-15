@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CliveRequest, CliveState } from '../../shared/ipc-types'
 import { Btn, Card, cx, inputCls } from '../ui'
 import { Services } from './Widgets'
+import { LocalInsights } from './LocalInsights'
 
 interface Chat {
   id: string
@@ -72,6 +73,8 @@ export function ClivePage() {
 
   return (
     <>
+      <LocalInsights />
+      <h2 className="mb-2 text-sm font-medium">Desktop Studio chat</h2>
       {problem && <p role="alert" className="mb-3 rounded-lg border border-border bg-panel px-3 py-2 text-[13px] text-danger">{problem}</p>}
       {state && (
         <div className="grid grid-cols-[13rem_1fr] gap-3">

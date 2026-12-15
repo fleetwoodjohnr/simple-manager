@@ -25,7 +25,7 @@ Each row requires implementation, regression tests, integration evidence and use
 | M7.7 | Keyboard shortcut map | Partial, reserved keys and real compositor tests |
 | M7.8 | Complete versioned desktop profiles | Partial, import/export and scheduling |
 | M7.9 | Owned daemon, migration journal and recovery | Partial, optional systemd service and restoration. Startup, conflict and output tested in a Fedora 45 container with a stand-in legacy unit. Real login unverified |
-| M7.10 | Restricted CLIVE tools and proposal review | Partial, legacy service still external |
+| M7.10 | Restricted CLIVE tools and proposal review | Partial, local read-only system, display, checkup and cleanup tools. Legacy chat external. No model-generated plan or external Manager D-Bus API yet |
 | M8.1 | Evidence, severity, confidence and risk | Partial, critical severity preserved, security evidence and fix risk displayed. Confidence and other modules pending |
 | M8.2 | Scan coordination and reviewed fixes | Partial, severity distribution, coverage, duration and setting readback for eligible security fixes. File scans pending |
 | M8.3 | Platform security and supported fixes | Partial, see feature matrix |
@@ -69,3 +69,7 @@ The isolated service test verified readiness, a system reading, private new stat
 ## Checkup checkpoint
 
 Typecheck and build passed. Targeted Vitest runs for security, automation and checkup passed 17 tests, with one container-only skip. The disposable-home Electron cleanup test passed. In the same run the shield test reached its 120-second overall deadline, so the earlier isolated pass is not proof of consistent timing.
+
+## CLIVE checkpoint
+
+The new tool dispatcher reuses the Desktop Studio capability contract. A private sidecar reads local facts and uses the existing Mutter display adapter on the session bus. It accepts no user-supplied commands, filenames or arbitrary arguments. Three Python tests passed, and the private Electron test exercised system, display and missing-checkup reports against the real sidecar. Legacy chat handlers were simulated. Both System Checkup UI tests passed, including screen lock change, readback and undo. The external agent and its existing approval path remain separate and require further review before release.

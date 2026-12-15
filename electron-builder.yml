@@ -35,7 +35,7 @@ linux:
   extraResources:
     - from: py
       to: py
-      filter: ['sm_py.py', 'widget_service.py', 'home_trash.py', 'packagekit.py', 'flatpak_perms.py', 'desktop.py', 'widgets.py', 'clive_bridge.py', 'vendor/**/*.py']
+      filter: ['sm_py.py', 'widget_service.py', 'home_trash.py', 'packagekit.py', 'flatpak_perms.py', 'desktop.py', 'widgets.py', 'clive_bridge.py', 'clive_insights.py', 'vendor/**/*.py']
 deb:
   # electron-builder's default list plus ALSA and GBM, which Electron links against (absent on minimal installs);
   # then the sidecar (python3, GObject) and the administrator helper (pkexec)

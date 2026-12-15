@@ -1343,6 +1343,17 @@ method("widgets.change")(lambda params, done: _widgets(params, done, "change", "
 method("widgets.edit")(lambda params, done: _widgets(params, done, "edit_on_desktop"))
 
 
+@method("clive.inspect")
+def clive_inspect(params, done):
+    import clive_insights
+
+    try:
+        result = clive_insights.inspect(params)
+    except (ValueError, TypeError, OSError, KeyError):
+        return done(error=Error("refused", "The local report could not be verified."))
+    done(result)
+
+
 @method("clive.call")
 def clive_call(params, done):
     import clive_bridge

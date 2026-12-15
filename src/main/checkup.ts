@@ -2,7 +2,7 @@
 // they found into one short list, most important first. It changes nothing by itself. A fix is offered only where the
 // Security Center already has one, and only runs after the person has read what it does and said yes.
 import { performance as clock } from 'node:perf_hooks'
-import type { BackupStatus, CheckupResult, HardwareStatus, PerfAdvice, Recommendation, SecurityFinding, StartupStatus, StorageStatus, UpdateList } from '../shared/ipc-types'
+import type { LocalInsight, BackupStatus, CheckupResult, HardwareStatus, PerfAdvice, Recommendation, SecurityFinding, StartupStatus, StorageStatus, UpdateList } from '../shared/ipc-types'
 import * as activity from './activity'
 import * as backup from './backup'
 import * as hardware from './hardware'
@@ -113,6 +113,9 @@ async function part<T>(name: string, ms: number, fn: () => Promise<T>, out: { ch
   }
 }
 
+let summary: Omit<Extract<LocalInsight, {kind:'health'}>, 'kind'> | null = null
+export const lastSummary = () => summary && { ...summary }
+
 export async function run(): Promise<CheckupResult> {
   const started = clock.now()
   const out = { checked: [] as string[], couldNot: [] as string[] }
@@ -137,7 +140,14 @@ export async function run(): Promise<CheckupResult> {
     part('Performance', 30_000, () => performance.advice(), out, fromPerformance),
     part('Snapshots and backups', 30_000, () => backup.status(), out, fromBackup)
   ])
-  return { durationMs: Math.round(clock.now() - started), items: order(parts.flat()), checked: out.checked, couldNot: out.couldNot, at: Date.now() }
+  const items = order(parts.flat())
+  const at = Date.now()
+  summary = {
+    at, findings: items.length, security: items.filter(i => i.area === 'security').length,
+    critical: items.filter(i => i.severity === 'critical').length, limitations: out.couldNot.length,
+    fixable: items.filter(i => i.fix && !i.fix.unavailable && !i.fix.timed).length
+  }
+  return { durationMs: Math.round(clock.now() - started), items, checked: out.checked, couldNot: out.couldNot, at }
 }
 
 /** The fixes the person approved, one after the other: each is looked up again as a finding found now, and one that

@@ -197,6 +197,7 @@ function registerIpc() {
   handle('checkup:run', () => checkup.run())
   handle('checkup:fix', (_e, keys: unknown) => checkup.fix(keys))
   handle('changes:list', () => changes.list())
+  handle('clive:inspect', (_e, tool: unknown) => clive.inspect(tool))
   handle('clive:call', (_e, r: unknown) => clive.call(r))
   handle('desktop:service-act', (_e, id: unknown, action: unknown) => services.act(id, action))
   handle('desktop:places', (_e, q: unknown) => desktop.places(q))
