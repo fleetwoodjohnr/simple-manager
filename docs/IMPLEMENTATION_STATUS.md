@@ -234,6 +234,8 @@ Written with the feature they describe, so they document real behaviour:
 
 ## Not verified / known limits
 
+- The e2e test `automatic updates: a signed AppImage update installs by itself…` fails intermittently on the development laptop (the window closes about 4–10 s in; 2 of 3 runs at 0.7.2 and 4 of 4 at 0.8.0 failed, once passing in 35 s) and passes in CI. Not understood yet; it is not caused by 0.8.0 (it fails the same way at the 0.7.2 commit).
+
 - Windows and macOS: no test hardware; CI runners only. Marked experimental.
 - ARM64: built in CI, never run on real ARM hardware.
 - No code-signing certificates: Windows unsigned, macOS ad-hoc; macOS self-update opens the download page.
