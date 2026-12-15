@@ -174,7 +174,13 @@ Moved to later: changing UFW and nftables rules; the Windows Defender Firewall a
 - ✅ Open With for .rpm, .deb and AppImage files (`mimeTypes` in `electron-builder.yml`; `openWith` in `src/main/install.ts`), first start and a running copy.
 - ✅ Firewall status line; a changed default zone judged by its settings (`zone_changed` in `py/sm_py.py`).
 
-## M7 — Desktop & CLIVE ⬜
+## M7 — Desktop & CLIVE 🟡
+
+- ✅ Simple Manager's GNOME Shell extension (`packaging/gnome-extension`, UUID `simple-manager@fleetwoodjohnr.github.io`, GNOME 50 and 51), installed by the rpm and deb under `/usr/share/gnome-shell/extensions`. One extension for all of Simple Manager's desktop parts, each a module of its own; Desktop Studio's parts move into it next.
+  - The firewall shield (`firewall.js`): a top-bar indicator beside the system ones, shown while firewalld's bus name is present and its state is RUNNING; it follows firewalld starting, stopping and reloading over the system bus without polling, and changes nothing.
+  - Firewall page → *Shield in the top bar* (GNOME, firewalld, extension installed): writes your `enabled-extensions` itself, other extensions kept, because `gnome-extensions enable` refuses an extension the running shell hasn't found yet (newly installed, before logging in again). Says when a new login is needed, when GNOME's extensions are all turned off (left alone), or when the shell reports an error.
+  - Tests: `scripts/test-gnome-extension-container.sh` (a headless GNOME Shell in Fedora 44 and 45, a stand-in firewalld started, stopped, failed and restarted, the shell asked whether the shield shows); the switch on a private session bus (`scripts/test-desktop-settings.sh`); the rpm's file list (`scripts/test-rpm-update-container.sh`).
+- ⬜ Desktop Studio's extension under this UUID, adopting its settings, profiles and presets, CLIVE.
 ## M8 — Intelligence, Checkup, Troubleshooting, Recovery, Automation ⬜
 ## M9 — v1.0 hardening ⬜
 

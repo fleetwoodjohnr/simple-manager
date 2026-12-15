@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Firewall → Shield in the top bar** (GNOME with firewalld, rpm and deb): a shield beside the Wi-Fi, sound and battery icons while the firewall is on. It comes as Simple Manager's own GNOME Shell extension, which only reads firewalld's state; the switch on the Firewall page turns it on or off (your own setting, no password). After installing, it appears once you log out and back in.
+
 ## 0.6.1 — 2026-12-14 (beta)
 
 Fixes for updating, and opening package files with Simple Manager.

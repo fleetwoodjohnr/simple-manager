@@ -35,6 +35,8 @@ Removal is refused, with the reason, when the package manager won't do it (for e
 
 **Sandbox permissions** (Flatpaks): what the app may reach outside its sandbox, in plain words (Advanced mode adds Flatpak's own names). **Take away** removes one, **Give back** returns one you took away, and **Undo all my changes** removes your overrides for that app. Changes are your own (`flatpak override --user`), affect only you, and apply the next time the app starts. Simple Manager never gives an app more than it came with.
 
+**Open With → Simple Manager** (rpm and deb): right-click an .rpm, .deb or AppImage file in Files and choose Open With → Simple Manager. The file opens in the install review with its checks; nothing is installed until you choose **Install**, and package files ask for your administrator password.
+
 Apps installed by hand (a program in a folder, a source checkout) can't be removed from here: there is no package manager to ask what they own. Simple Manager says so instead of guessing.
 
 ## Updates

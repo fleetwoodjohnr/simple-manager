@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Loader2, RefreshCw } from 'lucide-react'
 import type { FirewallDetails, FirewallPage as Page, FirewallZone, ListeningSocket, ZoneChange } from '../../shared/ipc-types'
-import { Btn, Card, Field, Modal, PageHeader, Segmented, StatusChip, cx, inputCls } from '../ui'
+import { Btn, Card, Field, Modal, PageHeader, Segmented, StatusChip, Switch, cx, inputCls } from '../ui'
 import { useChanges } from './changes'
 
 /** What a review is about: a service or port in a zone, panic mode, or a network's zone. */
@@ -224,6 +224,15 @@ export function FirewallPage() {
               >
                 <StatusChip status="protected" label={d.panicMode ? 'On: blocking all traffic' : 'On'} />
               </Row>
+              {page.shield && (
+                <Row name="Shield in the top bar" detail={`A shield beside the battery while the firewall is on. It only reads the firewall’s state.${page.shield.note ? ` ${page.shield.note}` : ''}`}>
+                  <Switch
+                    checked={page.shield.on}
+                    label="Shield in the top bar"
+                    onChange={(on) => void act(window.simpleManager.firewallShield(on), () => (on ? 'The shield is on.' : 'The shield is off.'))}
+                  />
+                </Row>
+              )}
               <Row name="Panic mode" detail="Blocks all network traffic, in and out. For an emergency, such as a computer being broken into.">
                 <span className="inline-flex items-center gap-2">
                   {d.panicMode ? <StatusChip status="at-risk" label="On: all traffic blocked" /> : 'Off'}

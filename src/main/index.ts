@@ -148,6 +148,7 @@ function registerIpc() {
   handle('firewall:page', () => firewall.page())
   handle('firewall:change', (_e, c: unknown) => firewall.change(c))
   handle('firewall:panic', (_e, on: unknown) => firewall.panic(on))
+  handle('firewall:shield', (_e, on: unknown) => firewall.setShield(on))
   handle('firewall:networkZone', (_e, c: unknown) => firewall.networkZone(c))
   handle('dns:status', () => dns.status())
   handle('dns:setProvider', (_e, c: unknown) => dns.setProvider(c))

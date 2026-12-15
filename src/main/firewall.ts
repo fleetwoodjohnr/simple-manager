@@ -1,5 +1,7 @@
 // Firewall reads beyond detection: firewalld through the sidecar, nftables through the administrator helper.
-import type { Checked, FirewallDetails, FirewallEvents, FirewallPage, FirewallService, FirewallZone, ListeningSocket, NetworkZone, NftState, SecurityOutcome, ZoneChange } from '../shared/ipc-types'
+import { existsSync } from 'node:fs'
+import path from 'node:path'
+import type { Checked, FirewallDetails, FirewallEvents, FirewallPage, FirewallService, FirewallShield, FirewallZone, ListeningSocket, NetworkZone, NftState, SecurityOutcome, ZoneChange } from '../shared/ipc-types'
 import * as activity from './activity'
 import * as changes from './changes'
 import { runTool } from './exec'
@@ -182,7 +184,64 @@ export async function page(): Promise<FirewallPage> {
     : []
   // Panic mode also ends when firewalld or the computer restarts: its record would only mislead
   if (d && !d.panicMode) await changes.forget((u) => u.kind === 'panic')
-  return { details: fw, listening: listen, events, changes: await changes.list(), unavailable: d ? await mayChange(false) : null, allServices: services }
+  return { details: fw, listening: listen, events, changes: await changes.list(), unavailable: d ? await mayChange(false) : null, allServices: services, shield: d ? await shield() : null }
+}
+
+/** Simple Manager's GNOME Shell extension (packaging/gnome-extension): the shield in the top bar. */
+export const EXTENSION = 'simple-manager@fleetwoodjohnr.github.io'
+
+/** A string array as gsettings prints it: ['a', "it's"] or @as []. */
+export const parseStrv = (text: string): string[] => [...text.matchAll(/'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)"/g)].map((m) => (m[1] ?? m[2]).replace(/\\(.)/g, '$1'))
+export const formatStrv = (list: string[]): string => `[${list.map((s) => `'${s.replace(/[\\']/g, '\\$&')}'`).join(', ')}]`
+
+const shellSetting = (key: string) => runTool('gsettings', ['get', 'org.gnome.shell', key], { timeoutMs: 5000 }).then((r) => (r?.code === 0 ? r.stdout.trim() : null))
+
+/** Offered on GNOME with firewalld, where the rpm or deb installed the extension; null elsewhere. Reading asks for nothing. */
+export async function shield(): Promise<FirewallShield | null> {
+  const info = await detect()
+  const dirs = (process.env.XDG_DATA_DIRS || '/usr/local/share:/usr/share').split(':').filter(Boolean)
+  if (!/gnome/i.test(info.desktop.environment ?? '') || info.firewall.backend !== 'firewalld') return null
+  if (!dirs.some((d) => existsSync(path.join(d, 'gnome-shell', 'extensions', EXTENSION, 'metadata.json')))) return null
+  const [enabled, disabled, allOff, shown] = await Promise.all([
+    shellSetting('enabled-extensions'),
+    shellSetting('disabled-extensions'),
+    shellSetting('disable-user-extensions'),
+    runTool('gnome-extensions', ['info', EXTENSION], { timeoutMs: 5000 })
+  ])
+  if (enabled === null) return null
+  const on = parseStrv(enabled).includes(EXTENSION) && !parseStrv(disabled ?? '').includes(EXTENSION)
+  // The running shell finds a newly installed extension only at the next login
+  const state = shown?.code === 0 ? (/State:\s*(.+)/.exec(shown.stdout)?.[1].trim() ?? null) : null
+  const note = !on
+    ? null
+    : allOff === 'true'
+      ? 'GNOME’s extensions are turned off (Extensions app → Use Extensions), so it isn’t shown.'
+      : state === null
+        ? 'It appears after you log out and back in.'
+        : ['ERROR', 'OUT OF DATE'].includes(state)
+          ? `GNOME Shell couldn’t start it (${state.toLowerCase()}).`
+          : null
+  return { on, note }
+}
+
+/** Turns the shield on or off: your own GNOME setting, so no password. GNOME's own switch for all extensions is left alone. */
+export async function setShield(on: unknown): Promise<SecurityOutcome> {
+  if (typeof on !== 'boolean') throw new Error('Invalid request')
+  const label = on ? 'Show the firewall shield in the top bar' : 'Stop showing the firewall shield in the top bar'
+  const [now, enabled, disabled] = await Promise.all([shield(), shellSetting('enabled-extensions'), shellSetting('disabled-extensions')])
+  if (!now || enabled === null) return { ok: false, cancelled: false, message: 'The shield comes with the rpm and deb, on GNOME with firewalld.' }
+  const others = (v: string | null) => parseStrv(v ?? '').filter((u) => u !== EXTENSION)
+  const set = (key: string, list: string[]) => runTool('gsettings', ['set', 'org.gnome.shell', key, formatStrv(list)], { timeoutMs: 5000 })
+  const results = await Promise.all([
+    set('enabled-extensions', on ? [...others(enabled), EXTENSION] : others(enabled)),
+    ...(on && parseStrv(disabled ?? '').includes(EXTENSION) ? [set('disabled-extensions', others(disabled))] : [])
+  ])
+  if (results.some((r) => r?.code !== 0)) {
+    activity.record('firewall', label, 'failed', 'GNOME’s settings couldn’t be changed')
+    return { ok: false, cancelled: false, message: 'GNOME’s settings couldn’t be changed.' }
+  }
+  activity.record('firewall', label, 'ok')
+  return { ok: true, value: null }
 }
 
 export async function details(): Promise<Checked<FirewallDetails> | null> {

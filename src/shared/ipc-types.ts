@@ -553,6 +553,14 @@ export interface FirewallPage {
   unavailable: string | null
   /** Every service firewalld defines, for "Allow a service": name and Fedora Firewall GUI's label. */
   allServices: { name: string; label: string }[]
+  /** The shield in GNOME's top bar; null where it isn't offered. */
+  shield: FirewallShield | null
+}
+
+export interface FirewallShield {
+  on: boolean
+  /** Why it isn't shown although on (log in again, GNOME's extensions off, an error); null when nothing to add. */
+  note: string | null
 }
 
 /** nftables, read by the administrator helper. */
@@ -943,6 +951,7 @@ export interface SimpleManagerApi {
   firewallPage(): Promise<FirewallPage>
   firewallChange(change: ZoneChange): Promise<SecurityOutcome>
   firewallPanic(on: boolean): Promise<SecurityOutcome>
+  firewallShield(on: boolean): Promise<SecurityOutcome>
   firewallNetworkZone(change: NetworkZone): Promise<SecurityOutcome>
   dnsStatus(): Promise<Checked<DnsStatus>>
   dnsSetProvider(choice: DnsChoice): Promise<SecurityOutcome>

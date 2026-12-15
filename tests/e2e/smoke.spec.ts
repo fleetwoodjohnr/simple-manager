@@ -414,6 +414,29 @@ test('privacy: a switch turned off after review, then restored', async () => {
   await quit(app)
 })
 
+test('firewall: the shield in the top bar, turned on and off, other extensions kept', async () => {
+  test.skip(!process.env.SM_PRIVATE_DESKTOP, 'changes GNOME settings: scripts/test-desktop-settings.sh runs it on a private session bus with a throwaway home')
+  const gs = (...a: string[]) => execFileSync('gsettings', a, { encoding: 'utf8' }).trim()
+  gs('set', 'org.gnome.shell', 'enabled-extensions', "['other@example.org']")
+  gs('set', 'org.gnome.shell', 'disabled-extensions', "['simple-manager@fleetwoodjohnr.github.io']")
+  const { app, page } = await launch()
+  await nav(page, 'Firewall').click()
+  const shield = page.getByRole('switch', { name: 'Shield in the top bar' })
+  await expect(shield).not.toBeChecked({ timeout: 60_000 })
+  await shield.click()
+  await expect(page.getByRole('status', { name: 'Result' })).toHaveText('The shield is on.')
+  expect(gs('get', 'org.gnome.shell', 'enabled-extensions')).toBe("['other@example.org', 'simple-manager@fleetwoodjohnr.github.io']")
+  expect(gs('get', 'org.gnome.shell', 'disabled-extensions')).toBe('@as []')
+  await expect(shield).toBeChecked()
+  // no GNOME Shell on this bus: as right after installing, before logging in again
+  await expect(page.getByRole('region', { name: 'Status' })).toContainText('It appears after you log out and back in.')
+  await shield.click()
+  await expect(page.getByRole('status', { name: 'Result' })).toHaveText('The shield is off.')
+  expect(gs('get', 'org.gnome.shell', 'enabled-extensions')).toBe("['other@example.org']")
+  await expect(shield).not.toBeChecked()
+  await quit(app)
+})
+
 test('security center: read-only checks with every finding explained, ignore and show again, on every system', async () => {
   const { app, page, userData } = await launch()
   await nav(page, 'Security Center').click()

@@ -11,6 +11,7 @@ const api: SimpleManagerApi = {
   firewallPage: () => ipcRenderer.invoke('firewall:page'),
   firewallChange: (change: ZoneChange) => ipcRenderer.invoke('firewall:change', change),
   firewallPanic: (on: boolean) => ipcRenderer.invoke('firewall:panic', on),
+  firewallShield: (on: boolean) => ipcRenderer.invoke('firewall:shield', on),
   firewallNetworkZone: (change: NetworkZone) => ipcRenderer.invoke('firewall:networkZone', change),
   dnsStatus: () => ipcRenderer.invoke('dns:status'),
   dnsSetProvider: (choice: DnsChoice) => ipcRenderer.invoke('dns:setProvider', choice),

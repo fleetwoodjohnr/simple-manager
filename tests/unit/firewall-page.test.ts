@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addressOwners, judge, mergeWildcards, parseSs, toEvents, toFirewallDetails } from '../../src/main/firewall'
+import { addressOwners, formatStrv, judge, mergeWildcards, parseSs, parseStrv, toEvents, toFirewallDetails } from '../../src/main/firewall'
 
 // ss -H -tulnp as it prints them, other users' programs unnamed
 const SS = `udp UNCONN 0      0                                0.0.0.0:5353  0.0.0.0:*
@@ -86,5 +86,15 @@ describe('the Firewall page', () => {
       topPorts: [{ port: 5353, count: 6, name: 'mDNS' }],
       limited: true
     })
+  })
+})
+
+describe('GNOME extension lists (gsettings)', () => {
+  it('reads and writes them unchanged, quotes and backslashes included', () => {
+    expect(parseStrv('@as []')).toEqual([])
+    const list = parseStrv(`['ding@rastersoft.com', "it's@x", 'a\\\\b@y']`)
+    expect(list).toEqual(['ding@rastersoft.com', "it's@x", 'a\\b@y'])
+    expect(parseStrv(formatStrv(list))).toEqual(list)
+    expect(formatStrv(['a@b', "c'd"])).toBe(`['a@b', 'c\\'d']`)
   })
 })

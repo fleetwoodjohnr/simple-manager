@@ -35,6 +35,10 @@ podman run --rm --shm-size=1g -v "$PWD:/src:ro,z" -v "$work:/work:z" registry.fe
   grep -qx "MimeType=application/x-rpm;application/vnd.debian.binary-package;application/vnd.appimage;application/x-iso9660-appimage;" /usr/share/applications/simple-manager.desktop \
     || { echo "FAIL the desktop file does not offer Open With:"; cat /usr/share/applications/simple-manager.desktop; exit 1; }
   echo "open with: the desktop file lists the package types"
+  ext=/usr/share/gnome-shell/extensions/simple-manager@fleetwoodjohnr.github.io
+  [ "$(rpm -ql simple-manager | grep "^$ext/" | sort | tr "\n" " ")" = "$ext/extension.js $ext/firewall.js $ext/metadata.json " ] \
+    || { echo "FAIL the GNOME extension is not in the rpm:"; rpm -ql simple-manager | grep gnome-shell; exit 1; }
+  echo "gnome extension: in the rpm"
   mkdir -p /etc/polkit-1/rules.d
   echo "polkit.addRule(function(a, s) { if (a.id == \"org.freedesktop.packagekit.package-install-untrusted\" && s.user == \"tester\") return polkit.Result.YES; });" > /etc/polkit-1/rules.d/10-test.rules
   mkdir -p /run/dbus && dbus-daemon --system --fork

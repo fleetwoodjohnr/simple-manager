@@ -1,0 +1,8 @@
+{
+  "uuid": "simple-manager@fleetwoodjohnr.github.io",
+  "name": "Simple Manager",
+  "description": "Shows a shield beside the Wi-Fi, sound and battery icons while the firewall (firewalld) is on. It only reads the firewall's state.",
+  "shell-version": ["50", "51"],
+  "url": "https://github.com/fleetwoodjohnr/simple-manager",
+  "version": 1
+}
