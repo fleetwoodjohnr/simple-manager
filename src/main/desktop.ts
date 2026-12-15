@@ -175,6 +175,17 @@ export function toCall(c: unknown): [method: string, params: Record<string, unkn
     return ['widgets.change', { op: 'style', params: { key: r.key, value: r.value } }, 'Changed how widgets look']
   if (r.op === 'widget-layout' && (r.action === 'save' || r.action === 'use' || r.action === 'delete') && str(r.name, 40))
     return ['widgets.change', { op: `layout-${r.action}`, params: { name: r.name } }, `${r.action === 'save' ? 'Saved' : r.action === 'use' ? 'Used' : 'Deleted'} a widget layout`]
+  if (r.op === 'widget-geometry' && Array.isArray(r.changes) && r.changes.length > 0 && r.changes.length <= 100) {
+    const rect = (v: unknown) => {
+      const p = v as Record<string, unknown>
+      return p && Object.keys(p).length === 5 && ['x', 'y', 'width', 'height'].every(k => Number.isSafeInteger(p[k])) &&
+        (Number.isSafeInteger(p.monitor) || str(p.monitor, 64))
+    }
+    if (r.changes.every(c => c && id(c.id) && rect(c.before) && rect(c.after))) {
+      const changes = r.changes.map(({ id, before, after }) => ({ id, before, after }))
+      return ['widgets.change', { op: 'geometry', params: { changes } }, 'Changed widget layout']
+    }
+  }
   if (r.op === 'widget-edit') return ['widgets.edit', {}, 'Started editing the widget layout']
   // each rule is checked field by field in the sidecar; here only that it is a bounded list of objects
   if (r.op === 'rules' && Array.isArray(r.rules) && r.rules.length <= 100 && r.rules.every((x) => x && typeof x === 'object' && !Array.isArray(x)) && JSON.stringify(r.rules).length <= 200_000)

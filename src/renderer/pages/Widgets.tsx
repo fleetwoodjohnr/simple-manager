@@ -1,6 +1,7 @@
 // Widgets (Desktop & Customization): which widgets are on the desktop, their options, how they look, and saved
 // arrangements. Drawn from the table in py/widgets.py, so a new option there shows up here with no page change.
 import { useEffect, useState } from 'react'
+import { WidgetCanvas } from './WidgetCanvas'
 import { Loader2 } from 'lucide-react'
 import type { Checked, DesktopChange, DesktopService, DesktopWidget, DesktopWidgets, PlaceResult, WidgetField } from '../../shared/ipc-types'
 import { Btn, Card, Modal, Switch, inputCls } from '../ui'
@@ -17,7 +18,7 @@ const STYLE_LABELS: Record<string, [label: string, about: string]> = {
   text_color: ['Text colour', 'Empty follows light or dark.']
 }
 
-export function WidgetsPage() {
+export function WidgetsPage({grid,snap}:{grid:number;snap:number}) {
   const [data, setData] = useState<Checked<DesktopWidgets> | null>(null)
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
@@ -55,6 +56,7 @@ export function WidgetsPage() {
           {message.text}
         </p>
       )}
+      <WidgetCanvas key={JSON.stringify(w.widgets)} grid={grid} snap={snap} data={w} send={send} busy={busy}/>
       <Card
         title="Widgets on your desktop"
         actions={

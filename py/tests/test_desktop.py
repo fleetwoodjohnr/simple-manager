@@ -247,6 +247,20 @@ class DesktopTests(unittest.TestCase):
         self.assertEqual(len(self.widgets()["widgets"]), 2)
         self.assertIn("no longer on the desktop", self.change("remove", id="gone")["error"]["message"])
 
+    def test_widget_layout_refuses_stale_and_partial_writes(self):
+        w, other = self.widgets()["widgets"]
+        def item(x):
+            before = {key: x[key] for key in ("x", "y", "width", "height", "monitor")}
+            return {"id": x["id"], "before": before, "after": dict(before, x=136, width=400)}
+        first, second = item(w), item(other)
+        for bad in (dict(second["after"], monitor="missing"), dict(second["after"], x=False),
+                    dict(second["after"], width=0), dict(second["after"], command="bad")):
+            self.assertIn("error", self.change("geometry", changes=[first, dict(second, after=bad)]))
+            self.assertEqual(self.widgets()["widgets"][0]["x"], w["x"])
+        self.assertNotIn("error", self.change("geometry", changes=[first]))
+        self.assertEqual(self.stored_widgets()["widgets"][0]["width"], 400)
+        self.assertIn("error", self.change("geometry", changes=[first]))
+
     def test_widget_options_are_checked_and_stored_where_desktop_studio_keeps_them(self):
         clock, system = self.widgets()["widgets"]
         self.assertNotIn("error", self.change("field", id=clock["id"], scope="widget", key="show_seconds", value=True))

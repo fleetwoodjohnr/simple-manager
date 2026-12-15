@@ -126,7 +126,7 @@ def state():
         fields = [{k: v for k, v in f.items() if k not in ("default", "scope")} | {"scope": f["scope"], "value": _read(cfg, w, f)}
                   for f in FIELDS.get(w.type, [])]
         shown.append({"id": w.id, "type": w.type, "title": spec["title"], "enabled": w.enabled, "monitor": w.monitor,
-                      "x": w.x, "y": w.y, "fields": fields})
+                      "x": w.x, "y": w.y, "width": w.width, "height": w.height, "fields": fields})
     style = dict(config.DEFAULT_STYLE) | {k: v for k, v in cfg.style.items() if k in STYLE}
     style["colorful_accents"] = cfg.style.get("colorful_accents", "accent" not in cfg.style)
     return {"widgets": shown, "types": [[t, s["title"]] for t, s in config.WIDGET_TYPES.items()],
@@ -208,6 +208,30 @@ def change(op, params):
             raise ValueError("On or off.")
         w.enabled = params["on"]
         label = config.WIDGET_TYPES[w.type]["title"]
+    elif op == "geometry":
+        # Reloaded above so unrelated settings and live extension edits survive.
+        entries = params["changes"]
+        if not isinstance(entries, list) or not 1 <= len(entries) <= 100:
+            raise ValueError("Choose up to 100 widgets.")
+        seen = set()
+        keys = ("x", "y", "width", "height", "monitor")
+        for entry in entries:
+            w = _widget(cfg, entry["id"])
+            if w.id in seen or entry["before"] != {key: getattr(w, key) for key in keys}:
+                raise ValueError("The layout changed elsewhere. Review it again.")
+            seen.add(w.id)
+            rect = entry["after"]
+            if not isinstance(rect, dict) or set(rect) != set(keys):
+                raise ValueError("Invalid widget layout.")
+            for key, minimum in zip(keys, (0, 0, 160, 90)):
+                if type(rect[key]) is not int or not minimum <= rect[key] <= 65535:
+                    raise ValueError("Invalid widget position or size.")
+                setattr(w, key, rect[key])
+            monitor = rect["monitor"]
+            if monitor != w.monitor and monitor != 0 and monitor not in monitors():
+                raise ValueError("That display is no longer connected.")
+            w.monitor = monitor
+        label = f"{len(entries)} widgets"
     elif op == "monitor":
         w = _widget(cfg, params["id"])
         value = params["value"]

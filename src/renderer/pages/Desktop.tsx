@@ -109,7 +109,7 @@ export function DesktopPage() {
           ) : section === CLIVE ? (
             <ClivePage />
           ) : section === WIDGETS ? (
-            <WidgetsPage />
+            <WidgetsPage grid={Number(s.settings.find(x=>x.id==='desktop.grid')?.value??8)} snap={Number(s.settings.find(x=>x.id==='desktop.snap_distance')?.value??12)} />
           ) : section === RULES ? (
             <WindowRulesPage />
           ) : section === SHORTCUTS ? (

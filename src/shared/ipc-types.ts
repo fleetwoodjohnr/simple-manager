@@ -645,6 +645,7 @@ export type DesktopChange =
   | { op: 'widget-style'; key: string; value: string | number | boolean }
   | { op: 'widget-layout'; action: 'save' | 'use' | 'delete'; name: string }
   | { op: 'widget-edit' }
+  | { op: 'widget-geometry'; changes: { id:string; before:WidgetRect; after:WidgetRect }[] }
 
 export type DesktopOutcome = { ok: true; problems: string[]; clashes?: string[] } | { ok: false; message: string }
 
@@ -662,12 +663,12 @@ export interface WidgetField {
   /** The key of a switch that has to be on for this option to matter. */
   requires?: string
 }
-export interface DesktopWidget {
+export interface WidgetRect { x: number; y: number; width:number; height:number; monitor: number | string }
+export interface DesktopWidget extends WidgetRect {
   id: string
   type: string
   title: string
   enabled: boolean
-  monitor: number | string
   fields: WidgetField[]
 }
 export interface DesktopWidgets {

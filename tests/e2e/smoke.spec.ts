@@ -441,6 +441,19 @@ test('desktop: widgets added, set up, given a place, restyled, arranged and remo
   await card.getByRole('switch', { name: 'Show seconds (Clock)' }).click()
   await expect.poll(() => stored().widgets[0].options.show_seconds).toBe(true)
 
+  const canvas = page.getByRole('region', { name: 'Arrange widgets' })
+  const clock = canvas.getByRole('button', { name: 'Position Clock 1' })
+  const initial = stored().widgets[0]
+  await clock.press('ArrowRight')
+  await clock.press('Shift+ArrowRight')
+  expect(stored().widgets[0]).toEqual(initial)
+  await canvas.getByRole('button', { name: 'Undo' }).click()
+  await canvas.getByRole('button', { name: 'Redo' }).click()
+  await canvas.getByRole('button', { name: 'Apply layout (1)' }).click()
+  await expect.poll(() => stored().widgets[0].x).toBeGreaterThan(initial.x)
+  expect(stored().widgets[0].width).toBeGreaterThan(initial.width)
+  await expect(canvas.getByRole('button', { name: 'Apply layout (0)' })).toBeDisabled()
+
   // a weather widget, a place found and chosen, minutes shown and seconds stored
   await card.getByLabel('Add a widget').selectOption({ label: 'Weather' })
   await expect(summary('Weather')).toBeVisible()

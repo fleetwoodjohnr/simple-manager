@@ -18,7 +18,7 @@ Each row requires implementation, regression tests, integration evidence and use
 |---|---|---|
 | M7.1 | Interactive desktop canvas over registry | Partial, draft review and readback passed private desktop test, multi-monitor and crash recovery pending |
 | M7.2 | Reusable graphical setting previews over M7.1 | Partial, scene and preset thumbnails, physical display tests pending |
-| M7.3 | Widget editor and background providers | Partial, verify placement and rendering after UI exit |
+| M7.3 | Widget editor and background providers | Partial, placement and resize passed keyboard UI and stale batch tests. Verify physical monitors and closed UI |
 | M7.4 | Wallpaper gallery and slideshow | Selected-picture thumbnails implemented, needs daemon and monitor tests |
 | M7.5 | Native panels and docks | Partial, verify supported interfaces |
 | M7.6 | Window rules and workspaces | Partial, graphical editing and conflicts |
