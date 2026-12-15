@@ -16,7 +16,7 @@ Adapted from Fedora Firewall GUI's firewall-gui-helper (5307b4d), and it keeps t
 
 The app checks PROTOCOL_VERSION and asks the user to update the package on a mismatch.
 
-Verbs: version | nft-state | dns-level LEVEL | local-names on|off | crypto-level LEVEL | adopt-firewall-gui
+Verbs: version | nft-state | dns-level LEVEL | local-names on|off | crypto-level LEVEL | adopt-firewall-gui | ssh-server on|off
 LEVEL: off | basic | balanced | strict
 """
 import json
@@ -27,7 +27,7 @@ import subprocess
 import sys
 import tempfile
 
-PROTOCOL_VERSION = 2
+PROTOCOL_VERSION = 3
 
 ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C.UTF-8"}
 NFT = next((p for p in ("/usr/sbin/nft", "/sbin/nft", "/usr/bin/nft") if os.access(p, os.X_OK)), None)
@@ -538,7 +538,44 @@ def adopt_firewall_gui():
     return {"adopted": state, "removed": [FFGUI[k] for k in present], "resolved": after}
 
 
-VERBS = {"version": None, "nft-state": None, "dns-level": LEVELS, "local-names": ("on", "off"), "crypto-level": LEVELS, "adopt-firewall-gui": None}
+# sshd on Fedora, RHEL, Arch and SUSE; ssh on Debian and Ubuntu, where a socket may start it
+SSH_UNITS = ("sshd.service", "ssh.service", "sshd.socket", "ssh.socket")
+
+
+def ssh_units(systemctl):
+    """The installed SSH server units under systemd's own names (an alias answers as the real one): whether each runs or
+    starts with the computer."""
+    r = run([systemctl, "show", "--no-pager", "-p", "Id,LoadState,ActiveState,UnitFileState", "--", *SSH_UNITS])
+    if r.returncode:
+        raise Refused(f"systemd couldn't be asked: {r.stderr.strip()[-300:]}")
+    units = {}
+    for block in r.stdout.split("\n\n"):
+        p = dict(line.split("=", 1) for line in block.splitlines() if "=" in line)
+        if p.get("LoadState") == "loaded" and p.get("Id") in SSH_UNITS:
+            units[p["Id"]] = p.get("ActiveState") not in ("inactive", "failed") or p.get("UnitFileState", "").startswith("enabled")
+    return units
+
+
+def ssh_server(on):
+    """The SSH server on (running, and started with the computer) or off (neither, sockets included)."""
+    systemctl = tool("systemctl")
+    if not systemctl:
+        raise Refused("systemd isn't here")
+    units = ssh_units(systemctl)
+    service = next((u for u in units if u.endswith(".service")), None)
+    if not service:
+        raise Refused("no SSH server is installed")
+    targets = [service] if on else [u for u, used in units.items() if used]
+    if targets:
+        r = run([systemctl, "enable" if on else "disable", "--now", "--", *targets])
+        if r.returncode:
+            raise Refused(f"systemctl: {r.stderr.strip()[-300:]}")
+    if not on and any(ssh_units(systemctl).values()):
+        raise Refused("the SSH server still runs or still starts with the computer")
+    return {"on": on, "units": targets}
+
+
+VERBS = {"version": None, "ssh-server": ("on", "off"), "nft-state": None, "dns-level": LEVELS, "local-names": ("on", "off"), "crypto-level": LEVELS, "adopt-firewall-gui": None}
 
 def main(argv):
     verb = argv[1] if len(argv) > 1 else None
@@ -554,6 +591,8 @@ def main(argv):
         return fail("this verb runs through pkexec")
     os.umask(0o022)
     try:
+        if verb == "ssh-server":
+            return emit({"protocol": PROTOCOL_VERSION, **ssh_server(argv[2] == "on")})
         if verb == "nft-state":
             return emit({"protocol": PROTOCOL_VERSION, **nft_state()})
         if verb == "dns-level":

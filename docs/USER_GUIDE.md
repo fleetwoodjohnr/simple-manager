@@ -35,9 +35,25 @@ Removal is refused, with the reason, when the package manager won't do it (for e
 
 **Sandbox permissions** (Flatpaks): what the app may reach outside its sandbox, in plain words (Advanced mode adds Flatpak's own names). **Take away** removes one, **Give back** returns one you took away, and **Undo all my changes** removes your overrides for that app. Changes are your own (`flatpak override --user`), affect only you, and apply the next time the app starts. Simple Manager never gives an app more than it came with.
 
-**Open With → Simple Manager** (rpm and deb): right-click an .rpm, .deb or AppImage file in Files and choose Open With → Simple Manager. The file opens in the install review with its checks; nothing is installed until you choose **Install**, and package files ask for your administrator password.
+**Open With → Simple Manager** (rpm and deb): right-click an .rpm, .deb or AppImage file in Files and choose Open With → Simple Manager. An .rpm or .deb that only installs or updates goes straight to your system's password prompt; closing the prompt installs nothing. One that would remove or downgrade packages stops at the review, with the reason. An AppImage opens in the review, and nothing happens until you choose **Install**. To make Simple Manager the default for a file type, tick **Always use for this file type** in that dialog.
 
 Apps installed by hand (a program in a folder, a source checkout) can't be removed from here: there is no package manager to ask what they own. Simple Manager says so instead of guessing.
+
+## Firewall
+
+With firewalld (Fedora and others) and an installed package (rpm, deb), a zone is a firewall profile: what other computers may connect to on the networks in it.
+
+- **Firewall profile (zone)**: pick one. Each service says what it is, how risky it is, and whether a program on this computer is using it; **Should I turn this on?** gives advice. The switch turns it on or off.
+  - **On** shows what's on, **Common** adds the usual ones, **All** shows every service firewalld knows. **Search** finds one by name or purpose.
+  - **Ports opened by number** lists the rest, with their usual names. **Open a port…** adds one.
+- **Networks**: every saved network with its zone; **Change zone…** moves one, connected or not.
+- **Default zone**: for networks without a zone of their own. **Change…** to pick another.
+
+Each change is reviewed first. One that could cut a connection you're using goes back after 60 seconds unless you keep it, and **Changes made here** restores it later. Creating zones and editing rich rules isn't here yet.
+
+## SSH server
+
+**Security Center → SSH server** (rpm, deb) is the switch for other computers signing in to this one. Off stops the server and keeps it from starting with the computer; sessions already signed in stay. It asks for your administrator password, and can't be used from a remote session.
 
 ## VPN
 

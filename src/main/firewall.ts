@@ -23,7 +23,9 @@ export function toFirewallDetails(raw: unknown): FirewallDetails {
       label: typeof v.label === 'string' ? v.label : name,
       summary: typeof v.summary === 'string' ? v.summary : '',
       risk: v.risk === 'low' || v.risk === 'high' ? v.risk : 'medium',
-      ports: Array.isArray(v.ports) ? strs(v.ports) : null
+      ports: Array.isArray(v.ports) ? strs(v.ports) : null,
+      advice: typeof v.advice === 'string' ? v.advice : '',
+      common: v.common === true
     }
   }
   const connections = Array.isArray(r.connections)
@@ -38,7 +40,8 @@ export function toFirewallDetails(raw: unknown): FirewallDetails {
     logDenied: typeof r.log_denied === 'string' ? r.log_denied : null,
     services,
     connections,
-    otherZones
+    otherZones,
+    portNames: Object.fromEntries(Object.entries((r.port_names ?? {}) as Record<string, unknown>).filter((e): e is [string, string] => typeof e[1] === 'string'))
   }
 }
 
@@ -363,7 +366,7 @@ export async function networkZone(req: unknown): Promise<SecurityOutcome> {
   if (why) return refuse(why)
   const d = await details()
   const conn = d?.ok ? d.value.connections?.find((c) => c.uuid === r.uuid) : undefined
-  if (!conn) return refuse('That network isn’t connected now.')
+  if (!conn) return refuse('That network isn’t saved on this computer any more.')
   const label = `Put “${conn.name}” in ${r.zone ? `zone “${r.zone}”` : 'the default zone'}`
   let res: { changed: boolean; partial: boolean; previous?: unknown; problem?: unknown }
   try {
@@ -378,6 +381,26 @@ export async function networkZone(req: unknown): Promise<SecurityOutcome> {
   activity.record('firewall', label, note ? 'info' : 'ok', note ?? `Was ${previous ? `“${previous}”` : 'the default zone'}.`)
   // The sidecar refuses to change a zone it couldn't put back, so previous is known
   if (previous === null) return { ok: true, value: null }
-  const c = await changes.record({ module: 'firewall', key: `network:${r.uuid}`, title: `${conn.name} (${conn.device})`, label, note }, { kind: 'network-zone', uuid: r.uuid, zone: previous }, 60)
+  // A network that isn't connected has no connection to cut, so it doesn't revert by itself
+  const c = await changes.record({ module: 'firewall', key: `network:${r.uuid}`, title: conn.device ? `${conn.name} (${conn.device})` : conn.name, label, note }, { kind: 'network-zone', uuid: r.uuid, zone: previous }, conn.device ? 60 : undefined)
+  return { ok: true, value: c }
+}
+
+/** The zone for networks without one of their own. It reverts after 60 s unless kept: it may cut the connection in use. */
+export async function defaultZone(zone: unknown): Promise<SecurityOutcome> {
+  if (typeof zone !== 'string' || !changes.NAME.test(zone)) return refuse('That isn’t a change Simple Manager makes.')
+  const why = await mayChange()
+  if (why) return refuse(why)
+  const label = `Make “${zone}” the default zone`
+  let res: { changed: boolean; previous?: unknown }
+  try {
+    res = await call('firewall.default_zone', { zone }, 180_000)
+  } catch (e) {
+    activity.record('firewall', label, changes.outcome(e), (e as Error).message)
+    return changes.failed(e)
+  }
+  if (!res.changed || typeof res.previous !== 'string' || !changes.NAME.test(res.previous)) return { ok: true, value: null }
+  activity.record('firewall', label, 'ok', `Was “${res.previous}”.`)
+  const c = await changes.record({ module: 'firewall', key: 'default-zone', title: 'Default zone', label }, { kind: 'default-zone', zone: res.previous }, 60)
   return { ok: true, value: c }
 }

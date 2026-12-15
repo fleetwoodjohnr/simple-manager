@@ -11,6 +11,7 @@ import { checkForUpdates, installIfRequested, scheduleUpdateCheck } from './upda
 import * as changes from './changes'
 import * as dns from './dns'
 import * as vpn from './vpn'
+import * as ssh from './ssh'
 import * as privacy from './privacy'
 import * as hardware from './hardware'
 import * as performance from './performance'
@@ -151,8 +152,11 @@ function registerIpc() {
   handle('firewall:panic', (_e, on: unknown) => firewall.panic(on))
   handle('firewall:shield', (_e, on: unknown) => firewall.setShield(on))
   handle('firewall:networkZone', (_e, c: unknown) => firewall.networkZone(c))
+  handle('firewall:defaultZone', (_e, z: unknown) => firewall.defaultZone(z))
   handle('dns:status', () => dns.status())
   handle('dns:setProvider', (_e, c: unknown) => dns.setProvider(c))
+  handle('ssh:status', () => ssh.status())
+  handle('ssh:set', (_e, on: unknown) => ssh.set(on))
   handle('vpn:status', () => vpn.status())
   handle('vpn:lookup', () => vpn.lookup())
   handle('vpn:act', (_e, r: unknown) => vpn.act(r))

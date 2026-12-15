@@ -1,24 +1,27 @@
 // simple-manager-helper (Linux, root through pkexec): fixed verbs only (packaging/helper, docs/PRIVILEGE_MODEL.md).
+import { promises as fs } from 'node:fs'
 import { run, systemTool } from './exec'
 import { HELPER_PATH } from './platform/detect'
 
-export const HELPER_PROTOCOL = 2
-export type HelperVerb = 'nft-state' | 'dns-level' | 'local-names' | 'crypto-level' | 'adopt-firewall-gui'
+export const HELPER_PROTOCOL = 3
+export type HelperVerb = 'nft-state' | 'dns-level' | 'local-names' | 'crypto-level' | 'adopt-firewall-gui' | 'ssh-server'
 /** The only arguments each verb takes; the helper checks them again. */
 const ARGS: Record<HelperVerb, readonly string[] | null> = {
   'nft-state': null,
   'dns-level': ['off', 'basic', 'balanced', 'strict'],
   'local-names': ['on', 'off'],
   'crypto-level': ['off', 'basic', 'balanced', 'strict'],
-  'adopt-firewall-gui': null
+  'adopt-firewall-gui': null,
+  'ssh-server': ['on', 'off']
 }
 
 export type HelperResult = { ok: true; value: Record<string, unknown> } | { ok: false; cancelled: boolean; message: string }
 
 /** pkexec exit codes: 126 the user dismissed the password prompt, 127 not authorized. */
-export function parseHelperOutput(code: number | null, stdout: string): HelperResult {
+export function parseHelperOutput(code: number | null, stdout: string, stderr = ''): HelperResult {
   if (code === 126) return { ok: false, cancelled: true, message: 'The password prompt was closed, so nothing was checked.' }
-  if (code === 127) return { ok: false, cancelled: false, message: 'Your account is not allowed to do this. Ask an administrator.' }
+  // 127 is also pkexec failing for another reason, which it says
+  if (code === 127) return { ok: false, cancelled: false, message: !stderr.trim() || /not authorized/i.test(stderr) ? 'Your account is not allowed to do this. Ask an administrator.' : stderr.trim().slice(-300) }
   let out: unknown
   try {
     out = JSON.parse(stdout.trim().split('\n').pop() ?? '')
@@ -33,14 +36,23 @@ export function parseHelperOutput(code: number | null, stdout: string): HelperRe
   return { ok: true, value: o }
 }
 
+/** The command that runs pkexec. Electron's app.relaunch() (how 0.6.1 restarted after updating itself) leaves "no new
+ * privileges" set on the new copy, under which pkexec can't become root: the user's service manager, which doesn't have
+ * it, then runs pkexec for us. */
+export function elevation(pkexec: string, args: string[], status: string, systemdRun: string | null): [string, string[]] | null {
+  if (!/^NoNewPrivs:\s*1$/m.test(status)) return [pkexec, args]
+  return systemdRun ? [systemdRun, ['--user', '--quiet', '--collect', '--pipe', '--wait', '--', pkexec, ...args]] : null
+}
+
 /** Runs one verb as root. The caller has already checked that this install may (install.privileged). */
 export async function runHelper(verb: HelperVerb, arg?: string): Promise<HelperResult> {
   const allowed = ARGS[verb]
   if (allowed === undefined || (allowed ? !arg || !allowed.includes(arg) : arg !== undefined)) return { ok: false, cancelled: false, message: 'That isn’t something the administrator helper does.' }
   const pkexec = systemTool('pkexec')
   if (!pkexec) return { ok: false, cancelled: false, message: 'pkexec (polkit) is not installed.' }
-  // Two minutes: the user is typing a password.
   // Three minutes: the user is typing a password, then services restart
-  const r = await run(pkexec, [HELPER_PATH, verb, ...(arg ? [arg] : [])], { timeoutMs: 180_000, maxBytes: 1024 * 1024 })
-  return parseHelperOutput(r.code, r.stdout)
+  const how = elevation(pkexec, [HELPER_PATH, verb, ...(arg ? [arg] : [])], await fs.readFile('/proc/self/status', 'utf8').catch(() => ''), systemTool('systemd-run'))
+  if (!how) return { ok: false, cancelled: false, message: 'Quit Simple Manager and open it again: as it was restarted, it can’t ask for administrator rights.' }
+  const r = await run(...how, { timeoutMs: 180_000, maxBytes: 1024 * 1024 })
+  return parseHelperOutput(r.code, r.stdout, r.stderr)
 }

@@ -24,7 +24,8 @@ Legend: **✅ Implemented** (tested on that platform) · **🧪 Implemented, CI-
 | Security Center: read-only checks | ✅ firewalld zones and SSH (Fedora Firewall GUI's rules), SELinux/AppArmor, Secure Boot, LUKS (and every drive's partitions: encrypted, unlocked, mounted), screen lock (GNOME), automatic updates (dnf, apt) | 🧪 firewall on/off only | 🧪 firewall on/off only |
 | Security Center: fixes | ✅ ports 1025–65535, Samba client, firewall logging (rpm/deb); GNOME blank delay and screen lock | ⬜ M5 | ⬜ M5 |
 | Firewall page: read-only | ✅ firewalld zones per connection; listening programs and whether other computers can reach them (`ss`, `ip`); refused connections in the last 24 h (journal, when logging is on and you may read it) 👁 | ⬜ M5 | ⬜ M5 |
-| Firewall page: changes | ✅ firewalld: allow or stop allowing a service or port in a zone, panic mode, a zone per network (NetworkManager) (rpm/deb) | ⬜ M5 | ⬜ M5 |
+| Firewall page: changes | ✅ firewalld: allow or stop allowing a service or port in a zone, panic mode, a zone per saved network (NetworkManager), zones no network uses, the default zone (rpm/deb) | ⬜ M5 | ⬜ M5 |
+| SSH server on or off | ✅ systemd, sockets included (rpm/deb) | ⬜ | ⬜ |
 | Firewall shield in the top bar | ✅ GNOME 50/51 with firewalld (rpm, deb): extension tested in a headless GNOME Shell | — | — |
 | Security Center → VPN | ✅ Proton VPN (state, connect, disconnect, sign out), NetworkManager VPNs (connect, disconnect), leftover kill switch removal, leak and encrypted-DNS checks, lookup test 🧪 (NetworkManager parts tested in a container; Proton actions not run against a real account) | ⬜ | ⬜ |
 | Network & Internet, DNS: read-only | ✅ systemd-resolved (servers per interface, DNS over TLS, DNSSEC, how /etc/resolv.conf uses it), NetworkManager's per-network DNS, the DNS protection level 👁 | ⬜ M5 | ⬜ M5 |

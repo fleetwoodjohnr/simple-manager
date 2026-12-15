@@ -3,9 +3,10 @@ import { Loader2, RefreshCw } from 'lucide-react'
 import type { FirewallDetails, FirewallPage as Page, FirewallZone, ListeningSocket, ZoneChange } from '../../shared/ipc-types'
 import { Btn, Card, Field, Modal, PageHeader, Segmented, StatusChip, Switch, cx, inputCls } from '../ui'
 import { useChanges } from './changes'
+import { ZoneEditor, type ZoneEdit } from './ZoneEditor'
 
 /** What a review is about: a service or port in a zone, panic mode, or a network's zone. */
-type Review = { kind: 'remove'; change: ZoneChange; what: string } | { kind: 'add'; zone: string } | { kind: 'panic' } | { kind: 'network'; uuid: string; name: string; from: string }
+type Review = ZoneEdit | { kind: 'panic' } | { kind: 'network'; uuid: string; name: string; from: string; active: boolean } | { kind: 'default' }
 const PORT = /^(\d{1,5})(?:-(\d{1,5}))?$/
 const NOT_CHOSEN = '*'
 const NM_ADMIN = 'Needs administrator rights: your system asks for an administrator password, unless it already lets you change network settings (Fedora lets administrators at the computer do so without one).'
@@ -68,89 +69,12 @@ function Sockets({ label, rows }: { label: string; rows: ListeningSocket[] }) {
   )
 }
 
-function Zone({ name, z, d, edit }: { name: string; z: FirewallZone; d: FirewallDetails; edit: ((r: Review) => void) | null }) {
-  const used = [
-    ...z.interfaces.map((i) => {
-      const c = d.connections?.find((x) => x.device === i)
-      return c ? `${c.name} (${TYPES[c.type] ?? c.type}, ${i})` : i
-    }),
-    ...z.sources.map((s) => `connections from ${s}`)
-  ]
-  const other = [
-    ...z.protocols.map((p) => `all of protocol ${p}`),
-    ...z.sourcePorts.map((p) => `connections from port ${p}`),
-    ...z.forwardPorts.map((p) => `port ${p}, forwarded elsewhere`)
-  ]
-  return (
-    <Card title={`Zone “${name}”`} className="mb-3">
-      <p className="text-[12.5px] leading-relaxed text-text-2">
-        {z.trust && <b className="font-medium text-text">{z.trust}. </b>}
-        {z.description}
-      </p>
-      <p className="mt-2 text-[12.5px]">
-        <span className="text-text-3">Used by: </span>
-        {used.join(', ') || 'nothing right now'}
-        {name === d.defaultZone && ' · the default zone for networks without one of their own'}
-      </p>
-      <h3 className="mt-3 text-[12px] font-semibold text-text-3">Lets in</h3>
-      {z.target === 'ACCEPT' ? (
-        <p className="mt-1 text-[12.5px]">Every incoming connection: this zone’s target accepts everything.</p>
-      ) : (
-        <ul aria-label={`What zone “${name}” lets in`} className="mt-1 flex flex-col gap-1.5 text-[12.5px]">
-          {z.services.map((n) => {
-            const s = d.services[n]
-            return (
-              <li key={n} className="flex items-start gap-3">
-                <span className="min-w-0 flex-1">
-                  <b className="font-medium">{s?.label ?? n}</b> <span className="text-text-3">({s?.ports ? s.ports.join(', ') || 'no fixed ports' : 'its ports couldn’t be read'})</span>
-                  {s?.summary && <span className="block text-text-2">{s.summary}</span>}
-                </span>
-                {edit && (
-                  <Btn size="sm" aria-label={`Stop allowing ${s?.label ?? n} in “${name}”…`} onClick={() => edit({ kind: 'remove', change: { zone: name, op: 'remove', service: n }, what: s?.label ?? n })}>
-                    Stop allowing…
-                  </Btn>
-                )}
-              </li>
-            )
-          })}
-          {z.ports.map((p) => (
-            <li key={p} className="flex items-start gap-3">
-              <b className="min-w-0 flex-1 font-medium">Port {p}</b>
-              {edit && (
-                <Btn size="sm" aria-label={`Stop allowing port ${p} in “${name}”…`} onClick={() => edit({ kind: 'remove', change: { zone: name, op: 'remove', port: p }, what: `port ${p}` })}>
-                  Stop allowing…
-                </Btn>
-              )}
-            </li>
-          ))}
-          {other.map((o) => (
-            <li key={o}>{o.charAt(0).toUpperCase() + o.slice(1)}</li>
-          ))}
-          {!z.services.length && !z.ports.length && !other.length && <li className="text-text-2">Nothing it lists: other computers can’t start connections to this one.</li>}
-        </ul>
-      )}
-      {edit && z.target !== 'ACCEPT' && (
-        <Btn size="sm" className="mt-2" onClick={() => edit({ kind: 'add', zone: name })}>
-          Allow a service or port…
-        </Btn>
-      )}
-      {z.richRules > 0 && (
-        <p className="mt-2 text-[12px] text-text-3">
-          Also {z.richRules} rich {z.richRules === 1 ? 'rule' : 'rules'}, which Simple Manager doesn’t describe yet: what they let in isn’t counted above.
-        </p>
-      )}
-    </Card>
-  )
-}
-
 export function FirewallPage() {
   const [page, setPage] = useState<Page | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   const [review, setReview] = useState<Review | null>(null)
-  const [kind, setKind] = useState<'service' | 'port'>('service')
-  const [service, setService] = useState('')
   const [port, setPort] = useState('')
   const [proto, setProto] = useState('tcp')
   const [zone, setZone] = useState(NOT_CHOSEN)
@@ -172,16 +96,18 @@ export function FirewallPage() {
   const { working, act, view, list } = useChanges({ changes: page?.changes ?? [], load, busy, settled: () => setReview(null) })
 
   const d = page?.details?.ok ? page.details.value : null
-  const edit = d && page && !page.unavailable ? (r: Review) => (setReview(r), setService(''), setPort(''), setKind('service'), setZone(NOT_CHOSEN)) : null
+  const edit = d && page && !page.unavailable ? (r: Review) => (setReview(r), setPort(''), setZone(NOT_CHOSEN)) : null
   const m = PORT.exec(port.trim())
   const portOk = !!m && Number(m[1]) >= 1 && Number(m[1]) <= Number(m[2] ?? m[1]) && Number(m[2] ?? m[1]) <= 65535
   const nets = d?.connections?.filter((c) => c.type !== 'loopback') ?? []
   const allZones = d ? { ...d.otherZones, ...d.zones } : {}
-  const adding: ZoneChange | null = review?.kind === 'add' ? (kind === 'service' ? (service ? { zone: review.zone, op: 'add', service } : null) : portOk ? { zone: review.zone, op: 'add', port: `${port.trim()}/${proto}` } : null) : null
+  const adding: ZoneChange | null = review?.kind !== 'add' ? null : review.service ? { zone: review.zone, op: 'add', service: review.service } : portOk ? { zone: review.zone, op: 'add', port: `${port.trim()}/${proto}` } : null
+  // The service a switch is turning on, described in the review
+  const on = review?.kind === 'add' && review.service ? (d?.services[review.service] ?? null) : null
+  const onLabel = review?.kind === 'add' && review.service ? (on?.label ?? page?.allServices.find((x) => x.name === review.service)?.label ?? review.service) : ''
   // What the review names: the programs other computers reach this way now
   const via = review?.kind === 'remove' ? `zone “${review.change.zone}” allows ${review.change.port ? `port ${review.change.port}` : review.what}` : ''
   const cut = via ? (page?.listening.ok ? page.listening.value : []).filter((s) => s.reach === 'open' && [';', '.', ' (from'].some((end) => s.why.includes(via + end))) : []
-  const zones = d ? Object.entries(d.zones).sort(([a], [b]) => (a === d.defaultZone ? -1 : b === d.defaultZone ? 1 : a.localeCompare(b))) : []
   const events = page?.events?.ok ? page.events.value : null
   const covered = events ? (events.limited ? 24 - Math.max(0, events.hourly.findIndex((n) => n > 0)) : 24) : 0
 
@@ -252,18 +178,26 @@ export function FirewallPage() {
                 {d.logDenied === null ? 'Not read' : (LOG[d.logDenied] ?? d.logDenied)}
               </Row>
               <Row name="Default zone" detail="For networks that aren’t given a zone of their own.">
-                {d.defaultZone}
+                <span className="inline-flex items-center gap-2">
+                  {d.defaultZone}
+                  {edit && (
+                    <Btn size="sm" aria-label="Change the default zone…" onClick={() => edit({ kind: 'default' })}>
+                      Change…
+                    </Btn>
+                  )}
+                </span>
               </Row>
             </Card>
           )}
           {d && nets.length > 0 && (
             <Card title="Networks" className="mb-3">
+              <p className="text-[12px] text-text-3">Each saved network’s firewall profile (zone), whether you’re connected to it or not.</p>
               {nets.map((c) => (
-                <Row key={c.uuid ?? c.device} name={c.name} detail={`${TYPES[c.type] ?? c.type}, ${c.device}`}>
+                <Row key={c.uuid ?? c.device} name={c.name} detail={`${TYPES[c.type] ?? c.type}, ${c.device || 'not connected'}`}>
                   <span className="inline-flex items-center gap-2">
                     {c.zone === null ? 'Zone not read' : c.zone ? `Zone “${c.zone}”` : `The default zone (“${d.defaultZone}”)`}
                     {edit && c.uuid && c.zone !== null && (
-                      <Btn size="sm" aria-label={`Change the zone of “${c.name}”…`} onClick={() => edit({ kind: 'network', uuid: c.uuid!, name: c.name, from: c.zone! })}>
+                      <Btn size="sm" aria-label={`Change zone of “${c.name}”…`} onClick={() => edit({ kind: 'network', uuid: c.uuid!, name: c.name, from: c.zone!, active: !!c.device })}>
                         Change zone…
                       </Btn>
                     )}
@@ -273,7 +207,7 @@ export function FirewallPage() {
             </Card>
           )}
           {d && page.unavailable && <p className="mb-3 text-[12.5px] text-text-3">Simple Manager can’t change the firewall from here. {page.unavailable}</p>}
-          {zones.map(([name, z]) => d && <Zone key={name} name={name} z={z} d={d} edit={edit} />)}
+          {d && <ZoneEditor d={d} listening={page.listening.ok ? page.listening.value : null} allServices={page.allServices} edit={edit} />}
           {list}
           <Card title="Programs waiting for connections" className="mb-3">
             {!page.listening.ok ? (
@@ -329,7 +263,7 @@ export function FirewallPage() {
           )}
           <Card title="Not here yet" className="mb-3">
             <p className="text-[12.5px] leading-relaxed text-text-2">
-              Zones that aren’t in use; rich rules, IP restrictions and outbound rules; temporary rules; rule import and export; UFW, nftables, Windows and macOS firewalls.
+              Creating or deleting zones; rich rules, IP restrictions and outbound rules; temporary rules; rule import and export; UFW, nftables, Windows and macOS firewalls.
             </p>
           </Card>
         </>
@@ -337,8 +271,8 @@ export function FirewallPage() {
       <Modal
         open={!!review}
         onOpenChange={(o) => !o && !working && setReview(null)}
-        title={review?.kind === 'panic' ? 'Block all network traffic' : review?.kind === 'add' ? `Allow a service or port in “${review.zone}”` : review?.kind === 'network' ? `Change the zone of “${review.name}”` : review ? `Stop allowing ${review.what} in “${review.change.zone}”` : ''}
-        description={review?.kind === 'panic' ? 'firewalld’s panic mode' : review?.kind === 'network' ? 'Saved with the network' : 'Now and after restarts'}
+        title={review?.kind === 'default' ? 'Change the default zone' : review?.kind === 'panic' ? 'Block all network traffic' : review?.kind === 'add' ? (review.service ? `Allow ${onLabel} in “${review.zone}”` : `Open a port in “${review.zone}”`) : review?.kind === 'network' ? `Change the zone of “${review.name}”` : review ? `Stop allowing ${review.what} in “${review.change.zone}”` : ''}
+        description={review?.kind === 'default' ? 'Now and after restarts' : review?.kind === 'panic' ? 'firewalld’s panic mode' : review?.kind === 'network' ? 'Saved with the network' : 'Now and after restarts'}
         width={540}
         footer={
           <>
@@ -347,62 +281,52 @@ export function FirewallPage() {
             </Btn>
             <Btn
               variant="primary"
-              disabled={working || (review?.kind === 'add' && !adding) || (review?.kind === 'network' && zone === NOT_CHOSEN)}
+              disabled={working || (review?.kind === 'add' && !adding) || ((review?.kind === 'network' || review?.kind === 'default') && zone === NOT_CHOSEN)}
               onClick={() => {
                 if (review?.kind === 'panic') void act(window.simpleManager.firewallPanic(true), (c) => (c ? 'Panic mode is on: all network traffic is blocked.' : 'Panic mode was already on.'))
                 else if (review?.kind === 'remove') void act(window.simpleManager.firewallChange(review.change), (c) => (c ? `Done: ${c.label}.${c.note ? ` ${c.note}` : ''}` : 'Nothing needed changing: it wasn’t allowed.'))
+                else if (review?.kind === 'default') void act(window.simpleManager.firewallDefaultZone(zone), (c) => (c ? `Done: ${c.label}.` : 'Nothing needed changing: it’s already the default.'))
                 else if (review?.kind === 'network') void act(window.simpleManager.firewallNetworkZone({ uuid: review.uuid, zone }), (c) => (c ? `Done: ${c.label}.${c.note ? ` ${c.note}` : ''}` : 'Nothing needed changing: it was already in that zone.'))
                 else if (adding) void act(window.simpleManager.firewallChange(adding), (c) => (c ? `Done: ${c.label}.${c.note ? ` ${c.note}` : ''}` : 'Nothing needed changing: it was already allowed.'))
               }}
             >
               {working && <Loader2 className="size-3.5 animate-spin" />}
-              {working ? 'Changing…' : review?.kind === 'panic' ? 'Block all traffic' : review?.kind === 'add' ? 'Allow' : review?.kind === 'network' ? 'Change zone' : 'Stop allowing'}
+              {working ? 'Changing…' : review?.kind === 'panic' ? 'Block all traffic' : review?.kind === 'add' ? 'Allow' : review?.kind === 'network' ? 'Change zone' : review?.kind === 'default' ? 'Make default' : 'Stop allowing'}
             </Btn>
           </>
         }
       >
-        {review?.kind === 'add' && (
-          <div className="mb-3 flex flex-col gap-3">
-            <Segmented label="Allow" value={kind} onChange={setKind} options={[{ value: 'service', label: 'A service' }, { value: 'port', label: 'A port' }]} />
-            {kind === 'service' ? (
-              <Field label="Service" hint="The services firewalld defines, each with its own ports.">
-                <select className={inputCls} value={service} onChange={(e) => setService(e.target.value)}>
-                  <option value="">Choose a service</option>
-                  {page?.allServices.map((x) => (
-                    <option key={x.name} value={x.name}>
-                      {x.label === x.name ? x.name : `${x.label} (${x.name})`}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-            ) : (
-              <div className="flex gap-2">
-                <Field label="Port or range" hint={port && !portOk ? 'A number from 1 to 65535, or a range such as 8000-8010.' : 'Such as 8443, or 8000-8010.'}>
-                  <input className={inputCls} value={port} onChange={(e) => setPort(e.target.value)} inputMode="numeric" />
-                </Field>
-                <Field label="Protocol">
-                  <select className={inputCls} value={proto} onChange={(e) => setProto(e.target.value)}>
-                    {['tcp', 'udp', 'sctp', 'dccp'].map((p) => (
-                      <option key={p} value={p}>
-                        {p.toUpperCase()}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
-              </div>
-            )}
+        {review?.kind === 'add' && review.service && (
+          <p className="mb-3 text-[12.5px] leading-relaxed">
+            {on?.summary} {on?.advice && <span className="mt-1 block text-text-2">{on.advice}</span>}
+          </p>
+        )}
+        {review?.kind === 'add' && !review.service && (
+          <div className="mb-3 flex gap-2">
+            <Field label="Port or range" hint={port && !portOk ? 'A number from 1 to 65535, or a range such as 8000-8010.' : 'Such as 8443, or 8000-8010.'}>
+              <input className={inputCls} value={port} onChange={(e) => setPort(e.target.value)} inputMode="numeric" />
+            </Field>
+            <Field label="Protocol" hint="TCP unless the program says UDP.">
+              <select className={inputCls} value={proto} onChange={(e) => setProto(e.target.value)}>
+                {['tcp', 'udp', 'sctp', 'dccp'].map((p) => (
+                  <option key={p} value={p}>
+                    {p.toUpperCase()}
+                  </option>
+                ))}
+              </select>
+            </Field>
           </div>
         )}
-        {review?.kind === 'network' && d && (
+        {(review?.kind === 'network' || review?.kind === 'default') && d && (
           <div className="mb-3">
             <Field label="Zone" hint="The zones firewalld has, with how much each trusts the network.">
               <select className={inputCls} value={zone} onChange={(e) => setZone(e.target.value)}>
                 <option value={NOT_CHOSEN} disabled>
                   Choose a zone
                 </option>
-                {review.from !== '' && <option value="">The default zone (“{d.defaultZone}”)</option>}
+                {review.kind === 'network' && review.from !== '' && <option value="">The default zone (“{d.defaultZone}”)</option>}
                 {Object.keys(allZones)
-                  .filter((n) => n !== review.from)
+                  .filter((n) => n !== (review.kind === 'network' ? review.from : d.defaultZone))
                   .sort((a, b) => a.localeCompare(b))
                   .map((n) => (
                     <option key={n} value={n}>
@@ -414,11 +338,11 @@ export function FirewallPage() {
           </div>
         )}
         <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-2 text-[12.5px]">
-          {review?.kind === 'network' && d && (
+          {(review?.kind === 'network' || review?.kind === 'default') && d && (
             <>
               <dt className="text-text-3">Lets in now</dt>
               <dd className="leading-relaxed">
-                “{review.from || d.defaultZone}”: {lets(allZones[review.from || d.defaultZone], d)}
+                “{(review.kind === 'network' && review.from) || d.defaultZone}”: {lets(allZones[(review.kind === 'network' && review.from) || d.defaultZone], d)}
               </dd>
               {zone !== NOT_CHOSEN && (
                 <>
@@ -433,7 +357,9 @@ export function FirewallPage() {
           )}
           <dt className="text-text-3">What changes</dt>
           <dd className="leading-relaxed">
-            {review?.kind === 'network'
+            {review?.kind === 'default'
+              ? 'Networks without a zone of their own get what the new zone lets in instead, including ones you join for the first time.'
+              : review?.kind === 'network'
               ? `Other computers on “${review.name}” get what the new zone lets in instead, now and whenever this computer joins that network.`
               : review?.kind === 'panic'
               ? 'Every packet in and out is dropped: all connections stop, including downloads, remote sessions and Simple Manager’s update checks.'
@@ -449,8 +375,10 @@ export function FirewallPage() {
           )}
           <dt className="text-text-3">Undo</dt>
           <dd className="leading-relaxed">
-            {review?.kind === 'network'
+            {review?.kind === 'default' || (review?.kind === 'network' && review.active)
               ? 'It goes back by itself after 60 seconds unless you keep it, in case the new zone cuts a connection you’re using. Later, Restore under “Changes made here”.'
+              : review?.kind === 'network'
+              ? 'Restore under “Changes made here”.'
               : review?.kind === 'panic'
               ? 'It turns itself off after 60 seconds unless you keep it, in case it cut you off while sharing this screen. Later, turn it off here; it also ends when firewalld or the computer restarts. Not from a remote login session: it would cut you off.'
               : review?.kind === 'remove'

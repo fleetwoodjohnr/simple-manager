@@ -37,7 +37,11 @@ test('firewall: what each zone lets in and which programs other computers can re
   const data = await page.evaluate(() => window.simpleManager.firewallPage())
   const seen = JSON.stringify({ platform: process.platform, details: data.details, listening: data.listening.ok ? data.listening.value.length : data.listening, events: data.events })
   if (data.details?.ok) {
-    for (const zone of Object.keys(data.details.value.zones)) await expect(page.getByRole('region', { name: `Zone “${zone}”` }), seen).toBeVisible()
+    // one editor, any zone picked in it
+    for (const zone of [...Object.keys(data.details.value.zones), ...Object.keys(data.details.value.otherZones)]) {
+      await page.getByLabel('Firewall profile (zone)').selectOption(zone)
+      await expect(page.getByRole('region', { name: `Zone “${zone}”` }), seen).toBeVisible()
+    }
     await expect(page.getByRole('region', { name: 'Status' })).toContainText(data.details.value.defaultZone)
   } else await expect(page.getByRole('region', { name: 'firewalld' }), seen).toBeVisible()
   if (process.platform === 'linux') {
@@ -146,6 +150,25 @@ test('network: DNS for one network from a preset, reviewed, kept and restored (s
   await page.getByRole('button', { name: 'Restore: Use Quad9 for DNS on “Home Wi-Fi”, always encrypted' }).click()
   await expect(page.getByRole('status', { name: 'Result' })).toContainText('Restored what')
   expect(await app.evaluate(() => (globalThis as unknown as { sm: { calls: string[] } }).sm.calls)).toEqual(['quad9 true', 'keep d', 'undo d'])
+  await quit(app)
+})
+
+test('ssh: the server’s switch in the Security Center (stand-in handlers: the service is never touched)', async () => {
+  const { app, page } = await launch()
+  await app.evaluate(({ ipcMain }) => {
+    const g = globalThis as unknown as { sm: { on: boolean; calls: boolean[] } }
+    g.sm = { on: true, calls: [] }
+    for (const c of ['ssh:status', 'ssh:set']) ipcMain.removeHandler(c)
+    ipcMain.handle('ssh:status', () => ({ on: g.sm.on, running: g.sm.on, atBoot: g.sm.on, unavailable: null }))
+    ipcMain.handle('ssh:set', (_e, on: boolean) => (g.sm.calls.push(on), (g.sm.on = on), { ok: true, value: null }))
+  })
+  await nav(page, 'Security Center').click()
+  const card = page.getByRole('region', { name: 'SSH server' })
+  await expect(card).toContainText('On: running, and starts with the computer.', { timeout: 60_000 })
+  await card.getByRole('switch', { name: 'SSH server' }).click()
+  await expect(card).toContainText('Off: not running')
+  await expect(page.getByRole('status', { name: 'Result' })).toHaveText('The SSH server is off.')
+  expect(await app.evaluate(() => (globalThis as unknown as { sm: { calls: boolean[] } }).sm.calls)).toEqual([false])
   await quit(app)
 })
 
@@ -753,7 +776,7 @@ test('firewall: stop allowing a service, allow a port, panic mode, each reviewed
     type Change = { id: string; key: string; title: string; label: string; at: number; revertAt: number | null }
     const g = globalThis as unknown as { sm: { calls: string[]; changes: Change[]; panic: boolean; services: string[]; ports: string[]; zone: string } }
     g.sm = { calls: [], changes: [], panic: false, services: ['ssh', 'mdns'], ports: [], zone: '' }
-    const svc = (label: string, ports: string[]) => ({ label, summary: `${label} summary`, risk: 'medium', ports })
+    const svc = (label: string, ports: string[], common = true) => ({ label, summary: `${label} summary`, risk: 'medium', ports, advice: `${label} advice`, common })
     const page = () => ({
       details: {
         ok: true,
@@ -762,7 +785,8 @@ test('firewall: stop allowing a service, allow a port, panic mode, each reviewed
           panicMode: g.sm.panic,
           logDenied: 'off',
           connections: [{ name: 'Home Wi-Fi', type: '802-11-wireless', device: 'wlp3s0', uuid: '1733dc8a-d35e-4fd6-95e4-c5d9a8c36348', zone: g.sm.zone }],
-          services: { ssh: svc('SSH', ['22/tcp']), mdns: svc('mDNS', ['5353/udp']), 'samba-client': svc('Samba client', ['137/udp', '138/udp']) },
+          services: { ssh: svc('SSH', ['22/tcp']), mdns: svc('mDNS', ['5353/udp']), 'samba-client': svc('Samba client', ['137/udp', '138/udp']), rdp: svc('Remote Desktop', ['3389/tcp'], false) },
+          portNames: { '8443/tcp': 'HTTPS alt' },
           otherZones: { home: { interfaces: [], sources: [], target: 'default', services: ['samba-client', 'ssh'], ports: [], protocols: [], sourcePorts: [], forwardPorts: [], richRules: 0, description: 'For use in home areas.', trust: 'Trusting' } },
           zones: { public: { interfaces: ['wlp3s0'], sources: [], target: 'default', services: [...g.sm.services], ports: [...g.sm.ports], protocols: [], sourcePorts: [], forwardPorts: [], richRules: 0, description: 'For use in public areas.', trust: 'Low trust' } }
         }
@@ -771,9 +795,10 @@ test('firewall: stop allowing a service, allow a port, panic mode, each reviewed
       events: null,
       changes: g.sm.changes,
       unavailable: null,
-      allServices: [{ name: 'http', label: 'Web server (HTTP)' }, { name: 'ssh', label: 'SSH' }]
+      allServices: [{ name: 'http', label: 'Web server (HTTP)' }, { name: 'ssh', label: 'SSH' }, { name: 'mdns', label: 'mDNS' }, { name: 'samba-client', label: 'Samba client' }, { name: 'rdp', label: 'Remote Desktop' }]
     })
-    for (const c of ['firewall:page', 'firewall:change', 'firewall:panic', 'firewall:networkZone', 'changes:keep', 'changes:undo']) ipcMain.removeHandler(c)
+    for (const c of ['firewall:page', 'firewall:change', 'firewall:panic', 'firewall:networkZone', 'firewall:defaultZone', 'changes:keep', 'changes:undo']) ipcMain.removeHandler(c)
+    ipcMain.handle('firewall:defaultZone', (_e, z: string) => (g.sm.calls.push(`default ${z}`), { ok: true, value: { id: 'z', key: 'default-zone', title: 'Default zone', label: `Make “${z}” the default zone`, at: Date.now(), revertAt: null } }))
     ipcMain.handle('firewall:networkZone', (_e, c: { uuid: string; zone: string }) => {
       g.sm.calls.push(`network ${c.zone}`)
       const change = { id: 'n', key: `network:${c.uuid}`, title: 'Home Wi-Fi (wlp3s0)', label: `Put “Home Wi-Fi” in zone “${c.zone}”`, at: Date.now(), revertAt: Date.now() + 60_000 }
@@ -811,8 +836,21 @@ test('firewall: stop allowing a service, allow a port, panic mode, each reviewed
   await nav(page, 'Firewall').click()
   const zone = page.getByRole('region', { name: 'Zone “public”' })
 
+  // Plain words: what each thing is, its risk, whether something here uses it; services that are off are offered
+  const ssh = zone.getByRole('listitem').filter({ has: page.getByRole('switch', { name: 'Allow SSH in “public”' }) })
+  await expect(ssh).toContainText('SSH summary')
+  await expect(ssh).toContainText('Medium risk')
+  await expect(ssh).toContainText('In use now by sshd.')
+  await expect(zone.getByRole('switch', { name: 'Allow Samba client in “public”' })).not.toBeChecked()
+  await expect(zone.getByRole('switch', { name: 'Allow Remote Desktop in “public”' })).toHaveCount(0) // not a common one
+  await zone.getByLabel('Search services').fill('remote desktop')
+  await expect(zone.getByRole('switch', { name: 'Allow Remote Desktop in “public”' })).toBeVisible()
+  await zone.getByLabel('Search services').fill('')
+  if (shots) await page.screenshot({ path: path.join(shots, 'firewall-zones.png'), fullPage: true })
+  await axe('zone editor')
+
   // Stopping: reviewed, names what it cuts, counts down, kept
-  await zone.getByRole('button', { name: 'Stop allowing SSH in “public”…' }).click()
+  await zone.getByRole('switch', { name: 'Allow SSH in “public”' }).click()
   let dialog = page.getByRole('dialog', { name: 'Stop allowing SSH in “public”' })
   await expect(dialog).toContainText('Other computers reach sshd (22/tcp) this way now.')
   await expect(dialog).toContainText('It reverts by itself after 60 seconds unless you keep it')
@@ -822,16 +860,22 @@ test('firewall: stop allowing a service, allow a port, panic mode, each reviewed
   await dialog.getByRole('button', { name: 'Stop allowing' }).click()
   const banner = page.getByRole('group', { name: 'Keep this change?' })
   await expect(banner).toContainText(/Stop allowing service “ssh” in “public” is done\. It reverts by itself in (59|60) s/)
-  await expect(zone).not.toContainText('SSH')
+  await expect(zone.getByRole('switch', { name: 'Allow SSH in “public”' })).not.toBeChecked()
+
+  // Turning one on: the review says what it is
+  await zone.getByRole('switch', { name: 'Allow Samba client in “public”' }).click()
+  dialog = page.getByRole('dialog', { name: 'Allow Samba client in “public”' })
+  await expect(dialog).toContainText('Samba client advice')
+  await dialog.getByRole('button', { name: 'Allow', exact: true }).click()
+  await expect(zone.getByRole('switch', { name: 'Allow Samba client in “public”' })).toBeChecked()
   await banner.getByRole('button', { name: 'Keep' }).click()
   await expect(banner).toHaveCount(0)
 
   // Allowing: a port, checked as it's typed, then restored
-  await zone.getByRole('button', { name: 'Allow a service or port…' }).click()
-  dialog = page.getByRole('dialog', { name: 'Allow a service or port in “public”' })
+  await zone.getByRole('button', { name: 'Open a port…' }).click()
+  dialog = page.getByRole('dialog', { name: 'Open a port in “public”' })
   const allow = dialog.getByRole('button', { name: 'Allow', exact: true })
   await expect(allow).toBeDisabled()
-  await dialog.getByRole('radio', { name: 'A port' }).click()
   await dialog.getByLabel('Port or range').fill('70000')
   await expect(dialog).toContainText('A number from 1 to 65535')
   await expect(allow).toBeDisabled()
@@ -839,7 +883,7 @@ test('firewall: stop allowing a service, allow a port, panic mode, each reviewed
   await axe('allow')
   await allow.click()
   await expect(page.getByRole('status', { name: 'Result' })).toHaveText('Done: Allow port 8443/tcp in “public”.')
-  await expect(zone).toContainText('Port 8443/tcp')
+  await expect(zone).toContainText('Port 8443 (TCP) · HTTPS alt')
   await expect(banner).toHaveCount(0) // allowing doesn't count down
   await page.getByRole('button', { name: 'Restore: Allow port 8443/tcp in “public”' }).click()
   await expect(page.getByRole('status', { name: 'Result' })).toHaveText('Restored what “Allow port 8443/tcp in “public”” changed.')
@@ -859,7 +903,7 @@ test('firewall: stop allowing a service, allow a port, panic mode, each reviewed
   // A network to another zone: what each lets in, side by side; then undone
   const nets = page.getByRole('region', { name: 'Networks' })
   await expect(nets).toContainText('The default zone (“public”)')
-  await nets.getByRole('button', { name: 'Change the zone of “Home Wi-Fi”…' }).click()
+  await nets.getByRole('button', { name: 'Change zone of “Home Wi-Fi”…' }).click()
   dialog = page.getByRole('dialog', { name: 'Change the zone of “Home Wi-Fi”' })
   await expect(dialog.getByRole('button', { name: 'Change zone' })).toBeDisabled()
   await expect(dialog).toContainText('“public”: mDNS')
@@ -872,7 +916,19 @@ test('firewall: stop allowing a service, allow a port, panic mode, each reviewed
   await expect(nets).toContainText('Zone “home”')
   await banner.getByRole('button', { name: 'Undo now' }).click()
   await expect(nets).toContainText('The default zone (“public”)')
-  expect(await calls()).toEqual(['remove public ssh', 'keep c1', 'add public 8443/tcp', 'undo c3', 'panic true', 'panic false', 'network home', 'undo n'])
+  // A zone no network uses is shown, and can be changed too
+  await page.getByLabel('Firewall profile (zone)').selectOption('home')
+  await expect(page.getByRole('region', { name: 'Zone “home”' }).getByRole('switch', { name: 'Allow SSH in “home”' })).toBeChecked()
+  // The default zone: reviewed, then changed
+  await page.getByRole('button', { name: 'Change the default zone…' }).click()
+  dialog = page.getByRole('dialog', { name: 'Change the default zone' })
+  await expect(dialog.getByRole('button', { name: 'Make default' })).toBeDisabled()
+  await dialog.getByLabel('Zone').selectOption('home')
+  await expect(dialog).toContainText('“home”: Samba client, SSH')
+  await axe('default zone')
+  await dialog.getByRole('button', { name: 'Make default' }).click()
+  await expect(page.getByRole('status', { name: 'Result' })).toHaveText('Done: Make “home” the default zone.')
+  expect(await calls()).toEqual(['remove public ssh', 'add public samba-client', 'keep c1', 'add public 8443/tcp', 'undo c4', 'panic true', 'panic false', 'network home', 'undo n', 'default home'])
   await quit(app)
 })
 

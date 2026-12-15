@@ -21,6 +21,7 @@
 | DNS for one network (rpm, deb) | root, inside NetworkManager | sidecar → NetworkManager's D-Bus API: `Update2` with only the connection's DNS keys changed (`settings.modify.system`, kept for the revert), then `Device.Reapply` (`network-control`: free at the computer, a password every time elsewhere, so main refuses from a remote session). Server addresses come from Fedora Firewall GUI's presets in the sidecar; main and the sidecar each check every address and server name |
 | DNS (Network & Internet) | user | sidecar → systemd-resolved's D-Bus properties (`NO_AUTO_START`: reading never starts it), `nmcli` reads, `/etc/systemd/resolved.conf.d` listing; from main, the levels in `/etc/simple-manager/hardening.json` and `/etc/firewall-gui/hardening.json` (world-readable). Read-only |
 | Firewall page | user | sidecar → firewalld and NetworkManager (`nmcli`) reads, `journalctl --system` for refused connections (only if the user may read the system journal); `ss -H -tulnp` and `ip -j addr show` from main. Reading never asks for a password |
+| The default zone (rpm, deb) | root, inside firewalld | sidecar → firewalld's D-Bus `setDefaultZone`, same polkit action as the Firewall page's changes; reverts after 60 s unless kept |
 | Firewall page changes (rpm, deb) | root, inside firewalld | sidecar → firewalld's D-Bus API: `addService`/`removeService` or `addPort`/`removePort` for one zone, runtime and permanent, one password prompt for both (counted in a container); `enablePanicMode`/`disablePanicMode`. The same polkit action as the Security Center's fixes. Panic mode turns on only when logind says the session isn't remote (`loginctl show-session -p Remote`). Offered only from an installed package (rule 2) and only where firewalld is the running firewall |
 | A network's firewall zone (rpm, deb) | root, inside NetworkManager | sidecar → NetworkManager's D-Bus API: `GetSettings`, then `Update2` with only `connection.zone` changed, saved to disk, as `nmcli connection modify` does. NetworkManager's polkit action `settings.modify.system` (Fedora: free for the wheel group at the computer, otherwise `auth_admin_keep`) asks once; the revert a minute later, from the same process, asks for none (counted in a container). The sidecar then only reads firewalld (the interface's zone) |
 | nftables state | root | `pkexec simple-manager-helper nft-state`, on request only |
@@ -62,7 +63,7 @@
 
 Removing apps goes through the system's own software services (PackageKit, Flatpak's system helper, snapd, an app's own uninstaller) and their own password prompts. Simple Manager's code never runs elevated for it, and those services are open to any program the user runs, so removal also works from the AppImage: it adds no ability a user program doesn't already have. The view-only rule for AppImage and portable copies is about Simple Manager's own helper, which only an installed package can provide.
 
-## Helper verbs (0.5.0, protocol 2)
+## Helper verbs (0.6.2, protocol 3)
 
 `simple-manager-helper` (`/usr/libexec/simple-manager/`, root-owned, installed only by the rpm and deb; polkit action `app.simplemanager.helper`, active local sessions only):
 
@@ -74,12 +75,15 @@ Removing apps goes through the system's own software services (PackageKit, Flatp
 | `local-names` | root (pkexec) | multicast DNS lookups only (`MulticastDNS=resolve`, never announcing this computer) in the same file, and NetworkManager's per-network default off (`/etc/NetworkManager/conf.d/90-simple-manager-mdns.conf`), so each network decides | `on`, `off` |
 | `crypto-level` | root (pkexec) | `update-crypto-policies --set` DEFAULT, DEFAULT:NO-SHA1 or FUTURE, and `/etc/ssh/sshd_config.d/49-simple-manager.conf` (mode 600; sorted before Fedora's `50-redhat.conf`, since sshd keeps the first value). `PasswordAuthentication no` only if a user has an SSH key. `sshd -t` before sshd reloads, everything put back if it fails. `off` restores the policy from before the first change | `off`, `basic`, `balanced`, `strict` |
 | `adopt-firewall-gui` | root (pkexec) | see below | none |
+| `ssh-server` | root (pkexec) | `off`: `systemctl disable --now` for whichever of `sshd.service`, `ssh.service`, `sshd.socket`, `ssh.socket` runs or starts with the computer, then checks none does. `on`: `systemctl enable --now` for the installed service. One password, where systemctl as the user would ask once per step | `on`, `off` |
 
 The state of these levels is `/etc/simple-manager/hardening.json` (root-owned, world-readable). Each verb snapshots the files it touches and restores them, and restarts what it restarted, if any step fails.
 
 **Taking over Fedora Firewall GUI's settings** (the exception to rule 4). Fedora Firewall GUI, by the same author, wrote the same kind of drop-ins under its own names. Two apps writing the same settings would undo each other, so the level verbs are refused while its files exist, and `adopt-firewall-gui` moves them over. It removes another program's files only when every one is a regular file (not a link) that starts with that app's banner and holds exactly what that app writes for the levels in its state file, and the crypto policy is the one its state records. Otherwise it refuses and changes nothing. It writes Simple Manager's files with the same settings, removes Fedora Firewall GUI's (and its empty `/etc/firewall-gui`), checks `sshd -t`, reloads NetworkManager, restarts systemd-resolved and compares the settings resolved reports before and after; any difference or failure puts every file back. Nothing changes in effect. Tested with Fedora Firewall GUI's own helper (`tests/fixtures`, `5307b4d`) in a container: the settings resolved, `sshd -T`, the crypto policy and NetworkManager report are the same before and after.
 
 Anything else is refused. The app checks the protocol version of every answer and asks for a reinstall on a mismatch. Reading firewalld needs no helper: its D-Bus API allows it for the active session, through the sidecar.
+
+A copy of Simple Manager with `NoNewPrivs` set (0.6.1 restarted that way after updating) can't run setuid programs, so it starts pkexec through `systemd-run --user --pipe --wait`: the same polkit prompt and helper, no added rights.
 
 ## `exec.ts`, the single way to start a program
 

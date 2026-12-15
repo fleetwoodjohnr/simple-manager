@@ -85,6 +85,16 @@ podman run --rm --cap-add NET_ADMIN --cap-add NET_RAW --network private -v "$PWD
   expectp firewall.panic "{\"on\":false}" "d[\"result\"][\"changed\"] is True"
   same "panic after turning it off" "firewall-cmd --query-panic || true" "no"
   expectp firewall.panic "{\"on\":\"yes\"}" "d[\"error\"][\"code\"] == \"bad-request\""
+  # The default zone: now and after restarts
+  expectp firewall.default_zone "{\"zone\":\"home\"}" "d[\"result\"] == {\"changed\": True, \"partial\": False, \"previous\": \"public\"}"
+  same "default zone" "firewall-cmd --get-default-zone" "home"
+  same "saved for restarts" "grep ^DefaultZone= /etc/firewalld/firewalld.conf" "DefaultZone=home"
+  expectp firewall.default_zone "{\"zone\":\"home\"}" "d[\"result\"][\"changed\"] is False"
+  expectp firewall.default_zone "{\"zone\":\"public\"}" "d[\"result\"][\"previous\"] == \"home\""
+  same "default zone back" "firewall-cmd --get-default-zone" "public"
+  for bad in "{\"zone\":\"nosuch\"}" "{\"zone\":\"public;x\"}" "{}"; do
+    expectp firewall.default_zone "$bad" "d[\"error\"][\"code\"] == \"bad-request\""
+  done
   echo "firewall container test (as root) passed"
   useradd -m -G wheel tester && echo "tester:pw-for-the-test" | chpasswd 2> /dev/null
   as_tester() { setpriv --reuid=tester --regid=tester --init-groups env HOME=/home/tester python3 -I /src/scripts/firewall-polkit-check.py pw-for-the-test "$@"; }

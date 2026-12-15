@@ -6,6 +6,7 @@
 //   3. only then is the installer downloaded, and its SHA-256 and size must match the signed entry;
 //   4. only a verified download is ever installed, and only when the user says so (now, or when they quit). rpm and
 //      deb installs are installed at once by PackageKit, as any other app update (see installPackage).
+import { spawn } from 'node:child_process'
 import { app, dialog, net, shell, type BrowserWindow, type MessageBoxOptions } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import { createReadStream, promises as fs, readFileSync } from 'node:fs'
@@ -190,8 +191,7 @@ export async function checkForUpdates(win: BrowserWindow | null, manual: boolean
       activity.record('updates', `Installed Simple Manager ${info.version}`, 'ok')
       const done = await box({ type: 'info', message: `Simple Manager ${info.version} is installed`, detail: 'Restart Simple Manager to use it.', buttons: ['Restart now', 'Later'], defaultId: 0, cancelId: 1 })
       if (done.response === 0) {
-        app.relaunch()
-        app.exit(0)
+        restart()
       }
       return
     }
@@ -220,6 +220,15 @@ export async function checkForUpdates(win: BrowserWindow | null, manual: boolean
   } finally {
     busy = false
   }
+}
+
+/** Starts a new copy and quits. Not app.relaunch(): the copy it starts has "no new privileges" set, so it could never
+ * ask for administrator rights (helper.ts). */
+function restart() {
+  app.releaseSingleInstanceLock()
+  // Switches only: a file this copy was opened with isn't opened again
+  spawn(process.execPath, process.argv.slice(1).filter((a) => a.startsWith('-')), { detached: true, stdio: 'ignore' }).unref()
+  app.exit(0)
 }
 
 /** Called once the window has closed: installs a verified download (relaunching if asked). False if there is none. */

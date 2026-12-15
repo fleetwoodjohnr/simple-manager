@@ -1,5 +1,5 @@
 // Changes made from the Security Center and the Firewall page: one list, the same countdown and Restore on both.
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { SecurityChange, SecurityOutcome } from '../../shared/ipc-types'
 import { Btn, Card } from '../ui'
 
@@ -13,6 +13,11 @@ export function useChanges({ changes, load, busy, settled }: { changes: Security
   // Ticks while something counts down, so the page renders each second; the count itself reads the clock
   const [now, setNow] = useState(Date.now())
   const pending = changes.filter((c) => c.revertAt)
+  // The answer is at the top of the page, often far from the button that asked for it
+  const answer = useRef<HTMLParagraphElement>(null)
+  useEffect(() => {
+    answer.current?.scrollIntoView({ block: 'nearest' }) // braces: what it returns isn't a cleanup
+  }, [said])
   // A change that reverts by itself: count down, and check again once it has
   useEffect(() => {
     if (!pending.length) return
@@ -45,7 +50,7 @@ export function useChanges({ changes, load, busy, settled }: { changes: Security
   const view = (
     <>
       {said && (
-        <p role="status" aria-label="Result" className="mb-3 rounded-lg border border-border bg-panel p-3 text-[13px]">
+        <p ref={answer} role="status" aria-label="Result" className="mb-3 rounded-lg border border-border bg-panel p-3 text-[13px]">
           {said}
         </p>
       )}

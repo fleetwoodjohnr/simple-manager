@@ -19,7 +19,7 @@ podman run --rm --cap-add NET_ADMIN --network private -v "$PWD/packaging/helper:
   nft add table ip t
   nft "add chain ip t in { type filter hook input priority 0; }"
   check "input chain without policy defaults to accept" "d[\"input_chains\"][0][\"policy\"] == \"accept\""
-  $h version | grep -q "\"protocol\": 2"
+  $h version | grep -q "\"protocol\": 3"
   if $h "../../etc/passwd" | grep -q "unknown verb"; then echo "arbitrary verb refused"; else exit 1; fi
   echo "helper container test passed"
 '

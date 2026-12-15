@@ -52,6 +52,8 @@ export type Undo =
   | { kind: 'zone'; zone: string; op: 'add' | 'remove'; service?: string; port?: string }
   /** Panic mode: undone by turning it off. */
   | { kind: 'panic' }
+  /** The default zone, as it was. */
+  | { kind: 'default-zone'; zone: string }
   /** A network's zone, saved with its NetworkManager connection: undone by putting the old one back ("" = default). */
   | { kind: 'network-zone'; uuid: string; zone: string }
   /** A hardening level or local names, as it was: undone by the helper setting it back. */
@@ -83,6 +85,8 @@ function validUndo(u: Undo | undefined): boolean {
       return typeof u.zone === 'string' && NAME.test(u.zone) && (u.op === 'add' || u.op === 'remove') && (typeof u.service === 'string' ? NAME.test(u.service) && u.port === undefined : typeof u.port === 'string' && PORT.test(u.port))
     case 'panic':
       return true
+    case 'default-zone':
+      return typeof u.zone === 'string' && NAME.test(u.zone)
     case 'hardening':
       return (u.verb === 'local-names' ? ['on', 'off'] : ['off', 'basic', 'balanced', 'strict']).includes(u.value) && ['dns-level', 'crypto-level', 'local-names'].includes(u.verb)
     case 'network-dns':
@@ -170,6 +174,7 @@ async function undo_(id: string, auto: boolean): Promise<SecurityOutcome> {
       // Up to 3 minutes: the system's password prompt, if it asks
       if (u.kind === 'firewall') await call('security.undo', { key: u.key, ...(u.ports ? { ports: u.ports } : {}) }, 180_000)
       else if (u.kind === 'zone') await call('firewall.change', { zone: u.zone, op: u.op === 'add' ? 'remove' : 'add', ...(u.service ? { service: u.service } : { port: u.port }) }, 180_000)
+      else if (u.kind === 'default-zone') await call('firewall.default_zone', { zone: u.zone }, 180_000)
       else if (u.kind === 'network-zone') await call('network.zone', { uuid: u.uuid, zone: u.zone }, 180_000)
       else if (u.kind === 'network-dns') await call('network.dns', { uuid: u.uuid, ...u.dns }, 180_000)
       else if (u.kind === 'hardening') {

@@ -174,8 +174,12 @@ Moved to later: changing UFW and nftables rules; the Windows Defender Firewall a
 - ✅ Open With for .rpm, .deb and AppImage files (`mimeTypes` in `electron-builder.yml`; `openWith` in `src/main/install.ts`), first start and a running copy.
 - ✅ Firewall status line; a changed default zone judged by its settings (`zone_changed` in `py/sm_py.py`).
 
-## 0.6.2 — opening packages, VPN
+## 0.6.2 — opening packages, VPN, firewall profiles, SSH switch
 
+- ✅ Firewall page: one zone editor (`src/renderer/pages/ZoneEditor.tsx`) with Fedora Firewall GUI's service descriptions, risk and advice, a switch per service and named ports; every saved network with its zone, any zone editable, the default zone (`firewall.default_zone`, reverting after 60 s).
+  - The default zone is changed and read back on a real firewalld in `scripts/test-firewall-container.sh` (as root; the password prompt for it isn't counted there).
+- ✅ **SSH server** switch (`src/main/ssh.ts`, helper verb `ssh-server`, helper protocol 3), sockets included; tested in `scripts/test-hardening-container.sh`.
+- ✅ Administrator actions after a self-update: 0.6.1 restarted with `app.relaunch()`, which sets “no new privileges”. The restart is a plain spawn now, and a copy that has the flag runs pkexec through `systemd-run --user`.
 - ✅ An .rpm or .deb opened with Simple Manager goes to the system's password prompt when its plan only installs and updates; anything blocked stops at the review (`src/renderer/pages/Install.tsx`).
 - ✅ **Security Center → VPN** (spec §15): `src/main/vpn.ts`, `vpn.status`, `vpn.lookup` and `vpn.proton` in `py/sm_py.py`, reusing Fedora Firewall GUI's `protonvpn.py`. Connections are changed with `nmcli` as you, only from a session at the computer, and only ones the page lists. No new helper verbs.
   - Tests: `tests/unit/vpn.test.ts` (classification, each check), the page read-only with axe and the restore flow with stand-in answers (e2e), `scripts/test-vpn-container.sh` (real NetworkManager).

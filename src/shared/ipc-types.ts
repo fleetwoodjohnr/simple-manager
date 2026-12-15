@@ -393,6 +393,10 @@ export interface FirewallService {
   risk: 'low' | 'medium' | 'high'
   /** null: the definition couldn't be read. */
   ports: string[] | null
+  /** When it's worth allowing, in plain words. */
+  advice: string
+  /** One of the services most people meet. */
+  common: boolean
 }
 
 /** firewalld, read through the sidecar (Linux). */
@@ -409,6 +413,8 @@ export interface FirewallDetails {
   connections: { name: string; type: string; device: string; uuid: string | null; zone: string | null }[] | null
   /** Zones no network or source uses now, read the same way: what a network moved there would get. */
   otherZones: Record<string, FirewallZone>
+  /** Well-known names of ports the zones open by number, such as "445/tcp": "SMB". */
+  portNames: Record<string, string>
 }
 
 /** A program waiting for connections (ss), and whether other computers can reach it through the firewall. */
@@ -979,6 +985,15 @@ export interface LookupResult {
   message: string | null
 }
 
+/** The SSH server, when one is installed. on: it runs or starts with the computer. */
+export interface SshServer {
+  on: boolean
+  running: boolean
+  atBoot: boolean
+  /** why this install can't change it */
+  unavailable: string | null
+}
+
 export type VpnRequest = { do: 'up' | 'down'; uuid: string } | { do: 'restore' | 'retry' | 'disconnect' | 'signout' | 'open' }
 
 export interface SimpleManagerApi {
@@ -994,8 +1009,12 @@ export interface SimpleManagerApi {
   firewallPanic(on: boolean): Promise<SecurityOutcome>
   firewallShield(on: boolean): Promise<SecurityOutcome>
   firewallNetworkZone(change: NetworkZone): Promise<SecurityOutcome>
+  firewallDefaultZone(zone: string): Promise<SecurityOutcome>
   dnsStatus(): Promise<Checked<DnsStatus>>
   dnsSetProvider(choice: DnsChoice): Promise<SecurityOutcome>
+  /** null: no SSH server installed (or not Linux) */
+  sshStatus(): Promise<SshServer | null>
+  sshSet(on: boolean): Promise<SecurityOutcome>
   vpnStatus(): Promise<Checked<VpnStatus>>
   vpnLookup(): Promise<Checked<LookupResult>>
   vpnAct(request: VpnRequest): Promise<Checked<string>>

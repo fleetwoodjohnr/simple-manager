@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const files = new Map<string, string>()
 const calls: [string, unknown][] = []
 const WIFI = '1733dc8a-d35e-4fd6-95e4-c5d9a8c36348'
+const CAFE = '2733dc8a-d35e-4fd6-95e4-c5d9a8c36348'
 const state = { privileged: true, backend: 'firewalld', remote: 'no' as string | null }
 class SidecarError extends Error {
   constructor(public code: string, message: string) {
@@ -15,7 +16,8 @@ vi.mock('../../src/main/sidecar', () => ({
   call: async (method: string, params: unknown) => {
     calls.push([method, params])
     if (method === 'firewall.change' || method === 'firewall.panic') return { changed: true, partial: false }
-    if (method === 'firewall.summary') return { default_zone: 'public', zones: {}, connections: [{ name: 'Home Wi-Fi', type: '802-11-wireless', uuid: WIFI, device: 'wlp3s0', zone: 'home' }] }
+    if (method === 'firewall.summary') return { default_zone: 'public', zones: {}, connections: [{ name: 'Home Wi-Fi', type: '802-11-wireless', uuid: WIFI, device: 'wlp3s0', zone: 'home' }, { name: 'Cafe', type: '802-11-wireless', uuid: CAFE, device: '', zone: 'home' }] }
+    if (method === 'firewall.default_zone') return { changed: true, partial: false, previous: 'public' }
     if (method === 'network.zone') return { changed: true, partial: false, previous: 'home' }
     if (method === 'dns.status')
       return {
@@ -94,8 +96,8 @@ describe('firewall changes', () => {
   it('a network moved to another zone goes back after 60 s unless kept', async () => {
     for (const bad of [{ uuid: 'x', zone: 'public' }, { uuid: WIFI, zone: 'a;b' }, { uuid: WIFI }])
       expect(await firewall.networkZone(bad)).toMatchObject({ ok: false })
-    // only a network connected now
-    expect(await firewall.networkZone({ uuid: '00000000-0000-0000-0000-000000000000', zone: 'public' })).toMatchObject({ ok: false, message: 'That network isn’t connected now.' })
+    // only a saved network
+    expect(await firewall.networkZone({ uuid: '00000000-0000-0000-0000-000000000000', zone: 'public' })).toMatchObject({ ok: false, message: 'That network isn’t saved on this computer any more.' })
     expect(calls.filter(([m]) => m === 'network.zone')).toEqual([])
     const r = await firewall.networkZone({ uuid: WIFI, zone: 'public' })
     expect(r).toMatchObject({ ok: true, value: { label: 'Put “Home Wi-Fi” in zone “public”', title: 'Home Wi-Fi (wlp3s0)', revertAt: Date.now() + 60_000 } })
@@ -103,6 +105,21 @@ describe('firewall changes', () => {
     expect(calls.filter(([m]) => m === 'network.zone')).toEqual([
       ['network.zone', { uuid: WIFI, zone: 'public' }],
       ['network.zone', { uuid: WIFI, zone: 'home' }]
+    ])
+    expect(await changes.list()).toEqual([])
+  })
+
+  it('a network that isn’t connected keeps its new zone: there is no connection to cut', async () => {
+    expect(await firewall.networkZone({ uuid: CAFE, zone: 'public' })).toMatchObject({ ok: true, value: { title: 'Cafe', revertAt: null } })
+  })
+
+  it('a new default zone goes back after 60 s unless kept', async () => {
+    expect(await firewall.defaultZone('a;b')).toMatchObject({ ok: false })
+    expect(await firewall.defaultZone('drop')).toMatchObject({ ok: true, value: { label: 'Make “drop” the default zone', revertAt: Date.now() + 60_000 } })
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(sent().filter(([m]) => m === 'firewall.default_zone')).toEqual([
+      ['firewall.default_zone', { zone: 'drop' }],
+      ['firewall.default_zone', { zone: 'public' }]
     ])
     expect(await changes.list()).toEqual([])
   })

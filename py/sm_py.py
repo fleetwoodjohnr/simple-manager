@@ -116,15 +116,16 @@ def firewall_summary(_params, done):
     """firewalld as the Overview and the Firewall page show it: default zone, panic mode, logging, and for each active zone
     its interfaces, sources, settings and Fedora Firewall GUI's words for it; the services those zones allow, with their
     ports (firewalld's definitions) and words; the zones no network uses, the same way (for moving a network); and
-    NetworkManager's active connections with the zone each is saved with ("" for the default zone, null if unread),
-    or null if NetworkManager can't be asked."""
+    every saved NetworkManager connection (active ones first; device "" when not connected) with the zone each is saved
+    with ("" for the default zone, null if unread), or null if NetworkManager can't be asked."""
     from firewall_gui.backend.firewalld import FirewalldClient
     from firewall_gui.backend.networkmanager import NetworkManagerClient
-    from firewall_gui.data.services_catalog import get_service_info
+    from firewall_gui.data.ports_catalog import port_name
+    from firewall_gui.data.services_catalog import COMMON_SERVICES, SERVICES, get_service_info
     from firewall_gui.data.zones_catalog import get_zone_info
 
     client = FirewalldClient()
-    out = {"zones": {}, "others": {}, "services": {}}
+    out = {"zones": {}, "others": {}, "services": {}, "port_names": {}}
     pending = {"n": 0, "failed": False}
 
     def fail(error):
@@ -141,10 +142,19 @@ def firewall_summary(_params, done):
         def cb(value, error):
             ports = None if error or value is None else [(str(p), str(pr)) for p, pr in value.get("ports", [])]
             info = get_service_info(name, ports)
-            out["services"][name] = {"label": info.label, "summary": info.summary, "risk": info.risk,
+            curated = name in SERVICES  # the others have only a placeholder text: say it plainly instead
+            out["services"][name] = {"label": info.label, "risk": info.risk, "common": name in COMMON_SERVICES,
+                                     "summary": info.summary if curated else "No plain description for this one: allow it only if you know you need it.",
+                                     "advice": info.recommendation if curated else "",
                                      "ports": None if ports is None else [f"{p}/{pr}" for p, pr in ports]}
             finish_one()
         return cb
+
+    def ask(name):
+        if name not in out["services"]:
+            out["services"][name] = None  # asked
+            pending["n"] += 1
+            client.get_service_settings(name, service(name))
 
     def step(key=None, zone=None, into="zones"):
         def cb(value, error):
@@ -169,11 +179,14 @@ def firewall_summary(_params, done):
                     rich_rules=len(value.get("rich_rules", [])),
                 )
                 for name in value.get("services", []):
-                    if name not in out["services"]:
-                        out["services"][name] = None  # asked
-                        pending["n"] += 1
-                        client.get_service_settings(name, service(name))
+                    ask(name)
+                for port in ports:
+                    named = port_name(port.split("/")[0])
+                    if named:
+                        out["port_names"][port] = named
             elif key == "active":
+                for name in SERVICES:  # the ones described here: the zone editor offers them, allowed or not
+                    ask(name)
                 for name, members in value.items():
                     out["zones"][name] = {"interfaces": sorted(members.get("interfaces", [])), "sources": sorted(members.get("sources", []))}
                     pending["n"] += 1
@@ -197,7 +210,8 @@ def firewall_summary(_params, done):
         _firewalld_reads_quietly(lambda quiet: read() if quiet else done(error=Error("needs-password", NEEDS_PASSWORD)))
 
     def connections(conns, error):
-        out["connections"] = None if error else [c for c in conns if c.get("device")]
+        saved = [] if error else sorted((c for c in conns if c.get("type") != "loopback"), key=lambda c: (not c.get("device"), c.get("name", "").lower()))
+        out["connections"] = None if error else saved[:50]
         for c in out["connections"] or []:
             pending["n"] += 1
             nm.get_connection_zone(c["uuid"], lambda zone, e, c=c: (c.update(zone=None if e else zone or ""), finish_one()))
@@ -209,7 +223,7 @@ def firewall_summary(_params, done):
         client.query_panic_mode(step("panic_mode"))
         client.get_log_denied(step("log_denied"))
         client.get_active_zones(step("active"))
-        nm.get_active_connections(connections)
+        nm.list_connections(connections)
 
     nm = NetworkManagerClient()
     client.connect_async(connected)
@@ -835,6 +849,35 @@ def firewall_change(params, done):
             return done(error=Error("unavailable", str(error)))
         fw.get_zones(lambda zones, e: known(zones, e, zone, lambda: fw.list_all_services(
             lambda names, e2: known(names, e2, service, change)) if service is not None else change()))
+
+    fw.connect_async(ready)
+
+
+@method("firewall.default_zone")
+def firewall_default_zone(params, done):
+    """The zone for networks that aren't given one of their own, now and after restarts (firewalld's setDefaultZone)."""
+    from firewall_gui.backend.firewalld import FirewalldClient
+
+    zone = params.get("zone")
+    if not (isinstance(zone, str) and SERVICE_NAME.match(zone)):
+        return done(error=Error("bad-request", "a zone name"))
+    fw = FirewalldClient()
+
+    def ready(error):
+        if error:
+            return done(error=Error("unavailable", str(error)))
+        fw.get_zones(lambda zones, e: _finished(done, e) if e else known(zones))
+
+    def known(zones):
+        if zone not in zones:
+            return done(error=Error("bad-request", f"firewalld has no zone {zone!r}"))
+        fw.get_default_zone(lambda previous, e: _finished(done, e) if e else change(previous))
+
+    def change(previous):
+        if previous == zone:
+            return done({"changed": False, "partial": False, "previous": previous})
+        fw._call(fw._root_proxy, "setDefaultZone", GLib.Variant("(s)", (zone,)),
+                 lambda _r, e: _finished(done, e) if e else done({"changed": True, "partial": False, "previous": previous}))
 
     fw.connect_async(ready)
 

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { AlertTriangle, Lightbulb, Loader2, RefreshCw, ShieldAlert } from 'lucide-react'
-import type { HardeningChange, HardeningLevel, HardeningStatus, SecurityFinding, SecurityReport, Severity } from '../../shared/ipc-types'
-import { Btn, Card, Modal, PageHeader, Segmented, StatusChip, cx } from '../ui'
+import type { HardeningChange, HardeningLevel, HardeningStatus, SecurityFinding, SecurityReport, Severity, SshServer } from '../../shared/ipc-types'
+import { Btn, Card, Modal, PageHeader, Segmented, StatusChip, cx, Switch } from '../ui'
 import { VpnPage } from './Vpn'
 import { go, updateSettings, useApp } from '../app/store'
 import { useChanges } from './changes'
@@ -58,6 +58,7 @@ function Checks() {
   const ignored = useApp((s) => s.settings.ignoredFindings)
   const [review, setReview] = useState<SecurityFinding | null>(null)
   const [hardening, setHardening] = useState<HardeningStatus | null>(null)
+  const [ssh, setSsh] = useState<SshServer | null>(null)
   const [step, setStep] = useState<HardeningChange | 'adopt' | null>(null)
   const [fetching, setFetching] = useState<string | null>(null)
   async function downloadKev() {
@@ -70,7 +71,8 @@ function Checks() {
     setBusy(true)
     setError(null)
     try {
-      const [r, h] = await Promise.all([window.simpleManager.securityReport(), window.simpleManager.hardeningStatus().catch(() => null)])
+      const [r, h, s] = await Promise.all([window.simpleManager.securityReport(), window.simpleManager.hardeningStatus().catch(() => null), window.simpleManager.sshStatus().catch(() => null)])
+      setSsh(s)
       setReport(r)
       setHardening(h)
       return r
@@ -169,6 +171,17 @@ function Checks() {
             </Card>
           )}
           {hardening && (hardening.own || hardening.firewallGui || !hardening.unavailable) && <HardeningCard h={hardening} choose={setStep} />}
+          {ssh && (
+            <Card title="SSH server" className="mb-3">
+              <div className="flex items-start justify-between gap-4">
+                <p className="text-[12.5px] leading-relaxed text-text-2">
+                  Lets other computers sign in to this one.{' '}
+                  {ssh.on ? `On: ${ssh.running ? 'running' : 'not running now'}${ssh.atBoot ? ', and starts with the computer' : ', but doesn’t start with the computer'}.` : 'Off: not running, and doesn’t start with the computer.'} {ssh.unavailable ?? 'Turning it off doesn’t end sessions already signed in. Your system asks for an administrator password.'}
+                </p>
+                {!ssh.unavailable && <Switch checked={ssh.on} label="SSH server" onChange={(on) => !working && void act(window.simpleManager.sshSet(on), () => (on ? 'The SSH server is on.' : 'The SSH server is off.'))} />}
+              </div>
+            </Card>
+          )}
           {report.drives && report.drives.length > 0 && (
             <Card title="Encryption" className="mb-3">
               <p className="mb-2 text-[12.5px] text-text-2">How each drive’s partitions are protected if the computer is lost or stolen: an encrypted one can’t be read without its passphrase or key.</p>
