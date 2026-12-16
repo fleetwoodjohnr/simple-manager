@@ -120,7 +120,12 @@ podman run --rm --cap-add NET_ADMIN --cap-add NET_RAW --network private -v "$PWD
   # A zone per network: saved with the NetworkManager connection, which moves its interface
   NetworkManager --no-daemon > /tmp/nm.log 2>&1 &
   for i in $(seq 30); do nmcli general status > /dev/null 2>&1 && break; sleep 1; done
-  nmcli con add type dummy ifname dummy7 con-name t7 ipv4.method manual ipv4.addresses 10.77.0.1/24 ipv6.method disabled connection.zone work > /dev/null
+  # A wired network (DNS is set only for Wi-Fi, wired and mobile broadband): one end of a veth pair, still named dummy7
+  ip link add dummy7 type veth peer name dummy7-p && ip link set dummy7-p up
+  for i in $(seq 20); do nmcli -g GENERAL.STATE device show dummy7 > /dev/null 2>&1 && break; sleep 0.5; done
+  nmcli device set dummy7 managed yes
+  nmcli con add type ethernet ifname dummy7 con-name t7 ipv4.method manual ipv4.addresses 10.77.0.1/24 ipv6.method disabled connection.zone work > /dev/null
+  nmcli --wait 30 con up t7 > /dev/null
   nmcli con add type wifi ifname wlan9 con-name w9 ssid test-net wifi-sec.key-mgmt wpa-psk wifi-sec.psk secret-for-the-test connection.autoconnect no > /dev/null
   for i in $(seq 20); do [ "$(firewall-cmd --get-zone-of-interface=dummy7 2>&1)" = work ] && break; sleep 0.5; done
   same "dummy7 starts in" "firewall-cmd --get-zone-of-interface=dummy7" "work"
@@ -159,6 +164,9 @@ podman run --rm --cap-add NET_ADMIN --cap-add NET_RAW --network private -v "$PWD
   for bad in "{\"uuid\":\"$u\",\"ipv4\":{\"servers\":[\"1.2.3\"],\"ignore_auto\":true},\"ipv6\":$none,\"dot\":\"yes\"}" "{\"uuid\":\"$u\",\"ipv4\":{\"servers\":[\"2620:fe::fe\"],\"ignore_auto\":true},\"ipv6\":$none,\"dot\":\"yes\"}" "{\"uuid\":\"$u\",\"ipv4\":{\"servers\":[\"9.9.9.9#bad_name\"],\"ignore_auto\":true},\"ipv6\":$none,\"dot\":\"yes\"}" "{\"uuid\":\"$u\",\"ipv4\":$none,\"ipv6\":$none,\"dot\":\"always\"}" "{\"uuid\":\"$u\",\"ipv4\":$none,\"dot\":\"yes\"}"; do
     expectp network.dns "$bad" "d[\"error\"][\"code\"] == \"bad-request\""
   done
+  nmcli con add type dummy ifname pvpntest0 con-name pvpn-killswitch-ipv6 ipv4.method disabled ipv6.method manual ipv6.addresses fdeb:446c:912d:8da::/64 ipv6.dns ::1 > /dev/null
+  p=$(nmcli -g connection.uuid con show pvpn-killswitch-ipv6)
+  expectp network.dns "{\"uuid\":\"$p\",\"ipv4\":$q4,\"ipv6\":$q6,\"dot\":\"yes\"}" "d[\"error\"][\"code\"] == \"bad-request\""
   echo "network zone and DNS test (as root) passed"
   # At the computer, NetworkManager applies settings to an interface without a password (network-control); a
   # container session has no seat, so the test grants it as being at the computer would

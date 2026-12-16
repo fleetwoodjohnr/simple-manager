@@ -63,17 +63,19 @@ No internet after a VPN? If Proton VPN left its blocking connections behind, the
 
 The page also warns when lookups can go around the tunnel, and when encrypted DNS is required while a VPN is up (the Strict level), which many VPN DNS servers don't offer. **Test name lookups** asks for `fedoraproject.org` past the cache and says which interface answered.
 
+## DNS
+
+**Network & Internet → Choose DNS for all networks…** picks who answers your lookups (Quad9, Cloudflare and the others, or each network's own) and saves it with every Wi-Fi and wired network you've saved, so it stays when you move between them. It applies at once to the networks you're connected to, and goes back by itself after 60 seconds unless you press **Keep**, in case lookups stop working. Networks you join later use their own servers until you choose again.
+
+A VPN is never changed: not its connection, and not the extra connections VPN apps make for their kill switch and leak protection. While a VPN is connected it answers lookups itself, which keeps them inside the tunnel; the page says so, and your choice is used again when the VPN disconnects. To use another DNS while connected, set it in the VPN app (Proton VPN: Settings → Custom DNS).
+
 ## Desktop & Customization
 
 GNOME only. **Presets and your profiles** are whole looks: **Try** one and it is applied at once and goes back after 20 seconds unless you press **Keep it** (it also goes back if you quit). **Save how it is now** keeps your own. The other pages are the settings, in groups with a short explanation; they change as you set them, and **Reset … to defaults** puts a whole page back. Your settings live where Desktop Studio keeps them, so the two apps agree.
 
-Widgets, tiling and effects are drawn by a GNOME extension. If you use Desktop Studio, **Use Simple Manager instead…** runs them from Simple Manager's own extension, with Desktop Studio's extension turned off; nothing is moved or lost, and **Give back** undoes it (do that before uninstalling Simple Manager, or the widgets stop until Desktop Studio's extension is on again). After installing a new version, log out and back in first: GNOME only loads an extension at login, and the page says when it is ready. Under **Widgets → Background services**, RPM and DEB users can [switch to Simple Manager’s widget data service](MIGRATION.md). Desktop Studio still provides the original CLIVE chat. For a slideshow, select **Wallpaper**, turn on automatic changes, choose a picture folder and set the interval and order. The service updates both light and dark backgrounds. Only images directly inside the folder participate.
+Widgets, tiling and effects are drawn by a GNOME extension. If you use Desktop Studio, **Use Simple Manager instead…** runs them from Simple Manager's own extension, with Desktop Studio's extension turned off; nothing is moved or lost, and **Give back** undoes it (do that before uninstalling Simple Manager, or the widgets stop until Desktop Studio's extension is on again). After installing a new version, log out and back in first: GNOME only loads an extension at login, and the page says when it is ready. Under **Widgets → Background services**, RPM and DEB users can [switch to Simple Manager’s widget data service](MIGRATION.md). For a slideshow, select **Wallpaper**, turn on automatic changes, choose a picture folder and set the interval and order. The service updates both light and dark backgrounds. Only images directly inside the folder participate.
 
-**CLIVE assistant → Local CLIVE tools** runs four fixed reports on Linux. System information shows the platform, architecture and logical processor count. Check widget displays compares enabled widgets with GNOME’s connected displays. Review last checkup summarizes the current session’s findings, excluding ignored security findings. Explain cleanup risks uses categories from the last home scan and current candidate checks. Review the underlying pages before taking action. These rules run locally without a model or Desktop Studio.
-
-![Local CLIVE display check when the GNOME display service is unavailable](screenshots/local-insights.png)
-
-Desktop Studio chat is a separate, external agent. Its model and permissions are configured there. Local reports do not send it any data. Do not paste sensitive reports into chat.
+CLIVE, Desktop Studio's assistant, isn't part of Simple Manager: use it in Desktop Studio. Simple Manager's extension doesn't draw its card.
 
 **Window rules** (in the same list) change how a window opens: pick the app, a window class or a word in the title, then what to do (float or tile it, a workspace, a display, a size, always on top, see-through, no effects). The rule higher in the list wins; each can be switched off. **Widgets** adds, hides and removes widgets, sets each in plain words, sets how they all look, and saves arrangements; **Move them on the desktop** lets you drag them into place. **CLIVE assistant** is a chat with Desktop Studio's assistant: it shows its plan and asks before it acts, and you approve or refuse with a click. Its models, keys and which apps it may use are set in Desktop Studio.
 
@@ -91,9 +93,19 @@ Choose updates and **Review…**: Simple Manager asks each package manager what 
 
 The page says which sources it checked ("No updates from system packages and Flatpak") and which it doesn't check yet, such as Snaps, AppImages and GitHub apps. On Windows it checks nothing yet and says so.
 
+## Malware Scanner
+
+Scans run with ClamAV, only when you ask (or on the schedule you set under Automation). **Quick scan** covers Downloads, your autostart entries and your own app launchers; you can also choose files, a folder or a drive. ClamAV reports; it changes nothing. This is not real-time protection.
+
+A flagged file can be moved to **quarantine**: ClamAV checks that one file again first, and only if it still reports it is the file moved into `~/.local/share/simple-manager/quarantine`, where only you can read it and nothing can run it. **Restore…** puts it back exactly as it was, after a warning, and only if nothing else has taken its place; **Delete for good…** removes it. Update the definitions and scan again before deciding something is a false alarm. The engine card says how old the definitions are and whether FreshClam keeps them current by itself.
+
+## Storage & Cleanup
+
+**Scan** reads your home folder and shows what uses the space. **Cleanup** suggests only what is safe to remove, in three groups: Simple Manager's own leftovers, caches their programs rebuild, and things only you can judge (installers in Downloads, say). **Select recommended** ticks the first two groups, **Select all** ticks everything that isn't blocked, and each group has its own checkbox. Everything chosen goes to the Trash, so you can restore it until the Trash is emptied. See [cleanup safeguards](CLEANUP_SAFETY.md).
+
 ## System Checkup
 
-**Scan My System** checks security, cached update information, disk capacity, hardware, services, performance and backup status. It shows counts by severity, elapsed time and reported gaps in coverage. A checkup does not scan files for malware. Open **Evidence and impact** on a security recommendation to see the source, reason, benefit and possible consequences.
+**Scan My System** checks security, cached update information, disk capacity, hardware, services, performance and backup status. It shows counts by severity, elapsed time and reported gaps in coverage. A checkup does not scan files for malware itself; it includes the last Malware Scanner result from this session. Open **Evidence and impact** on a security recommendation to see the source, reason, benefit and possible consequences.
 
 Under **Fix recommended**, review the individual changes. Administrator actions start unchecked and require operating system authorization. Fixes that need a timed confirmation stay in Security Center. The app checks supported active settings again after each change. If verification fails, inspect the current setting and the history in Backup & Recovery before retrying. A live setting check cannot establish persistence across reboots.
 

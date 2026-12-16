@@ -68,6 +68,6 @@ There are no databases, accounts or cloud services. `SIMPLE_MANAGER_USER_DATA` m
 
 The React studio edits an in-memory draft. The main process limits the operations and the Python sidecar validates the settings registry, original values and new values before applying a batch. GNOME’s extension owns drawing. The background provider service is separately enabled, runs as the logged-in user and shares the existing Desktop Studio stores. [Service migration](MIGRATION.md) journals prior startup and running state. The manager never needs to own the user’s shell.
 
-Local CLIVE reports reuse Desktop Studio’s integration contract in a separate allowlist. The only tools accept a fixed name. The main process supplies counts for health and cleanup. The sidecar inspects platform and monitor state directly. The renderer receives a discriminated result. Reports have no action, command, approval or chat transport. The older chat API still reaches the external agent, which has its own access controls.
+CLIVE, Desktop Studio's assistant, is not part of Simple Manager (decided 2026-12-15): no chat, no reports, no CLIVE card in the extension. Desktop Studio keeps it.
 
 Linux cleanup uses Electron’s recoverable Trash operation for eligible selections. Only the separately confirmed home Trash action can invoke the permanent removal path. The isolated Python helper accepts a snapshot digest and derives the path itself. See [cleanup safeguards](CLEANUP_SAFETY.md) for scope and limits.

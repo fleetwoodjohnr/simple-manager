@@ -25,11 +25,11 @@ Each row requires implementation, regression tests, integration evidence and use
 | M7.7 | Keyboard shortcut map | Partial, reserved keys and real compositor tests |
 | M7.8 | Complete versioned desktop profiles | Partial, import/export and scheduling |
 | M7.9 | Owned daemon, migration journal and recovery | Partial, optional systemd service and restoration. Startup, conflict and output tested in a Fedora 45 container with a stand-in legacy unit. Real login unverified |
-| M7.10 | Restricted CLIVE tools and proposal review | Partial, local read-only system, display, checkup and cleanup tools. Legacy chat external. No model-generated plan or external Manager D-Bus API yet |
+| M7.10 | CLIVE | Dropped by the owner (2026-12-15): CLIVE stays in Desktop Studio; removed from Simple Manager in 0.8.0 |
 | M8.1 | Evidence, severity, confidence and risk | Partial, critical severity preserved, security evidence and fix risk displayed. Confidence and other modules pending |
 | M8.2 | Scan coordination and reviewed fixes | Partial, severity distribution, coverage, duration and setting readback for eligible security fixes. File scans pending |
 | M8.3 | Platform security and supported fixes | Partial, see feature matrix |
-| M8.4 | Native malware scans and signatures | Partial, engine status only |
+| M8.4 | Native malware scans and signatures | Partial, ClamAV quick/file/folder/drive scans, scheduled quick scan, FreshClam state. Windows Defender scans pending |
 | M8.5 | Vendor-aware advisory matching | Partial, update CVEs and KEV only |
 | M8.6 | Rule-driven cleanup scans | Partial, Linux home |
 | M8.7 | Risk and protected locations | Partial, revalidate every reviewed entry |
@@ -38,7 +38,7 @@ Each row requires implementation, regression tests, integration evidence and use
 | M8.10 | Duplicate verification | Partial, Linux only |
 | M8.11 | Storage scopes and visualizations | Partial, home treemap |
 | M8.12 | Native package cleanup | Partial, removal workflows exist |
-| M8.13 | Separate threat quarantine and cleanup recovery | Pending, depends on M8.4 and M8.9 |
+| M8.13 | Separate threat quarantine and cleanup recovery | Partial, malware quarantine with restore and delete (Trash remains the cleanup recovery) |
 | M8.14 | Measured performance advice | Partial, widget and GPU coverage |
 | M8.15 | Guided troubleshooting | Partial, five diagnostic flows |
 | M8.16 | Unified history and verified undo | Partial, timers depend on app lifetime |
@@ -70,12 +70,12 @@ The isolated service test verified readiness, a system reading, private new stat
 
 Typecheck and build passed. Targeted Vitest runs for security, automation and checkup passed 17 tests, with one container-only skip. The disposable-home Electron cleanup test passed. In the same run the shield test reached its 120-second overall deadline, so the earlier isolated pass is not proof of consistent timing.
 
-## CLIVE checkpoint
-
-The new tool dispatcher reuses the Desktop Studio capability contract. A private sidecar reads local facts and uses the existing Mutter display adapter on the session bus. It accepts no user-supplied commands, filenames or arbitrary arguments. Three Python tests passed, and the private Electron test exercised system, display and missing-checkup reports against the real sidecar. Legacy chat handlers were simulated. Both System Checkup UI tests passed, including screen lock change, readback and undo. The external agent and its existing approval path remain separate and require further review before release.
-
 ## Linux packaging checkpoint
 
 The 0.8.0 development AppImage, DEB and RPM were built locally for x86_64 from the application code at 84bc765. The DEB build needed Fedora's libxcrypt-compat from the temporary build container. Both extracted package layouts passed the service, provider, CLIVE and Trash payload checks. The RPM’s files passed readiness, conflict and restoration checks in a Fedora 45 user manager with a stand-in legacy service. These are unsigned validation artifacts, with no publication, upgrade or installer lifecycle claim.
 
 During concurrent installer compression, packaged storage exceeded its move timeout and firewalld did not answer in ten seconds. Commit 52039b7 avoids unnecessary process enumeration and lengthens the firewall read deadline. A new unpacked build passed all 12 private desktop and storage tests in 2.5 minutes after the build jobs finished. This included test teardown after waiting for GVfs mounts. The new process enumeration regression passed in the 12-test storage file. The distribution artifacts predate that follow-up. Rebuild from the intended release commit and repeat the tests before distribution.
+
+## Fixes reported by the owner, 2026-12-15
+
+DNS chosen on one network only, and offered on Proton VPN's leak-protection connection (which broke the VPN and disappeared with it): now one choice for every saved Wi-Fi and wired network, VPN connections refused. Cleanup had no Select all: added with Select recommended and Clear. GitHub app updates asked for the password once per app (unsigned files, `package-install-untrusted` has no keep): now one transaction. Tested in containers (NetworkManager and resolved; PackageKit on Fedora 45 and Debian 13) and e2e. Still to do on the owner's laptop: choose DNS for all networks, connect and disconnect Proton VPN; update two Suite apps and count the prompts.

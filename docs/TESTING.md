@@ -107,7 +107,7 @@ Anything that changes the firewall, DNS, packages, encryption, boot settings or 
 
 ## Desktop service and package checks
 
-- Run `scripts/test-linux-payload.sh /absolute/path/to/extracted/root` on a trusted local RPM or DEB extraction. This checks the service path, imports, a CLIVE report and empty disposable Trash. It does not install anything.
+- Run `scripts/test-linux-payload.sh /absolute/path/to/extracted/root` on a trusted local RPM or DEB extraction. This checks the service path, imports, the sidecar's handshake and empty disposable Trash. It does not install anything.
 - Run `scripts/test-widget-container.sh 45 /absolute/path/to/extracted/root` to exercise those files under a disposable Fedora user manager. Omitting the path uses the checkout. Requires Podman. The legacy service is a stand-in.
 - The private Electron tests run through `bash scripts/test-desktop-settings.sh`. Set `SM_PACKAGED` to an absolute packaged executable path to exercise the installed resource layout. Select cases with `SM_G`. Avoid running compression jobs during timing-sensitive tests.
 - Check a real migration only on a disposable graphical account. Follow [the migration guide](MIGRATION.md), include one account without Desktop Studio and one with existing settings, verify both service owners after a reboot, and test restoration before removing the package. Preserve the original settings for comparison.

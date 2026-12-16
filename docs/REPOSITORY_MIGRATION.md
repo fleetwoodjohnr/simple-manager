@@ -59,7 +59,7 @@ Status: ✅ done · ⬜ planned (milestone).
 | `desktop-studiod` widget data daemon and providers (weather, news, calendar, system) | Reuse as a service | sidecar / service | ⬜ M7 |
 | Customize registry, backends, profiles, presets, timed revert | Reuse in sidecar | Desktop & Customization | ⬜ M7 |
 | Desktop shortcuts, folder colours, icons, desktop entries | Reuse in sidecar | Desktop & Customization | ⬜ M7 |
-| CLIVE agent, App Access, integrations, emergency stop | Reuse as a service (D-Bus `Call`) + new read-only Simple Manager tools | Assistant | ⬜ M7 |
+| CLIVE agent, App Access, integrations, emergency stop | Not taken: stays in Desktop Studio (owner's decision, 2026-12-15) | — | dropped |
 | Pages (GTK) | Replace (React) | Desktop & Customization | ⬜ M7 |
 
 ## Simple Setup (MIT/Apache, Rust)

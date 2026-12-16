@@ -1,19 +1,20 @@
 # Changelog
 
-## Unreleased
-
-- Sketch changes in Desktop Studio inside Simple Manager, review them together and try a timed GNOME preview. Arrange and resize widgets on the layout canvas.
-- Choose pictures for the wallpaper gallery or select a slideshow folder. The experimental Linux widget service can take over background updates from Desktop Studio. Read the [migration guide](docs/MIGRATION.md) before switching.
-- Inspect widget assignments and review local summaries under CLIVE assistant without connecting a model. The original chat still runs separately.
-- See critical findings, evidence, coverage limits and elapsed time in System Checkup. Administrator actions require individual selection. Supported fixes check the active setting again.
-- Linux cleanup rechecks directory identities and cache markers. Permanent Trash confirmation expires when the reviewed tree changes. The app no longer reports estimated allocation as freed space.
-
 ## 0.8.0 — 2026-12-15 (beta)
 
+- **DNS for all your networks**: one choice (Quad9, Cloudflare and the others, or each network's own) is saved with every Wi-Fi and wired network, so it stays when you move between them. A VPN is never changed, nor the extra connections VPN apps make for their kill switch and leak protection: choosing DNS on Proton VPN's leak protection could break the VPN, and Proton deletes that connection, so the choice disappeared. While a VPN is connected the page says it is answering lookups, and your choice applies after it disconnects.
+- **Updates ask for your password once**: apps installed from GitHub (the Simple Suite's packages) now install together, instead of one password prompt per app.
+- **Cleanup**: Select recommended, Select all and Clear, and a checkbox for each group.
+- **Malware Scanner**: scan quick locations, chosen files, a folder or a drive with ClamAV, and schedule a quick scan (on AC power only). A flagged file can be moved to **quarantine**, where it can't run, after ClamAV checks it once more; restore it with a warning, or delete it for good. The engine card says how old the definitions are and whether FreshClam keeps them current. Not real-time protection.
+- Sketch changes in Desktop Studio inside Simple Manager, review them together and try a timed GNOME preview. Arrange and resize widgets on the layout canvas.
+- Choose pictures for the wallpaper gallery or select a slideshow folder. The experimental Linux widget service can take over background updates from Desktop Studio. Read the [migration guide](docs/MIGRATION.md) before switching.
+- **CLIVE removed**: Desktop Studio's assistant stays in Desktop Studio. Simple Manager no longer has a CLIVE page, and its extension no longer draws the CLIVE card.
+- See critical findings, evidence, coverage limits and elapsed time in System Checkup. Administrator actions require individual selection. Supported fixes check the active setting again.
+- Linux cleanup rechecks directory identities and cache markers. Permanent Trash confirmation expires when the reviewed tree changes. The app no longer reports estimated allocation as freed space.
 - **System Checkup**: one list of what needs attention from every part of the app (Security Center findings, updates waiting, nearly full drives, failing drives and worn batteries, temperatures at their limit, failed services, slow-computer causes, no snapshots or backups), most important first, with where to look. It also says what it could not check. **Fix recommended** bundles the fixes the Security Center already offers: you read what each does, tick the ones you want, and they are done one after the other and can be undone afterwards. A fix that could cut a connection (and so reverts by itself unless kept) is never part of the bundle.
 - **Troubleshooting**: read-only checks for *No internet* (link, route, name lookup, direct connection: tells a dead connection from a DNS problem), *Wi-Fi problems*, *No sound*, *Slow computer* and *Overheating*. Each shows its steps and a plain verdict. Only the internet check reaches outside, and the page says so: one name lookup and one connection to 1.1.1.1.
 - **Backup & Recovery**: which snapshot and backup tools are set up and how recent the last snapshot is (snapper, Timeshift, Déjà Dup on Linux; Time Machine on macOS and System Restore on Windows, experimental), and every change made from Simple Manager that can be undone. It makes and restores no snapshots itself.
-- **Automation** (Linux): *System Checkup* and *Look for updates* can run by themselves every day or week as systemd user timers, off until you turn them on. They only look and tell you; they never install or change anything, and only tell you when something new needs attention. Windows (Task Scheduler) and macOS (launchd) come later.
+- **Automation** (Linux): *System Checkup*, *Look for updates* and a *Quick malware scan* (on AC power only) can run by themselves every day or week as systemd user timers, off until you turn them on. They only look and tell you; they never install or change anything, and only tell you when something new needs attention. Windows (Task Scheduler) and macOS (launchd) come later.
 - Not yet: running checks on battery or idle only; scheduled cleanup; a restore test for backups.
 
 
