@@ -730,6 +730,8 @@ export interface MalwareEngine {
   definitions: string | null
   built: number | null
   unavailable: string | null
+  /** Whether FreshClam's service keeps the definitions current (Linux); null when it couldn't be told. */
+  updates: 'on' | 'off' | null
 }
 export interface MalwareScan {
   scope: MalwareScope
@@ -747,6 +749,22 @@ export interface MalwareScan {
   reported: number | null
   alerts: { file: string; name: string; kind: 'limit' | 'heuristic' | 'signature' }[]
   message: string
+}
+
+/** A file ClamAV flagged, held where it can't run (~/.local/share/simple-manager/quarantine, owner-only, read-only). */
+export interface QuarantineItem {
+  id: string
+  /** Where it was, and goes back to on restore. */
+  original: string
+  sha256: string
+  size: number
+  /** ClamAV's name for what it found. */
+  detection: string
+  /** The engine and definitions that flagged it. */
+  engine: string
+  at: number
+  /** Its permissions before (setuid bits are never put back). */
+  mode: number
 }
 
 /** One thing the System Checkup suggests, from any part of the app. */
@@ -1398,6 +1416,14 @@ export interface SimpleManagerApi {
   /** The scan running or last run this session. */
   malwareStatus(): Promise<MalwareScan | null>
   malwareCancel(): Promise<void>
+  /** Files in quarantine, newest first. */
+  quarantineList(): Promise<QuarantineItem[]>
+  /** One of the last scan's flagged files: ClamAV checks it again, then it's moved into quarantine. */
+  quarantineAdd(file: string): Promise<Checked<QuarantineItem>>
+  /** Back where it was (only if nothing else is there now). */
+  quarantineRestore(id: string): Promise<Checked<null>>
+  /** Deleted for good. */
+  quarantineRemove(id: string): Promise<Checked<null>>
   /** The Security Center's checks: read-only, a few seconds. */
   securityReport(): Promise<SecurityReport>
   /** Fix Now for one finding (its key), checked again in main and in the sidecar. value: null when nothing needed changing. */

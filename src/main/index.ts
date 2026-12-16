@@ -32,6 +32,7 @@ import * as hardening from './hardening'
 import * as firewall from './firewall'
 import * as security from './security'
 import * as malware from './malware'
+import * as quarantine from './quarantine'
 import * as apps from './apps'
 import * as github from './github'
 import * as install from './install'
@@ -241,6 +242,10 @@ function registerIpc() {
   handle('malware:start', (_e, scope: unknown) => malware.start(scope))
   handle('malware:status', () => malware.status())
   handle('malware:cancel', () => malware.cancel())
+  handle('quarantine:list', () => quarantine.list())
+  handle('quarantine:add', (_e, file: unknown) => quarantine.add(file))
+  handle('quarantine:restore', (_e, id: unknown) => quarantine.restore(id))
+  handle('quarantine:remove', (_e, id: unknown) => quarantine.remove(id))
   handle('security:report', () => security.report())
   handle('security:fix', (_e, key: unknown) => (typeof key === 'string' ? security.fix(key) : { ok: false as const, cancelled: false, message: 'No finding given.' }))
   handle('changes:keep', (_e, id: unknown) => (typeof id === 'string' ? changes.keep(id) : undefined))

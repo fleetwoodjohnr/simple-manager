@@ -11,6 +11,7 @@ export function parseEngine(version: string | null): MalwareEngine {
     version: match?.[1] ?? null,
     definitions: match?.[2] ?? null,
     built,
+    updates: null,
     unavailable:
       version === null
         ? 'ClamAV was not found. Install ClamAV from a trusted package source and initialize its definitions with FreshClam.'

@@ -1528,3 +1528,43 @@ test('malware scanner: scope and cancellation with stand-in IPC, no disk scan', 
   await expect(quick).toBeEnabled()
   await quit(app)
 })
+
+test('malware scanner: a flagged file quarantined after review, then restored with a warning (stand-in IPC, no file moves)', async () => {
+  const { app, page } = await launch()
+  await app.evaluate(({ ipcMain }) => {
+    for (const c of ['malware:engine', 'malware:status', 'quarantine:list', 'quarantine:add', 'quarantine:restore', 'quarantine:remove']) ipcMain.removeHandler(c)
+    const g = globalThis as unknown as { sm: { calls: string[]; held: unknown[]; alerts: unknown[] } }
+    const file = '/home/test/Downloads/flagged.exe'
+    g.sm = { calls: [], held: [], alerts: [{ file, name: 'Test.Harmless', kind: 'signature' }] }
+    const engine = { version: '1.4.7', definitions: '28189', built: Date.now(), unavailable: null, updates: 'off' }
+    ipcMain.handle('malware:engine', () => engine)
+    ipcMain.handle('malware:status', () => ({ phase: 'completed', engine, scope: 'folder', message: 'ClamAV returned alerts.', targets: ['/home/test/Downloads'], skippedTargets: [], started: Date.now() - 5000, finished: Date.now(), alerts: g.sm.alerts, files: 3, reported: 1, skipped: 0, errors: 0, warnings: 0 }))
+    ipcMain.handle('quarantine:list', () => g.sm.held)
+    ipcMain.handle('quarantine:add', (_e, f: string) => {
+      g.sm.calls.push(`add ${f}`)
+      g.sm.alerts = []
+      g.sm.held = [{ id: '00000000-0000-4000-8000-000000000001', original: f, sha256: 'a'.repeat(64), size: 11, detection: 'Test.Harmless', engine: 'ClamAV 1.4.7 (definitions 28189)', at: Date.now(), mode: 0o644 }]
+      return { ok: true, value: g.sm.held[0] }
+    })
+    ipcMain.handle('quarantine:restore', (_e, id: string) => (g.sm.calls.push(`restore ${id}`), (g.sm.held = []), { ok: true, value: null }))
+  })
+  await nav(page, 'Malware Scanner').click()
+  await expect(page.getByRole('region', { name: 'Scanning engine' })).toContainText('isn’t set to run by itself')
+  await page.getByRole('button', { name: 'Quarantine…: /home/test/Downloads/flagged.exe' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Move this file to quarantine?' })
+  await expect(dialog).toContainText('ClamAV checks this one file again first')
+  await dialog.getByRole('button', { name: 'Quarantine' }).click()
+  await expect(page.getByRole('status', { name: 'Result' })).toHaveText('Moved to quarantine. It can’t run there.')
+  const held = page.getByRole('list', { name: 'Quarantined files' })
+  await expect(held).toContainText('Test.Harmless')
+  const axe = await new AxeBuilder({ page }).setLegacyMode(true).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
+  expect(axe.violations.map((v) => `${v.id} — ${v.help}`)).toEqual([])
+  await held.getByRole('button', { name: 'Restore…: /home/test/Downloads/flagged.exe' }).click()
+  const restore = page.getByRole('dialog', { name: 'Restore a file ClamAV flagged?' })
+  await expect(restore).toContainText('only if you’re sure it’s a false alarm')
+  await restore.getByRole('button', { name: 'Restore anyway' }).click()
+  await expect(page.getByRole('status', { name: 'Result' })).toHaveText('Restored to where it was.')
+  await expect(held).toHaveCount(0)
+  expect(await app.evaluate(() => (globalThis as unknown as { sm: { calls: string[] } }).sm.calls)).toEqual(['add /home/test/Downloads/flagged.exe', 'restore 00000000-0000-4000-8000-000000000001'])
+  await quit(app)
+})
