@@ -370,7 +370,7 @@ class NetworkDnsTests(unittest.TestCase):
         import sm_py
         from gi.repository import GLib
 
-        old = GLib.Variant("a{sa{sv}}", {"connection": {"id": GLib.Variant("s", "Cafe")},
+        old = GLib.Variant("a{sa{sv}}", {"connection": {"id": GLib.Variant("s", "Cafe"), "type": GLib.Variant("s", "802-11-wireless")},
                                          "ipv4": {"method": GLib.Variant("s", "auto"), "dns": GLib.Variant("au", [0x01010101])}})
         seen = []
 
@@ -405,3 +405,57 @@ class NetworkDnsTests(unittest.TestCase):
         # the deprecated dns (network byte order) read back as an address
         self.assertEqual(out["result"]["previous"], {"ipv4": {"servers": ["1.1.1.1"], "ignore_auto": False},
                                                       "ipv6": {"servers": [], "ignore_auto": False}, "dot": "default"})
+
+    def run_dns(self, kind, devices):
+        """network.dns against a stand-in NetworkManager holding one connection of type `kind`, active on `devices`."""
+        import sm_py
+        from gi.repository import GLib
+
+        old = GLib.Variant("a{sa{sv}}", {"connection": {"id": GLib.Variant("s", "x"), "type": GLib.Variant("s", kind)},
+                                         "ipv6": {"method": GLib.Variant("s", "auto"), "dns-data": GLib.Variant("as", ["::1"]), "ignore-auto-dns": GLib.Variant("b", True)}})
+        seen, out = [], {}
+
+        class FakeNM(sm_py._NM):
+            def __init__(self, done):
+                self.done = done
+
+            def call(self, path, iface, name, args, reply, then, interactive=False, fail=None):
+                seen.append(name)
+                answers = {"GetConnectionByUuid": GLib.Variant("(o)", ("/c/1",)), "GetSettings": GLib.Variant.new_tuple(old), "Update2": GLib.Variant("(a{sv})", ({},))}
+                then(answers[name])
+
+            def devices(self, uuid, then):
+                then(devices)
+
+        real, sm_py._NM = sm_py._NM, FakeNM
+        try:
+            sm_py.network_dns({"uuid": "1733dc8a-d35e-4fd6-95e4-c5d9a8c36348", "dot": "yes",
+                               "ipv4": {"servers": ["9.9.9.9#dns.quad9.net"], "ignore_auto": True},
+                               "ipv6": {"servers": ["2620:fe::fe#dns.quad9.net"], "ignore_auto": True}}, lambda result=None, error=None: out.update(result=result, error=error))
+        finally:
+            sm_py._NM = real
+        return seen, out
+
+    def test_never_a_vpn_or_its_kill_switch(self):
+        # Proton VPN's pvpn-killswitch-ipv6 is a dummy connection whose DNS ::1 is there on purpose
+        for kind in ("dummy", "vpn", "wireguard", "tun", "bridge", "loopback"):
+            seen, out = self.run_dns(kind, [])
+            self.assertEqual(seen, ["GetConnectionByUuid", "GetSettings"], kind)
+            self.assertEqual(out["error"].code, "bad-request", kind)
+
+    def test_a_saved_network_not_connected_now_is_only_saved(self):
+        seen, out = self.run_dns("802-11-wireless", [])
+        self.assertEqual(seen, ["GetConnectionByUuid", "GetSettings", "Update2"])
+        self.assertEqual((out["error"], out["result"]["changed"], out["result"]["partial"]), (None, True, False))
+        self.assertEqual(out["result"]["previous"]["ipv6"], {"servers": ["::1"], "ignore_auto": True})
+
+    def test_resolved_is_what_counts(self):
+        import sm_py
+
+        want = {"ipv4": {"servers": ["9.9.9.9#dns.quad9.net"], "ignore_auto": True}, "ipv6": {"servers": ["2620:fe::fe#dns.quad9.net"], "ignore_auto": True}, "dot": "yes"}
+        self.assertTrue(sm_py.resolved_agrees(want, {"servers": ["9.9.9.9", "2620:fe::fe"], "dot": "yes"}))
+        self.assertFalse(sm_py.resolved_agrees(want, {"servers": ["9.9.9.9", "2620:fe::fe"], "dot": "opportunistic"}))
+        self.assertFalse(sm_py.resolved_agrees(want, {"servers": ["9.9.9.9", "2620:fe::fe", "192.168.1.1"], "dot": "yes"}))  # the network's own still used
+        self.assertFalse(sm_py.resolved_agrees(want, None))
+        after = {"ipv4": {"servers": ["1.1.1.1"], "ignore_auto": False}, "ipv6": {"servers": [], "ignore_auto": False}, "dot": "default"}
+        self.assertTrue(sm_py.resolved_agrees(after, {"servers": ["192.168.1.1", "1.1.1.1"], "dot": ""}))

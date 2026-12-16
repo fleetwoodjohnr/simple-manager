@@ -475,6 +475,10 @@ export interface DnsStatus {
   resolved: (DnsSettings & { mode: string; servers: string[]; fallback: string[]; current: string | null; links: DnsLink[] }) | null
   /** Each active NetworkManager connection's own DNS settings (none when they couldn't be read); null without NetworkManager. */
   connections: { name: string; uuid: string | null; device: string; type: string; ipv4?: string[]; ipv6?: string[]; ignoreAuto?: boolean; dot?: string }[] | null
+  /** Every saved Wi-Fi, wired and mobile broadband network: where a DNS choice is saved. null: couldn't be read. */
+  saved: { name: string; uuid: string; type: string }[] | null
+  /** A VPN that is answering lookups now (its name), so a DNS choice waits until it disconnects. */
+  vpn: string | null
   /** Files in /etc/systemd/resolved.conf.d. */
   dropins: string[]
   /** The DNS protection level in /etc (Security Center), and whether Fedora Firewall GUI's files still set it. */
@@ -537,9 +541,8 @@ export interface PrivacyStatus {
   notChecked: string[]
 }
 
-/** A provider for one network's DNS. always: DNS over TLS required rather than tried. */
+/** One DNS provider for every saved network (never a VPN's connections). always: DNS over TLS required rather than tried. */
 export interface DnsChoice {
-  uuid: string
   provider: string
   always: boolean
 }

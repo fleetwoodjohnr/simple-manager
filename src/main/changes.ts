@@ -60,6 +60,8 @@ export type Undo =
   | { kind: 'hardening'; verb: 'dns-level' | 'crypto-level' | 'local-names'; value: string }
   /** A network's own DNS, as it was: undone by setting it back. */
   | { kind: 'network-dns'; uuid: string; dns: NetworkDns }
+  /** Several networks' DNS (one choice for every saved network), each as it was. */
+  | { kind: 'network-dns-many'; items: { uuid: string; dns: NetworkDns }[] }
   /** A login app turned off in your autostart folder: what was written, and the file before (null: there was none). */
   | { kind: 'autostart'; id: string; wrote: string; original: string | null }
   /** A service of yours disabled: undone by enabling it again. */
@@ -91,6 +93,8 @@ function validUndo(u: Undo | undefined): boolean {
       return (u.verb === 'local-names' ? ['on', 'off'] : ['off', 'basic', 'balanced', 'strict']).includes(u.value) && ['dns-level', 'crypto-level', 'local-names'].includes(u.verb)
     case 'network-dns':
       return typeof u.uuid === 'string' && UUID.test(u.uuid) && validDns(u.dns)
+    case 'network-dns-many':
+      return Array.isArray(u.items) && u.items.length > 0 && u.items.length <= 100 && u.items.every((i) => typeof i?.uuid === 'string' && UUID.test(i.uuid) && validDns(i.dns))
     case 'network-zone':
       return typeof u.uuid === 'string' && UUID.test(u.uuid) && typeof u.zone === 'string' && (u.zone === '' || NAME.test(u.zone))
     case 'autostart':
@@ -117,6 +121,16 @@ const save = (all: Stored[]) => atomicWrite(file(), JSON.stringify(all.slice(0, 
 const shown = ({ undo: _u, module: _m, ...c }: Stored): SecurityChange => ({ ...c, revertAt: timers.has(c.id) ? c.revertAt : null })
 
 export const list = async (): Promise<SecurityChange[]> => (await load()).map(shown)
+
+/** Puts a network's DNS back. A connection that's gone (a VPN app deletes its own when it disconnects, a network
+ * forgotten since) has nothing to put back. */
+async function restoreDns(uuid: string, dns: NetworkDns): Promise<void> {
+  try {
+    await call('network.dns', { uuid, ...dns }, 180_000)
+  } catch (e) {
+    if (!(e instanceof SidecarError && e.code === 'bad-request' && /no such connection/i.test(e.message))) throw e
+  }
+}
 
 export function failed(e: unknown): SecurityOutcome {
   const cancelled = e instanceof SidecarError && e.code === 'cancelled'
@@ -176,7 +190,14 @@ async function undo_(id: string, auto: boolean): Promise<SecurityOutcome> {
       else if (u.kind === 'zone') await call('firewall.change', { zone: u.zone, op: u.op === 'add' ? 'remove' : 'add', ...(u.service ? { service: u.service } : { port: u.port }) }, 180_000)
       else if (u.kind === 'default-zone') await call('firewall.default_zone', { zone: u.zone }, 180_000)
       else if (u.kind === 'network-zone') await call('network.zone', { uuid: u.uuid, zone: u.zone }, 180_000)
-      else if (u.kind === 'network-dns') await call('network.dns', { uuid: u.uuid, ...u.dns }, 180_000)
+      else if (u.kind === 'network-dns') await restoreDns(u.uuid, u.dns)
+      else if (u.kind === 'network-dns-many') {
+        // Every network tried; the first failure is reported, and the record stays to try again (those already put
+        // back are left as they are)
+        const failures: unknown[] = []
+        for (const i of u.items) await restoreDns(i.uuid, i.dns).catch((e) => failures.push(e))
+        if (failures.length) throw failures[0]
+      }
       else if (u.kind === 'hardening') {
         const r = await runHelper(u.verb, u.value)
         if (!r.ok) throw r.cancelled ? new SidecarError('cancelled', r.message) : new Error(r.message)

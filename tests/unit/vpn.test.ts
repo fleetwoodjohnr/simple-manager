@@ -11,7 +11,7 @@ const link = (name: string, o: Partial<DnsLink> = {}): DnsLink => ({ name, serve
 const dns = (links: DnsLink[], dot = 'opportunistic'): DnsStatus => ({
   resolved: { mode: 'stub', servers: [], fallback: [], current: null, links, dot, dnssec: 'no', dnssecSupported: false, llmnr: 'no', mdns: 'no' },
   connections: [{ name: 'Cafe', uuid: id(9), device: 'wlan0', type: '802-11-wireless', ipv4: ['9.9.9.9'], ignoreAuto: true }],
-  dropins: [], level: null, firewallGuiInstalled: false, providers: [], unavailable: null, changes: []
+  saved: [], vpn: null, dropins: [], level: null, firewallGuiInstalled: false, providers: [], unavailable: null, changes: []
 })
 const kinds = (rows: unknown[]) => toConnections(rows).map((c) => [c.kind, c.active])
 const ids = (rows: unknown[], d: DnsStatus | null = null, killSwitch: 0 | 1 | 2 = 1, proton = true) => findings(toConnections(rows), d, killSwitch, proton).map((f) => f.id)

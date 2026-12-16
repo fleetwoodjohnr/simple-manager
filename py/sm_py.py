@@ -299,6 +299,12 @@ def dns_status(_params, done):
         out["resolved"] = {"mode": str(m.get("ResolvConfMode", "")), "servers": servers(m.get("DNS")), "fallback": servers(m.get("FallbackDNS")),
                            "current": current(m.get("CurrentDNSServer")), "links": links, **common(m)}
 
+    def saved(conns, error):
+        # Every network a DNS choice is saved to: Wi-Fi, wired and mobile broadband, never a VPN's own connections
+        out["saved"] = None if error else sorted(({"name": c["name"][:200], "uuid": c["uuid"], "type": c["type"]} for c in conns or []
+                                                  if c.get("type") in DNS_TYPES and NM_UUID.match(c.get("uuid") or "")), key=lambda c: c["name"])[:100]
+        nm.get_active_connections(dns_of)
+
     def dns_of(conns, error):
         conns = [c for c in conns or [] if c.get("device") and c.get("type") != "loopback"]
         if error or not conns:
@@ -318,7 +324,7 @@ def dns_status(_params, done):
             nm.get_connection_dns(c["uuid"], lambda d, e, c=c: one(c, d, e))
 
     nm = NetworkManagerClient()
-    nm.get_active_connections(dns_of)
+    nm.list_connections(saved)
 
 
 # The name Fedora's own connectivity check asks for
@@ -1102,6 +1108,40 @@ def privacy_permissions(params, done):
                  lambda c, r, k=kind: got(k, c, r))
 
 
+# The connection types a DNS choice is made for. VPN, WireGuard, the dummy and bridge connections VPN apps make for
+# their kill switch and leak protection (Proton's pvpn-killswitch-ipv6 holds DNS ::1 on purpose), loopback: never.
+DNS_TYPES = ("802-11-wireless", "802-3-ethernet", "gsm", "cdma", "pppoe")
+
+
+def _resolved_link(device):
+    """systemd-resolved's view of one interface, which is what lookups actually use: {"servers": [addresses], "dot": str},
+    or None when resolved isn't running or doesn't know the interface."""
+    import socket
+
+    from gi.repository import Gio
+
+    try:
+        bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+        path = bus.call_sync("org.freedesktop.resolve1", "/org/freedesktop/resolve1", "org.freedesktop.resolve1.Manager", "GetLink",
+                             GLib.Variant("(i)", (socket.if_nametoindex(device),)), GLib.VariantType("(o)"), Gio.DBusCallFlags.NO_AUTO_START, 5000, None).unpack()[0]
+        p = bus.call_sync("org.freedesktop.resolve1", path, "org.freedesktop.DBus.Properties", "GetAll", GLib.Variant("(s)", ("org.freedesktop.resolve1.Link",)),
+                          GLib.VariantType("(a{sv})"), Gio.DBusCallFlags.NO_AUTO_START, 5000, None).unpack()[0]
+    except (GLib.Error, OSError):
+        return None
+    return {"servers": [a for a in (_address(f, raw) for f, raw in p.get("DNS") or []) if a], "dot": str(p.get("DNSOverTLS", ""))}
+
+
+def resolved_agrees(want, link):
+    """Whether resolved uses what was asked for on an interface: the chosen servers (only them, when the network's own
+    are ignored) and the same DNS over TLS setting ("" there means the default)."""
+    if link is None:
+        return False
+    chosen = {x.partition("#")[0] for name in ("ipv4", "ipv6") for x in want[name]["servers"]}
+    ignored = want["ipv4"]["ignore_auto"] and (want["ipv6"]["ignore_auto"] or not want["ipv6"]["servers"])
+    servers = set(link["servers"]) == chosen if ignored and chosen else chosen <= set(link["servers"])
+    return servers and (link["dot"] or "default") == want["dot"]
+
+
 HOSTNAME = re.compile(r"^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$")
 DOT = {"default": -1, "no": 0, "opportunistic": 1, "yes": 2}
 
@@ -1172,6 +1212,10 @@ def network_dns(params, done):
     nm = _NM(done)
 
     def got(path, settings):
+        con = settings.lookup_value("connection", GLib.VariantType("a{sv}"))
+        kind = con.lookup_value("type", GLib.VariantType("s")) if con else None
+        if not kind or kind.get_string() not in DNS_TYPES:
+            return done(error=Error("bad-request", "Simple Manager sets DNS only for Wi-Fi, wired and mobile broadband networks, never for a VPN or the connections VPN apps make for themselves."))
         before = _dns_of(settings)
         for name in ("ipv4", "ipv6"):
             g = settings.lookup_value(name, GLib.VariantType("a{sv}"))
@@ -1186,13 +1230,14 @@ def network_dns(params, done):
         # saved from here on: every answer carries what it was, so it can be put back
         unapplied = lambda message: done({"changed": True, "partial": True, "previous": before,
                                           "problem": f"Saved for this network, but applying it now failed ({message[:200]}); it takes effect when the network next connects."})
-        nm.save(path, _with(settings, edits), lambda: nm.devices(uuid, lambda devs: nm.reapply(devs, lambda applied: check(before, applied), unapplied)))
+        nm.save(path, _with(settings, edits), lambda: nm.devices(uuid, lambda devs: nm.reapply(devs, lambda applied: check(before, applied, devs), unapplied)))
 
-    def check(before, applied):
+    def check(before, applied, devices):
         if applied is None:
             return done({"changed": True, "partial": False, "previous": before})
         now = _dns_of(applied)
-        if now == want:
+        # NetworkManager's applied copy can lag behind what it handed systemd-resolved: resolved's is the one lookups use
+        if now == want or all(resolved_agrees(want, _resolved_link(d)) for d in devices):
             return done({"changed": True, "partial": False, "previous": before})
         done({"changed": True, "partial": True, "previous": before, "problem": "Saved for this network, but NetworkManager applied something else; it takes effect when the network next connects."})
 

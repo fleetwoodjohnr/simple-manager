@@ -91,7 +91,7 @@ test('network: DNS as systemd-resolved and NetworkManager report it, read-only, 
   await quit(app)
 })
 
-test('network: DNS for one network from a preset, reviewed, kept and restored (stand-in handlers: the system is never touched)', async () => {
+test('network: one DNS preset for every saved network, reviewed, kept and restored (stand-in handlers: the system is never touched)', async () => {
   const { app, page } = await launch()
   await app.evaluate(({ ipcMain }) => {
     type Change = { id: string; key: string; title: string; label: string; at: number; revertAt: number | null }
@@ -107,6 +107,11 @@ test('network: DNS for one network from a preset, reviewed, kept and restored (s
           { name: 'Home Wi-Fi', uuid: '1733dc8a-d35e-4fd6-95e4-c5d9a8c36348', device: 'wlp3s0', type: '802-11-wireless', ipv4: [], ipv6: [], ignoreAuto: false, dot: '' },
           { name: 'Work VPN', uuid: '2733dc8a-d35e-4fd6-95e4-c5d9a8c36348', device: 'tun0', type: 'vpn', ipv4: [], ipv6: [], ignoreAuto: false, dot: '' }
         ],
+        saved: [
+          { name: 'Cafe', uuid: '3733dc8a-d35e-4fd6-95e4-c5d9a8c36348', type: '802-11-wireless' },
+          { name: 'Home Wi-Fi', uuid: '1733dc8a-d35e-4fd6-95e4-c5d9a8c36348', type: '802-11-wireless' }
+        ],
+        vpn: 'Work VPN',
         dropins: [],
         level: null,
         firewallGuiInstalled: false,
@@ -118,9 +123,9 @@ test('network: DNS for one network from a preset, reviewed, kept and restored (s
         changes: g.sm.changes
       }
     }))
-    ipcMain.handle('dns:setProvider', (_e, c: { uuid: string; provider: string; always: boolean }) => {
+    ipcMain.handle('dns:setProvider', (_e, c: { provider: string; always: boolean }) => {
       g.sm.calls.push(`${c.provider} ${c.always}`)
-      const change = { id: 'd', key: `dns:${c.uuid}`, title: 'Home Wi-Fi (wlp3s0)', label: 'Use Quad9 for DNS on “Home Wi-Fi”, always encrypted', at: Date.now(), revertAt: Date.now() + 60_000 }
+      const change = { id: 'd', key: 'dns:all', title: 'DNS on 2 networks', label: 'Use Quad9 for DNS on every saved network (2), always encrypted', at: Date.now(), revertAt: Date.now() + 60_000 }
       g.sm.changes.unshift(change)
       return { ok: true, value: change }
     })
@@ -129,14 +134,16 @@ test('network: DNS for one network from a preset, reviewed, kept and restored (s
   })
   await nav(page, 'Network & Internet').click()
   await expect(page.getByRole('region', { name: 'On wlp3s0' })).toContainText('No')
-  // a VPN's own DNS isn't offered for changing
-  await expect(page.getByRole('button', { name: 'Choose DNS for “Work VPN”…' })).toHaveCount(0)
-  await page.getByRole('button', { name: 'Choose DNS for “Home Wi-Fi”…' }).click()
-  const dialog = page.getByRole('dialog', { name: 'Choose DNS for “Home Wi-Fi”' })
+  // the VPN answers lookups while connected, and is never changed
+  await expect(page.getByRole('note').filter({ hasText: 'is answering lookups now' })).toContainText('“Work VPN” is answering lookups now')
+  await expect(page.getByRole('list', { name: 'DNS set for each network' })).toContainText('A VPN: it sets its own DNS while connected')
+  await expect(page.getByText('A DNS choice is saved with all 2 of your saved Wi-Fi and wired networks')).toContainText('“Cafe”, “Home Wi-Fi”')
+  await page.getByRole('button', { name: 'Choose DNS for all networks…' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Choose DNS for all networks' })
   await expect(dialog.getByRole('button', { name: 'Use it' })).toBeDisabled()
   await dialog.getByLabel('Quad9 — blocks known-malicious domains').check()
   await expect(dialog).toContainText('Run by a Swiss non-profit.')
-  await expect(dialog.getByRole('note')).toContainText('A VPN (“Work VPN”) is connected')
+  await expect(dialog.getByRole('note')).toContainText('“Work VPN” is connected and keeps answering lookups until it disconnects')
   await dialog.getByRole('radio', { name: 'Always' }).click()
   await expect(dialog).toContainText('Lookups fail rather than go out unencrypted')
   await expect(dialog).toContainText('It goes back by itself after 60 seconds unless you keep it')
@@ -144,10 +151,10 @@ test('network: DNS for one network from a preset, reviewed, kept and restored (s
   expect(r.violations.map((v) => `choose DNS: ${v.id} — ${v.help}`)).toEqual([])
   await dialog.getByRole('button', { name: 'Use it' }).click()
   const banner = page.getByRole('group', { name: 'Keep this change?' })
-  await expect(banner).toContainText(/Use Quad9 for DNS on “Home Wi-Fi”, always encrypted is done\. It reverts by itself in (59|60) s/)
+  await expect(banner).toContainText(/Use Quad9 for DNS on every saved network \(2\), always encrypted is done\. It reverts by itself in (59|60) s/)
   await banner.getByRole('button', { name: 'Keep' }).click()
   await expect(banner).toHaveCount(0)
-  await page.getByRole('button', { name: 'Restore: Use Quad9 for DNS on “Home Wi-Fi”, always encrypted' }).click()
+  await page.getByRole('button', { name: 'Restore: Use Quad9 for DNS on every saved network (2), always encrypted' }).click()
   await expect(page.getByRole('status', { name: 'Result' })).toContainText('Restored what')
   expect(await app.evaluate(() => (globalThis as unknown as { sm: { calls: string[] } }).sm.calls)).toEqual(['quad9 true', 'keep d', 'undo d'])
   await quit(app)

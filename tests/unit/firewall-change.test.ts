@@ -5,7 +5,8 @@ const files = new Map<string, string>()
 const calls: [string, unknown][] = []
 const WIFI = '1733dc8a-d35e-4fd6-95e4-c5d9a8c36348'
 const CAFE = '2733dc8a-d35e-4fd6-95e4-c5d9a8c36348'
-const state = { privileged: true, backend: 'firewalld', remote: 'no' as string | null }
+const PVPN = '3733dc8a-d35e-4fd6-95e4-c5d9a8c36348'
+const state = { privileged: true, backend: 'firewalld', remote: 'no' as string | null, gone: new Set<string>() }
 class SidecarError extends Error {
   constructor(public code: string, message: string) {
     super(message)
@@ -22,12 +23,20 @@ vi.mock('../../src/main/sidecar', () => ({
     if (method === 'dns.status')
       return {
         connections: [{ name: 'Home Wi-Fi', uuid: WIFI, device: 'wlp3s0', type: '802-11-wireless', ipv4: [], ipv6: [], ignore_auto: false, dot: '' }],
+        saved: [
+          { name: 'Cafe', uuid: CAFE, type: '802-11-wireless' },
+          { name: 'Home Wi-Fi', uuid: WIFI, type: '802-11-wireless' },
+          { name: 'pvpn-killswitch-ipv6', uuid: PVPN, type: 'dummy' }
+        ],
         providers: [
           { id: 'automatic', label: 'Automatic', detail: '', ipv4: [], ipv6: [], name: '' },
           { id: 'quad9', label: 'Quad9 — blocks known-malicious domains', detail: '', ipv4: ['9.9.9.9'], ipv6: ['2620:fe::fe'], name: 'dns.quad9.net' }
         ]
       }
-    if (method === 'network.dns') return { changed: true, partial: false, previous: { ipv4: { servers: [], ignore_auto: false }, ipv6: { servers: [], ignore_auto: false }, dot: 'default' } }
+    if (method === 'network.dns') {
+      if (state.gone.has((params as { uuid: string }).uuid)) throw new SidecarError('bad-request', 'NetworkManager has no such connection')
+      return { changed: true, partial: false, previous: { ipv4: { servers: [], ignore_auto: false }, ipv6: { servers: [], ignore_auto: false }, dot: 'default' } }
+    }
     throw new Error(method)
   }
 }))
@@ -124,24 +133,36 @@ describe('firewall changes', () => {
     expect(await changes.list()).toEqual([])
   })
 
-  it('a network’s DNS from a preset, only at the computer, back after 60 s unless kept', async () => {
+  it('one DNS preset for every saved network (never a VPN’s), only at the computer, back after 60 s unless kept', async () => {
     const dnsCalls = () => calls.filter(([m]) => m === 'network.dns')
-    for (const bad of [{ uuid: WIFI, provider: 'quad9' }, { uuid: 'x', provider: 'quad9', always: false }, { uuid: WIFI, provider: 'evil', always: false }])
+    for (const bad of [{ provider: 'quad9' }, { provider: 'evil', always: false }, { provider: 3, always: false }])
       expect(await dns.setProvider(bad)).toMatchObject({ ok: false })
     state.remote = 'yes'
-    expect(await dns.setProvider({ uuid: WIFI, provider: 'quad9', always: true })).toMatchObject({ ok: false, message: expect.stringContaining('remote session') })
+    expect(await dns.setProvider({ provider: 'quad9', always: true })).toMatchObject({ ok: false, message: expect.stringContaining('remote session') })
     expect(dnsCalls()).toEqual([])
     state.remote = 'no'
-    const r = await dns.setProvider({ uuid: WIFI, provider: 'quad9', always: true })
-    expect(r).toMatchObject({ ok: true, value: { label: 'Use Quad9 for DNS on “Home Wi-Fi”, always encrypted', revertAt: Date.now() + 60_000 } })
+    const r = await dns.setProvider({ provider: 'quad9', always: true })
+    expect(r).toMatchObject({ ok: true, value: { label: 'Use Quad9 for DNS on every saved network (2), always encrypted', revertAt: Date.now() + 60_000 } })
+    const quad9 = { ipv4: { servers: ['9.9.9.9#dns.quad9.net'], ignore_auto: true }, ipv6: { servers: ['2620:fe::fe#dns.quad9.net'], ignore_auto: true }, dot: 'yes' }
+    const own = { ipv4: { servers: [], ignore_auto: false }, ipv6: { servers: [], ignore_auto: false }, dot: 'default' }
+    // Cafe was forgotten meanwhile: its revert has nothing to put back and doesn't stop the rest.
+    state.gone.add(CAFE)
     await vi.advanceTimersByTimeAsync(60_000)
     expect(dnsCalls()).toEqual([
-      ['network.dns', { uuid: WIFI, ipv4: { servers: ['9.9.9.9#dns.quad9.net'], ignore_auto: true }, ipv6: { servers: ['2620:fe::fe#dns.quad9.net'], ignore_auto: true }, dot: 'yes' }],
-      ['network.dns', { uuid: WIFI, ipv4: { servers: [], ignore_auto: false }, ipv6: { servers: [], ignore_auto: false }, dot: 'default' }]
+      ['network.dns', { uuid: CAFE, ...quad9 }],
+      ['network.dns', { uuid: WIFI, ...quad9 }],
+      ['network.dns', { uuid: CAFE, ...own }],
+      ['network.dns', { uuid: WIFI, ...own }]
     ])
-    // the network's own again: nothing pinned, encryption as resolved decides
-    await dns.setProvider({ uuid: WIFI, provider: 'automatic', always: true })
-    expect(dnsCalls().at(-1)).toEqual(['network.dns', { uuid: WIFI, ipv4: { servers: [], ignore_auto: false }, ipv6: { servers: [], ignore_auto: false }, dot: 'default' }])
+    expect(dnsCalls().some(([, p]) => (p as { uuid: string }).uuid === PVPN)).toBe(false)
+    expect(await changes.list()).toEqual([])
+    state.gone.clear()
+    // the networks' own again: nothing pinned, encryption as resolved decides
+    await dns.setProvider({ provider: 'automatic', always: true })
+    expect(dnsCalls().slice(-2)).toEqual([
+      ['network.dns', { uuid: CAFE, ...own }],
+      ['network.dns', { uuid: WIFI, ...own }]
+    ])
   })
 
   it('panic mode turns on only from a session at the computer, and off forgets it', async () => {
