@@ -168,6 +168,17 @@ export function StoragePage() {
 
   const crumbs = view && d ? ['', ...view.rel.split('/').filter(Boolean).map((_, i, a) => a.slice(0, i + 1).join('/'))] : []
   const picked = (items ?? []).filter((i) => chosen.has(i.id))
+  const eligible = (items ?? []).filter((i) => !i.blockedBy)
+  // Recommended: Simple Manager's own leftovers and caches programs rebuild. What needs your review is never in it.
+  const recommended = eligible.filter((i) => i.class !== 'review')
+  const choose = (list: CleanupItem[], on: boolean) => {
+    const n = new Set(chosen)
+    for (const i of list) {
+      if (on) n.add(i.id)
+      else n.delete(i.id)
+    }
+    setChosen(n)
+  }
   const scanning = d?.progress?.kind === 'scan'
 
   return (
@@ -334,13 +345,36 @@ export function StoragePage() {
           <Card
             title="Cleanup"
             actions={
-              picked.length > 0 && (
-                <Btn size="sm" variant="primary" onClick={() => setConfirm('clean')}>
-                  Move {picked.length} to the Trash…
-                </Btn>
+              d.cleanupHere &&
+              eligible.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {recommended.length > 0 && (
+                    <Btn size="sm" onClick={() => setChosen(new Set(recommended.map((i) => i.id)))}>
+                      Select recommended
+                    </Btn>
+                  )}
+                  <Btn size="sm" onClick={() => setChosen(new Set(eligible.map((i) => i.id)))}>
+                    Select all
+                  </Btn>
+                  {picked.length > 0 && (
+                    <Btn size="sm" onClick={() => setChosen(new Set())}>
+                      Clear
+                    </Btn>
+                  )}
+                  {picked.length > 0 && (
+                    <Btn size="sm" variant="primary" onClick={() => setConfirm('clean')}>
+                      Move {picked.length} to the Trash…
+                    </Btn>
+                  )}
+                </div>
               )
             }
           >
+            {d.cleanupHere && picked.length > 0 && (
+              <p role="status" className="mb-2 text-[12.5px] text-text-2">
+                {picked.length} chosen, {bytes(picked.reduce((a, i) => a + i.bytes, 0))} in all.
+              </p>
+            )}
             {!d.cleanupHere && <p className="text-[13px] text-text-2">Cleanup suggestions are made on Linux only for now.</p>}
             {d.cleanupHere && items && items.length === 0 && <p className="text-[13px] text-text-2">{d.scan ? 'Nothing to suggest.' : 'Scan your home folder first: suggestions come from what the scan finds.'}</p>}
             {d.cleanupHere &&
@@ -348,12 +382,26 @@ export function StoragePage() {
               (['safe', 'regenerable', 'review'] as const).map((c) => {
                 const list = items.filter((i) => i.class === c)
                 if (!list.length) return null
+                const open = list.filter((i) => !i.blockedBy)
+                const all = open.length > 0 && open.every((i) => chosen.has(i.id))
                 return (
                   <section key={c} aria-label={CLASS[c].title} className="mb-3">
-                    <h3 className="mb-1 flex items-center gap-2 text-[13px] font-semibold">
-                      <StatusChip status={CLASS[c].status} label={CLASS[c].title} />
-                      <span className="font-normal text-text-3">{CLASS[c].note}</span>
-                    </h3>
+                    <div className="mb-1 flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        aria-label={`Select all: ${CLASS[c].title}`}
+                        checked={all}
+                        disabled={!open.length}
+                        ref={(el) => {
+                          if (el) el.indeterminate = !all && open.some((i) => chosen.has(i.id))
+                        }}
+                        onChange={() => choose(open, !all)}
+                      />
+                      <h3 className="flex items-center gap-2 text-[13px] font-semibold">
+                        <StatusChip status={CLASS[c].status} label={CLASS[c].title} />
+                        <span className="font-normal text-text-3">{CLASS[c].note}</span>
+                      </h3>
+                    </div>
                     <ul className="flex flex-col divide-y divide-border text-[13px]">
                       {list.map((i) => (
                         <li key={i.id} className="py-2">
