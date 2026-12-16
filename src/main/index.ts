@@ -31,6 +31,7 @@ import * as kev from './kev'
 import * as hardening from './hardening'
 import * as firewall from './firewall'
 import * as security from './security'
+import * as malware from './malware'
 import * as apps from './apps'
 import * as github from './github'
 import * as install from './install'
@@ -236,6 +237,10 @@ function registerIpc() {
   handle('storage:empty-trash', (_e, n: unknown) => storage.emptyTrash(n))
   handle('storage:duplicates', () => storage.findDuplicates())
   handle('storage:trash-copy', (_e, req: unknown) => storage.trashCopy(req))
+  handle('malware:engine', () => malware.engine())
+  handle('malware:start', (_e, scope: unknown) => malware.start(scope))
+  handle('malware:status', () => malware.status())
+  handle('malware:cancel', () => malware.cancel())
   handle('security:report', () => security.report())
   handle('security:fix', (_e, key: unknown) => (typeof key === 'string' ? security.fix(key) : { ok: false as const, cancelled: false, message: 'No finding given.' }))
   handle('changes:keep', (_e, id: unknown) => (typeof id === 'string' ? changes.keep(id) : undefined))
@@ -317,6 +322,7 @@ if (task) {
 } else if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
+  app.on('before-quit', malware.cancel)
   install.openWith(process.argv)
   app.on('second-instance', (_e, argv) => {
     if (!mainWindow) return

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 const security = vi.hoisted(() => ({ report: vi.fn(), fix: vi.fn(), verifyCheckupFix: vi.fn() }))
 vi.mock('../../src/main/security', () => security)
+vi.mock('../../src/main/malware', () => ({ status: () => null }))
 vi.mock('../../src/main/backup', () => ({}))
 vi.mock('../../src/main/hardware', () => ({}))
 vi.mock('../../src/main/performance', () => ({}))
@@ -10,7 +11,7 @@ vi.mock('../../src/main/storage', () => ({}))
 vi.mock('../../src/main/updates', () => ({}))
 vi.mock('../../src/main/store', () => ({ getSettings: async () => ({ ignoredFindings: ['ssh-root'] }) }))
 vi.mock('../../src/main/activity', () => ({ record: vi.fn() }))
-import { fix, fromBackup, fromHardware, fromPerformance, fromSecurity, fromStartup, fromStorage, fromUpdates, order } from '../../src/main/checkup'
+import { fromMalware, fix, fromBackup, fromHardware, fromPerformance, fromSecurity, fromStartup, fromStorage, fromUpdates, order } from '../../src/main/checkup'
 
 const finding = (key: string, severity: string, fixSpec: unknown = null) => ({ key, severity, title: key, detail: 'seen', recommended: `do ${key}`, fix: fixSpec }) as never
 const GB = 1024 ** 3
@@ -96,4 +97,17 @@ it('requires readback even when the action reports success, and deduplicates req
   expect(result).toHaveLength(1)
   expect(result[0].ok).toBe(false)
   expect(result[0].message).toContain('could not be verified')
+})
+
+it('keeps a missing scan visible and only summarizes validated alerts without filenames', () => {
+  const coverage = {checked: [] as string[], couldNot: [] as string[]}
+  expect(fromMalware(null,coverage)).toEqual([])
+  expect(coverage.couldNot).toHaveLength(1)
+  const state = { reported:1, finished:10, engine:{version:'test'}, alerts:[{kind:'limit',file:'/private'}], phase:'incomplete', files:2, scope:'folder' }
+  const items = fromMalware(state as never,coverage)
+  expect(items[0].severity).toBe('medium')
+  expect(JSON.stringify(items)).not.toContain('/private')
+  state.alerts[0].kind='signature'
+  expect(fromMalware(state as never,coverage)[0].severity).toBe('high')
+  expect(fromMalware({...state, reported:null} as never,coverage)).toEqual([])
 })

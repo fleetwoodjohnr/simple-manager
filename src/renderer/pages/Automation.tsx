@@ -56,12 +56,17 @@ export function AutomationPage() {
       {s?.tasks.map((t) => (
         <Card key={t.id} title={t.title} className="mb-3">
           <p className="mb-3 text-[13px] leading-relaxed text-text-2">{t.explains}</p>
-          <div className="flex flex-wrap items-center gap-3">
+          {t.unavailable && <p className="mb-2 text-[13px]">{t.unavailable}</p>}
+          <fieldset disabled={busy !== null} className="flex flex-wrap items-center gap-3">
+            {s.unavailable || t.unavailable ? (
+              t.schedule !== 'off' ? <Btn onClick={() => void set(t, 'off')}>Turn off schedule</Btn> : <span className="text-sm text-text-2">Off</span>
+            ) : (
             <Segmented<AutomationTask['schedule']> label={`When to run: ${t.title}`} value={t.schedule} onChange={(v) => void set(t, v)} options={(['off', 'daily', 'weekly'] as const).map((v) => ({ value: v, label: WHEN[v] }))} />
-            <Btn disabled={busy !== null} onClick={() => void runNow(t)} aria-label={`Run now: ${t.title}`}>
+            )}
+            <Btn disabled={busy !== null || !!t.unavailable} onClick={() => void runNow(t)} aria-label={`Run now: ${t.title}`}>
               {busy === t.id ? 'Working…' : 'Run now'}
             </Btn>
-          </div>
+          </fieldset>
           {t.schedule !== 'off' && <p className="mt-2 text-[12.5px] text-text-2">{t.next ? `Next run: ${new Date(t.next).toLocaleString()}.` : 'Not scheduled to run.'}</p>}
           {t.stale && <p role="alert" className="mt-1 text-[12.5px]">{t.stale}</p>}
           <p className="mt-1 text-[12.5px] text-text-2">{t.last ? `Last run ${new Date(t.last.at).toLocaleString()}: ${t.last.summary}.` : 'Never run yet.'}</p>

@@ -2,12 +2,13 @@
 // they found into one short list, most important first. It changes nothing by itself. A fix is offered only where the
 // Security Center already has one, and only runs after the person has read what it does and said yes.
 import { performance as clock } from 'node:perf_hooks'
-import type { LocalInsight, BackupStatus, CheckupResult, HardwareStatus, PerfAdvice, Recommendation, SecurityFinding, StartupStatus, StorageStatus, UpdateList } from '../shared/ipc-types'
+import type { MalwareScan, LocalInsight, BackupStatus, CheckupResult, HardwareStatus, PerfAdvice, Recommendation, SecurityFinding, StartupStatus, StorageStatus, UpdateList } from '../shared/ipc-types'
 import * as activity from './activity'
 import * as backup from './backup'
 import * as hardware from './hardware'
 import * as performance from './performance'
 import * as security from './security'
+import * as malware from './malware'
 import * as startup from './startup'
 import * as storage from './storage'
 import { getSettings } from './store'
@@ -36,6 +37,29 @@ export function fromSecurity(findings: SecurityFinding[], ignored: string[]): It
       goto: { section: 'security', label: 'Open the Security Center' },
       fix: f.fix ? { key: f.key, label: f.fix.label, does: f.fix.does, admin: f.fix.admin, unavailable: f.fix.unavailable, timed: f.fix.confirmSeconds !== null } : null
     }))
+}
+
+// Reuse an explicit scan from this session. Checkup, including scheduled checkup, never starts a file scan.
+export function fromMalware(scan: MalwareScan | null, coverage: {checked: string[]; couldNot: string[]}): Item[] {
+  if (!scan) {
+    coverage.couldNot.push('No file scan in this session. Use Malware Scanner to select locations.')
+    return []
+  }
+  if (!scan.finished || scan.reported === null) {
+    coverage.couldNot.push('No complete ClamAV report. ' + scan.message)
+    return []
+  }
+  const evidence = 'ClamAV ' + scan.engine.version + ' · ' + scan.scope + ' scan · ' + new Date(scan.finished).toLocaleString() + ' · ' + scan.files + ' files'
+  coverage.checked.push(evidence)
+  if (scan.phase !== 'completed' || scan.skipped || scan.warnings) coverage.couldNot.push('ClamAV reported skips, diagnostics or incomplete coverage. Review the last scan.')
+  if (!scan.reported) return []
+  const detection = scan.alerts.some(alert => alert.kind !== 'limit')
+  return [{
+    id:'malware:alerts', area:'security', severity: detection ? 'high' : 'medium',
+    title: detection ? 'ClamAV reported items to investigate' : 'ClamAV reported scan limits',
+    detail: evidence + '. ' + scan.reported + ' alerts. ' + (detection ? 'Avoid opening flagged files. Review the verdict and rescan with current definitions.' : 'A size or extraction limit is not evidence of infection.'),
+    goto: {section:'malware', label:'Review scan'}, fix:null
+  }]
 }
 
 export function fromUpdates(list: UpdateList): Item[] {
@@ -140,7 +164,7 @@ export async function run(): Promise<CheckupResult> {
     part('Performance', 30_000, () => performance.advice(), out, fromPerformance),
     part('Snapshots and backups', 30_000, () => backup.status(), out, fromBackup)
   ])
-  const items = order(parts.flat())
+  const items = order([...parts.flat(), ...fromMalware(malware.status(),out)])
   const at = Date.now()
   summary = {
     at, findings: items.length, security: items.filter(i => i.area === 'security').length,

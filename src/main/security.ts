@@ -2,6 +2,7 @@
 // come from facts any user can read. What couldn't be checked is listed, never shown as a pass. Fix Now covers what the
 // reused rules can fix (through firewalld's own D-Bus API and polkit) and your own desktop settings; every fix can be
 // undone, and one that could cut a connection into this computer reverts by itself unless kept.
+import { parseEngine } from './clamav'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import type { Drive, KevStatus, SecurityFinding, SecurityFix, SecurityOutcome, SecurityReport, Severity, SystemInfo } from '../shared/ipc-types'
@@ -681,16 +682,15 @@ export function macPart({ spctl, csrutil, xprotect }: { spctl: string | null; cs
  * has no definitions. */
 export function clamPart(version: string | null, now = Date.now()): Part {
   const p = part()
-  const m = version?.trim().match(/^ClamAV ([\d.]+)(?:\/(\d+)\/(.+))?$/)
-  if (!m) {
+  const { version: engine, definitions, built } = parseEngine(version)
+  if (!engine) {
     p.notChecked.push(version === null ? 'files for malware: no scanner is installed (ClamAV is optional on Linux)' : 'ClamAV (its version couldn’t be read)')
     return p
   }
-  const built = m[3] ? Date.parse(m[3]) : NaN
   const v = 'Read from clamscan --version.'
-  if (Number.isNaN(built)) flag(p, `ClamAV ${m[1]} (no definitions)`, finding('clamav-outdated', 'warning', 'ClamAV has no definitions', 'ClamAV is installed, but its definitions were never downloaded, so scans find nothing.', v))
-  else if (ageDays(built, now) > 7) flag(p, `ClamAV ${m[1]}`, finding('clamav-outdated', 'warning', `ClamAV’s definitions are ${n(ageDays(built, now), 'day', 'days')} old`, `Its definitions (${m[2]}) are from ${day(new Date(built).toISOString())}.`, v))
-  else p.checked.push(`ClamAV ${m[1]} (definitions of ${day(new Date(built).toISOString())}); it scans only when asked`)
+  if (built === null) flag(p, `ClamAV ${engine} (no definitions)`, finding('clamav-outdated', 'warning', 'ClamAV has no definitions', 'ClamAV is installed, but its definitions were never downloaded, so scans find nothing.', v))
+  else if (ageDays(built, now) > 7) flag(p, `ClamAV ${engine}`, finding('clamav-outdated', 'warning', `ClamAV’s definitions are ${n(ageDays(built, now), 'day', 'days')} old`, `Its definitions (${definitions}) are from ${day(new Date(built).toISOString())}.`, v))
+  else p.checked.push(`ClamAV ${engine} (definitions of ${day(new Date(built).toISOString())}); it scans only when asked`)
   return p
 }
 

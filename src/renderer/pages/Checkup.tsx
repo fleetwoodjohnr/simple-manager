@@ -54,11 +54,14 @@ export function CheckupPage() {
     <div className="mx-auto max-w-3xl">
       <PageHeader
         title="System Checkup"
-        description="Reviews security, cached updates, storage capacity, hardware, services, performance and backup status. File contents are outside this check."
+        description="Reviews security, cached updates, storage capacity, hardware, services, performance and backup status. Includes the last ClamAV report from this session. Start file scans separately."
         actions={
+          <>
+          <Btn onClick={() => go('malware')} disabled={working}>Scan files…</Btn>
           <Btn variant="primary" onClick={() => void check()} disabled={busy || working}>
             <RefreshCw className={cx('size-3.5', busy && 'animate-spin')} aria-hidden="true" /> Scan My System
           </Btn>
+          </>
         }
       />
       {!result && (

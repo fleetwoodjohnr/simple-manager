@@ -1,4 +1,4 @@
-import { Activity, AppWindow, Bot, Cpu, DownloadCloud, Gauge, HardDrive, Home, LifeBuoy, Lock, Network, Palette, PlayCircle, Settings, Shield, ShieldCheck, Stethoscope, Wrench, type LucideIcon } from 'lucide-react'
+import { Activity, AppWindow, Bot, Cpu, DownloadCloud, Gauge, HardDrive, Home, LifeBuoy, Lock, Network, Palette, PlayCircle, Settings, Shield, ScanLine, ShieldCheck, Stethoscope, Wrench, type LucideIcon } from 'lucide-react'
 
 export interface Section {
   id: string
@@ -17,6 +17,7 @@ export const SECTIONS: Section[] = [
   { id: 'overview', label: 'Overview', icon: Home, available: true, summary: 'This computer at a glance.', keywords: ['home', 'dashboard', 'system information', 'health'] },
   { id: 'checkup', label: 'System Checkup', icon: Stethoscope, available: true, summary: 'One list of what needs attention, from every part of the app.', keywords: ['checkup', 'check up', 'health', 'recommend', 'fix everything', 'what should i do', 'scan', 'problems'] },
   { id: 'security', label: 'Security Center', icon: ShieldCheck, available: true, summary: 'Evidence-based security audit with fixes you can review and undo, and your VPNs.', keywords: ['scan for security problems', 'security audit', 'encrypt my drive', 'antivirus', 'vulnerabilities', 'is my computer secure', 'vpn', 'proton vpn', 'no internet after vpn', 'ssh', 'turn off ssh server', 'remote login'] },
+  { id: 'malware', label: 'Malware Scanner', icon: ScanLine, available: true, summary: 'Scan selected locations with ClamAV.', keywords: ['malware', 'antivirus', 'viruses', 'clamscan', 'ClamAV', 'scan files'] },
   { id: 'firewall', label: 'Firewall', icon: Shield, available: true, summary: 'Firewall status, zones, rules and ports, with automatic rollback for risky changes.', keywords: ['enable my firewall', 'ports', 'rules', 'zones', 'lockdown'] },
   { id: 'network', label: 'Network & Internet', icon: Network, available: true, summary: 'Connections, DNS security, VPN diagnostics and connectivity tests.', keywords: ['change my dns', 'dns', 'wifi', 'vpn', 'internet', 'ping'] },
   { id: 'privacy', label: 'Privacy', icon: Lock, available: true, summary: 'Telemetry, permissions and app sandbox settings, with what each change affects.', keywords: ['telemetry', 'camera', 'microphone', 'location', 'permissions'] },

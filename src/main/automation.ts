@@ -11,11 +11,13 @@ import * as checkup from './checkup'
 import { runTool } from './exec'
 import { configHome } from './startup'
 import { atomicWrite, readJson, userFile } from './store'
+import * as malware from './malware'
 import * as updates from './updates'
 
 export const TASKS = [
   { id: 'checkup', title: 'System Checkup', explains: 'Runs the System Checkup and tells you when something new needs attention. It changes nothing.' },
-  { id: 'updates', title: 'Look for updates', explains: 'Looks for updates from the sources you use and tells you when new ones are waiting. It installs nothing: that stays under Updates.' }
+  { id: 'updates', title: 'Look for updates', explains: 'Looks for updates from the sources you use and tells you when new ones are waiting. It installs nothing: that stays under Updates.' },
+  { id: 'malware', title: 'Quick malware scan', explains: 'ClamAV scans Downloads, user autostart and local application launchers inside your home. Scheduled runs use AC power only. Alerts and incomplete scans trigger notifications. Run a new scan in Malware Scanner to inspect files.' }
 ] as const
 export type TaskId = (typeof TASKS)[number]['id']
 const SCHEDULES = ['off', 'daily', 'weekly'] as const
@@ -31,7 +33,7 @@ const unitDir = () => path.join(configHome(), 'systemd', 'user')
 export const safeExe = (exe: string) => path.isAbsolute(exe) && !/["\\%$\n\r]/.test(exe)
 
 export const serviceUnit = (id: TaskId, exe: string) =>
-  `# Made by Simple Manager (Automation). Turn it off there, or run: systemctl --user disable --now ${unitName(id)}.timer\n[Unit]\nDescription=Simple Manager: ${TASKS.find((t) => t.id === id)!.title}\n\n[Service]\nType=oneshot\nExecStart="${exe}" --task ${id}\nNice=10\nIOSchedulingClass=idle\n`
+  `# Made by Simple Manager (Automation). Turn it off there, or run: systemctl --user disable --now ${unitName(id)}.timer\n[Unit]\nDescription=Simple Manager: ${TASKS.find((t) => t.id === id)!.title}\n${id === 'malware' ? 'ConditionACPower=true\n' : ''}\n[Service]\nType=oneshot\nExecStart="${exe}" --task ${id}\nNice=10\nIOSchedulingClass=idle\n`
 
 export const timerUnit = (id: TaskId, schedule: 'daily' | 'weekly') =>
   `# Made by Simple Manager (Automation).\n[Unit]\nDescription=Simple Manager: ${TASKS.find((t) => t.id === id)!.title} (${schedule})\n\n[Timer]\nOnCalendar=${schedule}\nRandomizedDelaySec=30min\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n`
@@ -78,7 +80,8 @@ export async function status(): Promise<AutomationStatus> {
       else if (exe && was !== exe) stale = 'It starts a copy of Simple Manager in another place. Choose the schedule again to point it at this copy.'
       else if (!(await fs.access(was).then(() => true, () => false))) stale = 'The copy of Simple Manager it starts is gone. Choose the schedule again.'
     }
-    tasks.push({ id: t.id, title: t.title, explains: t.explains, schedule, next, last: last[t.id] ? { at: last[t.id]!.at, ok: last[t.id]!.ok, summary: last[t.id]!.summary } : null, stale })
+    const unavailable = t.id === 'malware' ? (await malware.engine()).unavailable : null
+    tasks.push({ id: t.id, unavailable, title: t.title, explains: t.explains, schedule, next, last: last[t.id] ? { at: last[t.id]!.at, ok: last[t.id]!.ok, summary: last[t.id]!.summary } : null, stale })
   }
   return { unavailable: exe ? null : 'This is a development build, so there is no installed program for a timer to start. Use an installed copy or the AppImage.', tasks }
 }
@@ -105,6 +108,11 @@ export async function repoint(): Promise<string[]> {
 
 export async function setSchedule(id: unknown, schedule: unknown): Promise<AutomationStatus> {
   if (!isTask(id) || !SCHEDULES.includes(schedule as Schedule)) throw new Error('Invalid request')
+  if (process.platform !== 'linux') throw new Error('Scheduling requires Linux and systemd.')
+  if (id === 'malware' && schedule !== 'off') {
+    const problem = (await malware.engine()).unavailable
+    if (problem) throw new Error(problem)
+  }
   const timer = `${unitName(id)}.timer`
   if (schedule === 'off') {
     await systemctl(['disable', '--now', timer])
@@ -145,7 +153,15 @@ export async function runTask(id: unknown, quiet = false): Promise<{ ok: boolean
   let ids: string[] = []
   let body = ''
   try {
-    if (id === 'checkup') {
+    if (id === 'malware') {
+      const scan = await malware.runQuick()
+      ok = scan.phase === 'completed' && scan.reported !== null
+      const stale = !scan.engine.built || Date.now() - scan.engine.built > 7 * 86400000
+      summary = `${scan.phase} · ${scan.files} files · ${scan.reported ?? 'unverified'} alerts · ${scan.skipped + scan.skippedTargets.length} reported skips · ${scan.errors} errors`
+      if (stale) summary += ' · check definition age'
+      if (scan.warnings) summary += ' · engine diagnostics'
+      if (!ok || scan.reported || stale || scan.warnings) body = summary
+    } else if (id === 'checkup') {
       const r = await checkup.run()
       const worth = r.items.filter((i) => i.severity === 'critical' || i.severity === 'high' || i.severity === 'medium')
       ids = worth.map((i) => i.id)
@@ -164,13 +180,14 @@ export async function runTask(id: unknown, quiet = false): Promise<{ ok: boolean
     }
   } catch (e) {
     ok = false
-    summary = `Couldn’t run: ${(e as Error).message}`
+    summary = id === 'malware' ? 'Quick scan unavailable. Check ClamAV, access to scan locations and running scans.' : `Couldn’t run: ${(e as Error).message}`
+    if (id === 'malware') body = summary
   }
   const before = await lasts()
   const fresh = ids.filter((x) => !before[id]?.ids.includes(x))
   await atomicWrite(lastFile(), JSON.stringify({ ...before, [id]: { at: Date.now(), ok, summary, ids } }, null, 2))
   activity.record('automation', `${title}${quiet ? '' : ' (scheduled)'}`, ok ? 'ok' : 'failed', summary)
-  if (!quiet && ok && fresh.length) notify(`Simple Manager: ${title}`, body)
+  if (!quiet && (id === 'malware' ? body : ok && fresh.length)) notify(`Simple Manager: ${title}`, body)
   return { ok, summary }
 }
 

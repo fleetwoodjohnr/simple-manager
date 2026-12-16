@@ -680,7 +680,8 @@ export interface DesktopWidgets {
   layouts: { name: string; shown: number }[]
 }
 export interface AutomationTask {
-  id: 'checkup' | 'updates'
+  id: 'checkup' | 'updates' | 'malware'
+  unavailable: string | null
   title: string
   explains: string
   schedule: 'off' | 'daily' | 'weekly'
@@ -720,6 +721,31 @@ export interface TroubleshootResult {
   verdict: TroubleshootVerdict
   at: number
 }
+export type MalwareScope = 'quick' | 'file' | 'folder' | 'drive'
+export interface MalwareEngine {
+  version: string | null
+  definitions: string | null
+  built: number | null
+  unavailable: string | null
+}
+export interface MalwareScan {
+  scope: MalwareScope
+  engine: MalwareEngine
+  phase: 'running' | 'stopping' | 'cancelled' | 'incomplete' | 'completed'
+  started: number
+  finished: number | null
+  targets: string[]
+  skippedTargets: string[]
+  files: number
+  current: string
+  errors: number
+  skipped: number
+  warnings: number
+  reported: number | null
+  alerts: { file: string; name: string; kind: 'limit' | 'heuristic' | 'signature' }[]
+  message: string
+}
+
 /** One thing the System Checkup suggests, from any part of the app. */
 export interface Recommendation {
   /** Stable across checks, for Dismiss. */
@@ -1362,6 +1388,13 @@ export interface SimpleManagerApi {
   storageTrashCopy(req: { path: string; keep: string }): Promise<{ ok: true } | { ok: false; message: string }>
   /** Asks for the administrator password, then reads the nftables ruleset (installed rpm/deb only). */
   firewallCheckNft(): Promise<Checked<NftState>>
+  /** ClamAV's version and definitions; unavailable says why there is no scanner. */
+  malwareEngine(): Promise<MalwareEngine>
+  /** Starts a scan of the chosen kind (the file dialog picks the places); null when the dialog was cancelled. */
+  malwareStart(scope: MalwareScope): Promise<Checked<MalwareScan | null>>
+  /** The scan running or last run this session. */
+  malwareStatus(): Promise<MalwareScan | null>
+  malwareCancel(): Promise<void>
   /** The Security Center's checks: read-only, a few seconds. */
   securityReport(): Promise<SecurityReport>
   /** Fix Now for one finding (its key), checked again in main and in the sidecar. value: null when nothing needed changing. */

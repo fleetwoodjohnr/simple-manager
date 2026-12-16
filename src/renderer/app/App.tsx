@@ -8,6 +8,7 @@ import { Overview } from '../pages/Overview'
 import { ActivityPage } from '../pages/Activity'
 import { ApplicationsPage } from '../pages/Applications'
 import { UpdatesPage } from '../pages/Updates'
+import { MalwarePage } from '../pages/Malware'
 import { SecurityPage } from '../pages/Security'
 import { FirewallPage } from '../pages/Firewall'
 import { NetworkPage } from '../pages/Network'
@@ -114,6 +115,7 @@ function Page({ id }: { id: string }) {
   if (!s.available) return <NotAvailable section={s} />
   if (id === 'applications') return <ApplicationsPage />
   if (id === 'updates') return <UpdatesPage />
+  if (id === 'malware') return <MalwarePage />
   if (id === 'security') return <SecurityPage />
   if (id === 'firewall') return <FirewallPage />
   if (id === 'network') return <NetworkPage />

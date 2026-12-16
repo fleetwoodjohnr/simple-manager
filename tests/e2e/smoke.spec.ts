@@ -12,7 +12,7 @@ const nav = (page: Page, label: string) => page.getByRole('navigation', { name: 
 test('overview shows detected facts and every section is listed', async () => {
   const { app, page } = await launch()
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Overview')
-  await expect(page.getByRole('navigation', { name: 'Sections' }).getByRole('button')).toHaveCount(18)
+  await expect(page.getByRole('navigation', { name: 'Sections' }).getByRole('button')).toHaveCount(19)
   // The system's own name for itself (Ubuntu's doesn't contain "Linux").
   const osName = process.platform === 'linux' ? /^PRETTY_NAME="?([^"\n]+)/m.exec(readFileSync('/etc/os-release', 'utf8'))![1] : process.platform === 'win32' ? 'Windows' : 'macOS'
   await expect(page.getByRole('region', { name: 'This computer' })).toContainText(osName)
@@ -569,7 +569,7 @@ test('desktop: CLIVE chat, its plan approved, its question answered; the service
 
 test('every section of the spec is built: none says it is not available yet', async () => {
   const { app, page } = await launch()
-  await expect(page.getByRole('navigation', { name: 'Sections' }).getByRole('button')).toHaveCount(18)
+  await expect(page.getByRole('navigation', { name: 'Sections' }).getByRole('button')).toHaveCount(19)
   await expect(page.getByText('(not available yet)')).toHaveCount(0)
   await quit(app)
 })
@@ -1372,6 +1372,15 @@ test('troubleshooting: the problems listed, a read-only check run on this system
 test('automation: the checks listed with their schedule off, run now from the page, the answer and last run shown (a development build schedules nothing)', async () => {
   const { app, page } = await launch()
   await app.evaluate(({ ipcMain }) => {
+    // The private session bus has no user systemd. Keep this UI fixture independent of the host.
+    ipcMain.removeHandler('automation:status')
+    ipcMain.handle('automation:status', () => ({
+      unavailable: 'This is a development build, so there is no installed program for a timer to start.',
+      tasks: ['System Checkup', 'Look for updates', 'Quick malware scan'].map((title, i) => ({
+        title, id: ['checkup', 'updates', 'malware'][i], schedule: 'off', last: null,
+        explains: i === 2 ? 'AC power only' : '', unavailable: i === 2 ? 'No ClamAV' : null
+      }))
+    }))
     ipcMain.removeHandler('automation:run')
     ipcMain.handle('automation:run', () => ({ ok: true, summary: 'Nothing needs attention' }))
   })
@@ -1379,12 +1388,13 @@ test('automation: the checks listed with their schedule off, run now from the pa
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Automation')
   await expect(page.getByRole('region', { name: 'System Checkup' })).toContainText('Never run yet')
   await expect(page.getByRole('region', { name: 'Look for updates' })).toBeVisible()
-  await expect(page.getByRole('radio', { name: 'Off', checked: true })).toHaveCount(2)
+  await expect(page.getByRole('region', { name: 'Quick malware scan' })).toContainText('AC power only')
+  await expect(page.getByRole('button', {name: 'Run now: Quick malware scan'})).toBeDisabled()
+  await expect(page.getByText('Off', {exact: true})).toHaveCount(3)
   await expect(page.getByText('development build, so there is no installed program')).toBeVisible()
   await page.getByRole('button', { name: 'Run now: System Checkup' }).click()
   await expect(page.getByRole('status', { name: 'Result' })).toHaveText('System Checkup: Nothing needs attention.')
-  await page.getByRole('radio', { name: 'Every day' }).first().click()
-  await expect(page.getByRole('status', { name: 'Result' })).toContainText('Not changed: ')
+  await expect(page.getByRole('radio', { name: 'Every day' })).toHaveCount(0)
   const axe = await new AxeBuilder({ page }).setLegacyMode(true).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
   expect(axe.violations.map((v) => `${v.id} — ${v.help}`)).toEqual([])
   await quit(app)
@@ -1457,3 +1467,43 @@ for (const theme of ['light', 'dark'] as const) {
     await quit(app)
   })
 }
+
+test('malware scanner: reads engine capability and offers no action when missing', async () => {
+  const { app, page } = await launch()
+  await nav(page,'Malware Scanner').click()
+  await expect(page.getByRole('heading',{level:1})).toHaveText('Malware Scanner')
+  const engine = await page.evaluate(() => window.simpleManager.malwareEngine())
+  const card = page.getByRole('region',{name:'Scanning engine'})
+  await expect(card).toContainText(engine.unavailable || 'ClamAV ' + engine.version, {timeout:40000})
+  await expect(page.getByRole('button',{name:/Quick scan/})).toHaveCount(engine.unavailable ? 0 : 1)
+  expect(await page.evaluate(() => window.simpleManager.malwareStatus())).toBeNull()
+  const axe = await new AxeBuilder({page}).setLegacyMode(true).withTags(['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']).analyze()
+  expect(axe.violations.map(v=>v.id)).toEqual([])
+  await quit(app)
+})
+
+test('malware scanner: scope and cancellation with stand-in IPC, no disk scan', async () => {
+  const { app, page } = await launch()
+  await app.evaluate(({ipcMain})=>{
+    for(const channel of ['engine','status','start','cancel'])ipcMain.removeHandler('malware:'+channel)
+    const engine = { version:'test fixture',definitions:'fixture',built:Date.now(),unavailable:null }
+    let phase='idle'
+    const state=()=>phase==='idle' ? null : {phase,engine,scope:'quick',message:phase==='running'?'Scanning fixture':'Scan cancelled.',targets:['/fixture'],skippedTargets:[],started:Date.now(),finished:null,alerts:[],files:0,reported:null,skipped:0,errors:0,warnings:0}
+    ipcMain.handle('malware:engine',()=>engine)
+    ipcMain.handle('malware:status',state)
+    ipcMain.handle('malware:start',(_e,scope)=>{
+      if(scope!=='quick')throw new Error('Wrong scope')
+      phase='running'
+      return {ok:true,value:state()}
+    })
+    ipcMain.handle('malware:cancel',()=>{phase='cancelled'})
+  })
+  await nav(page,'Malware Scanner').click()
+  const quick = page.getByRole('button',{name:/Quick scan/})
+  await quick.click()
+  await expect(quick).toBeDisabled()
+  await page.getByRole('button',{name:'Cancel scan'}).click()
+  await expect(page.getByRole('status').filter({hasText:'Scan cancelled.'})).toBeVisible()
+  await expect(quick).toBeEnabled()
+  await quit(app)
+})
