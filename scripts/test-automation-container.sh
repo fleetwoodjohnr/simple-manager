@@ -28,7 +28,7 @@ d=/home/t/.config/systemd/user
 mkdir -p "/opt/Simple Manager" && cp /usr/bin/true "/opt/Simple Manager/simple-manager"
 u mkdir -p $d && cp /units/* $d/ && chown -R t $d
 u systemctl --user daemon-reload
-for id in checkup updates malware; do
+for id in checkup updates malware security cleanup; do
   u systemd-analyze --user verify $d/simple-manager-$id.service $d/simple-manager-$id.timer || fail "verify $id"
   u systemctl --user enable --now simple-manager-$id.timer 2>&1 || fail "enable $id"
   u systemctl --user restart simple-manager-$id.timer
@@ -41,7 +41,7 @@ done
 # Each schedule as the app reads it back
 grep -q "^OnCalendar=daily" $d/simple-manager-checkup.timer && grep -q "^OnCalendar=weekly" $d/simple-manager-updates.timer || fail "schedules"
 # Off: disabled, files removed, daemon reloaded
-for id in checkup updates malware; do
+for id in checkup updates malware security cleanup; do
   u systemctl --user disable --now simple-manager-$id.timer > /dev/null 2>&1
   rm -f $d/simple-manager-$id.timer $d/simple-manager-$id.service
 done

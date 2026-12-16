@@ -1,18 +1,28 @@
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { describe, expect, it, vi } from 'vitest'
+import { afterAll, describe, expect, it, vi } from 'vitest'
 
 const electron = vi.hoisted(() => ({ app: { isPackaged: false }, Notification: { isSupported: () => false } }))
 vi.mock('electron', () => electron)
 const scan = vi.hoisted(() => ({ engine: vi.fn(), runQuick: vi.fn() }))
 vi.mock('../../src/main/malware', () => scan)
 vi.mock('../../src/main/checkup', () => ({}))
+const sec = vi.hoisted(() => ({ report: vi.fn() }))
+vi.mock('../../src/main/security', () => sec)
+const disk = vi.hoisted(() => ({ scanHome: vi.fn(), items: vi.fn(), clean: vi.fn() }))
+vi.mock('../../src/main/storage', () => disk)
+const prefs = vi.hoisted(() => ({ autoCleanup: false }))
 vi.mock('../../src/main/updates', () => ({}))
 vi.mock('../../src/main/startup', () => ({ configHome: () => process.env.TEST_CONFIG ?? '/tmp/none' }))
-vi.mock('../../src/main/store', () => ({ atomicWrite: async (f: string, d: string) => (await import('node:fs')).promises.writeFile(f, d), readJson: async (_f: string, d: unknown) => d, userFile: (n: string) => path.join(process.env.TEST_CONFIG!,n) }))
+vi.mock('../../src/main/store', () => ({ atomicWrite: async (f: string, d: string) => (await import('node:fs')).promises.writeFile(f, d), readJson: async (_f: string, d: unknown) => d, getSettings: async () => prefs, userFile: (n: string) => path.join(process.env.TEST_CONFIG!,n) }))
 vi.mock('../../src/main/activity', () => ({ record: vi.fn() }))
 vi.mock('../../src/main/exec', () => ({ runTool: vi.fn() }))
+const temps: string[] = []
+const tmp = (prefix: string) => (temps.push(mkdtempSync(path.join(os.tmpdir(), prefix))), temps.at(-1)!)
+afterAll(async () => {
+  for (const d of temps) (await import('node:fs')).rmSync(d, { recursive: true, force: true })
+})
 import { runTask, exeOf, isTask, repoint, safeExe, scheduleOf, serviceUnit, setSchedule, taskArg, timerUnit } from '../../src/main/automation'
 
 describe('scheduled tasks', () => {
@@ -38,7 +48,7 @@ describe('scheduled tasks', () => {
   it.skipIf(process.platform !== 'linux')('refuses to schedule without definitions and stores only counts even on errors', async () => {
     scan.engine.mockResolvedValue({unavailable: 'Missing definitions'})
     await expect(setSchedule('malware','daily')).rejects.toThrow('Missing definitions')
-    process.env.TEST_CONFIG = mkdtempSync(path.join(os.tmpdir(), 'sm-scan-task-'))
+    process.env.TEST_CONFIG = tmp('sm-scan-task-')
     try {
       scan.runQuick.mockResolvedValueOnce({phase:'incomplete', engine:{built:Date.now()}, files:2, reported:1, skipped:0, skippedTargets:['/private'], errors:1, alerts:[{file:'/private'}]})
       const result = await runTask('malware')
@@ -67,7 +77,7 @@ describe('scheduled tasks', () => {
     expect(isTask('../x')).toBe(false)
   })
   it('points a timer at this copy when the AppImage it started was replaced by an updated one, and at nothing else', async () => {
-    const home = mkdtempSync(path.join(os.tmpdir(), 'sm-auto-'))
+    const home = tmp('sm-auto-')
     const dir = path.join(home, 'systemd', 'user')
     mkdirSync(dir, { recursive: true })
     const old = path.join(home, 'Simple-Manager-0.8.0.AppImage') // never made: it is gone
@@ -99,8 +109,36 @@ describe('scheduled tasks', () => {
 
 // scripts/test-automation-container.sh asks for the real unit text to try it on a real systemd
 it.skipIf(!process.env.SM_UNITS_DIR)('writes its units for the container test', () => {
-  for (const id of ['checkup', 'updates', 'malware'] as const) {
+  for (const id of ['checkup', 'updates', 'malware', 'security', 'cleanup'] as const) {
     writeFileSync(`${process.env.SM_UNITS_DIR}/simple-manager-${id}.service`, serviceUnit(id, process.env.SM_UNITS_EXE ?? '/usr/bin/true'))
     writeFileSync(`${process.env.SM_UNITS_DIR}/simple-manager-${id}.timer`, timerUnit(id, id === 'checkup' ? 'daily' : 'weekly'))
   }
 })
+
+describe('the security audit and cleanup tasks', () => {
+  it('waits for the charger only for the heavy ones', () => {
+    expect(serviceUnit('cleanup', '/usr/bin/sm')).toContain('ConditionACPower=true')
+    expect(serviceUnit('malware', '/usr/bin/sm')).toContain('ConditionACPower=true')
+    expect(serviceUnit('security', '/usr/bin/sm')).not.toContain('ConditionACPower')
+    expect(taskArg(['--task', 'cleanup'])).toEqual({ id: 'cleanup' })
+  })
+  it('reports serious security findings only', async () => {
+    process.env.TEST_CONFIG = tmp('sm-auto-')
+    sec.report.mockResolvedValue({ findings: [{ key: 'fw', severity: 'serious', title: 'The firewall is off' }, { key: 'x', severity: 'info', title: 'Minor' }] })
+    expect(await runTask('security', true)).toEqual({ ok: true, summary: '1 serious problem: The firewall is off' })
+  })
+  it('cleanup only reports, unless safe maintenance is on; then only caches and leftovers move', async () => {
+    process.env.TEST_CONFIG = tmp('sm-auto-')
+    const item = (id: string, cls: string, mb: number) => ({ id, class: cls, name: id, path: `/h/${id}`, bytes: mb * 1024 ** 2, blockedBy: null, stamp: 's' })
+    disk.scanHome.mockResolvedValue({ ok: true })
+    disk.items.mockResolvedValue([item('pip', 'regenerable', 600), item('old.iso', 'review', 4000)])
+    expect((await runTask('cleanup', true)).summary).toBe('600 MB of caches and leftovers can go: review them in Storage & Cleanup')
+    expect(disk.clean).not.toHaveBeenCalled()
+    prefs.autoCleanup = true
+    disk.clean.mockResolvedValue({ ok: true, run: { at: 1, items: [{ name: 'pip', path: '/h/pip', class: 'regenerable', bytes: 600 * 1024 ** 2, ok: true, message: null }] } })
+    expect(await runTask('cleanup', true)).toMatchObject({ ok: true, summary: expect.stringContaining('Moved 1 cache and leftovers to the Trash') })
+    expect(disk.clean).toHaveBeenCalledWith([{ id: 'pip', stamp: 's' }])
+    prefs.autoCleanup = false
+  })
+})
+

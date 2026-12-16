@@ -1,7 +1,7 @@
 // CISA's catalog of known exploited vulnerabilities (spec §13): downloaded only when you ask, and matched here against
 // the CVEs that the security advisories of waiting updates name. Fetching it sends nothing about this computer; the
 // inventory never leaves it.
-import type { Checked, KevStatus } from '../shared/ipc-types'
+import type { Checked, KevStatus, UpdateItem, Vulnerability } from '../shared/ipc-types'
 import { get } from './custom'
 import { packageDb, runTool } from './exec'
 import { atomicWrite, readJson, userFile } from './store'
@@ -25,6 +25,21 @@ export function toCatalog(raw: unknown, fetchedAt: number): Catalog | null {
     if (v && typeof v.cveID === 'string' && CVE.test(v.cveID)) entries[v.cveID] = { name: typeof v.vulnerabilityName === 'string' ? v.vulnerabilityName.slice(0, 200) : '', added: typeof v.dateAdded === 'string' ? v.dateAdded.slice(0, 10) : '' }
   }
   return { version: r.catalogVersion, released: new Date(r.dateReleased).toISOString(), fetchedAt, entries }
+}
+
+const CVE_IN = /CVE-\d{4}-\d{4,7}/g
+
+/** The waiting updates whose advisory or links name CVEs, with CISA's flag where its list is here. Only what the
+ * update metadata says: an old version number alone is never taken as a vulnerability. */
+export function vulnerable(items: UpdateItem[], catalog: Catalog | null): Vulnerability[] {
+  return items
+    .filter((i) => !i.skipped)
+    .map((i) => {
+      const cves = [...new Set([...i.links, i.notes].flatMap((t) => t.match(CVE_IN) ?? []))].sort()
+      return { name: i.name, installed: i.installed, fixed: i.available, source: i.source, cves, exploited: catalog ? cves.filter((c) => catalog.entries[c]) : [], links: i.links.filter((l) => /CVE-\d{4}-\d{4,7}|advisor|errata|security/i.test(l)).slice(0, 6) }
+    })
+    .filter((v) => v.cves.length)
+    .sort((a, b) => b.exploited.length - a.exploited.length || b.cves.length - a.cves.length || a.name.localeCompare(b.name))
 }
 
 export async function cached(): Promise<Catalog | null> {

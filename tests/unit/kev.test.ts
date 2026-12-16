@@ -87,3 +87,22 @@ describe('CISA’s list of exploited vulnerabilities', () => {
     expect(r.exploited?.catalog?.version).toBe('2026.12.11')
   })
 })
+
+describe('known vulnerabilities from waiting updates', () => {
+  it('lists only updates whose metadata names CVEs, attacks first, skipped ones left out', async () => {
+    const kev = await import('../../src/main/kev')
+    const u = (name: string, links: string[], notes = '', skipped = false) => ({ id: name, key: name, source: 'packagekit' as const, name, kind: 'system' as const, installed: '1', available: '2', origin: 'updates', security: 'yes' as const, restart: null, notes, issued: null, size: null, links, blocked: null, skipped, experimental: false })
+    const catalog = { version: '1', released: '', fetchedAt: 0, entries: { 'CVE-2026-0002': { name: 'x', added: '' } } }
+    const list = kev.vulnerable([
+      u('openssl', ['https://access.redhat.com/security/cve/CVE-2026-0001']),
+      u('curl', ['https://bugzilla.redhat.com/1'], 'Fixes CVE-2026-0002 and CVE-2026-0003'),
+      u('tzdata', ['https://bugzilla.redhat.com/2']),
+      u('skipped', ['CVE-2026-0009'], '', true)
+    ], catalog)
+    expect(list.map((v) => [v.name, v.cves, v.exploited])).toEqual([
+      ['curl', ['CVE-2026-0002', 'CVE-2026-0003'], ['CVE-2026-0002']],
+      ['openssl', ['CVE-2026-0001'], []]
+    ])
+    expect(kev.vulnerable([u('openssl', ['CVE-2026-0001'])], null)[0].exploited).toEqual([])
+  })
+})

@@ -1,13 +1,14 @@
 import { describe, expect, it, vi } from 'vitest'
 
 const security = vi.hoisted(() => ({ report: vi.fn(), fix: vi.fn(), verifyCheckupFix: vi.fn() }))
+const storage = vi.hoisted(() => ({ items: vi.fn(), clean: vi.fn(), scanned: () => true }))
 vi.mock('../../src/main/security', () => security)
 vi.mock('../../src/main/malware', () => ({ status: () => null }))
 vi.mock('../../src/main/backup', () => ({}))
 vi.mock('../../src/main/hardware', () => ({}))
 vi.mock('../../src/main/performance', () => ({}))
 vi.mock('../../src/main/startup', () => ({}))
-vi.mock('../../src/main/storage', () => ({}))
+vi.mock('../../src/main/storage', () => storage)
 vi.mock('../../src/main/updates', () => ({}))
 vi.mock('../../src/main/store', () => ({ getSettings: async () => ({ ignoredFindings: ['ssh-root'] }) }))
 vi.mock('../../src/main/activity', () => ({ record: vi.fn() }))
@@ -111,3 +112,27 @@ it('keeps a missing scan visible and only summarizes validated alerts without fi
   expect(fromMalware(state as never,coverage)[0].severity).toBe('high')
   expect(fromMalware({...state, reported:null} as never,coverage)).toEqual([])
 })
+
+describe('cleanup in the checkup', () => {
+  const item = (id: string, cls: 'safe' | 'regenerable' | 'review', mb: number, blockedBy: string | null = null) =>
+    ({ id, class: cls, name: id, path: `/home/u/${id}`, bytes: mb * 1024 ** 2, found: '', why: '', performance: '', functionality: '', recovery: '', blockedBy, stamp: 's' })
+
+  it('suggests caches and leftovers only, from 50 MB, with the estimate', async () => {
+    const { fromCleanup } = await import('../../src/main/checkup')
+    expect(fromCleanup([item('pip', 'regenerable', 40), item('old.iso', 'review', 4000)])).toEqual([])
+    const [r] = fromCleanup([item('pip', 'regenerable', 40), item('own', 'safe', 20), item('old.iso', 'review', 4000), item('firefox', 'regenerable', 900, 'Firefox is open')])
+    expect(r).toMatchObject({ id: 'cleanup:recommended', severity: 'low', savings: 60 * 1024 ** 2, title: '60 MB of caches and leftovers can go', fix: { key: 'cleanup:recommended', admin: false, timed: false } })
+    expect(r.detail).toContain('pip, own.')
+  })
+
+  it('Fix recommended moves only what is recommended now, and says the space comes back when the Trash is emptied', async () => {
+    const { fix } = await import('../../src/main/checkup')
+    security.report.mockResolvedValue({ findings: [] })
+    storage.items.mockResolvedValueOnce([item('pip', 'regenerable', 60), item('old.iso', 'review', 4000)]).mockResolvedValueOnce([item('old.iso', 'review', 4000)])
+    storage.clean.mockResolvedValue({ ok: true, run: { at: 1, items: [{ name: 'pip', path: '/home/u/pip', class: 'regenerable', bytes: 60 * 1024 ** 2, ok: true, message: null }] } })
+    const [r] = await fix(['cleanup:recommended'])
+    expect(storage.clean).toHaveBeenCalledWith([{ id: 'pip', stamp: 's' }])
+    expect(r).toMatchObject({ ok: true, message: expect.stringContaining('empty the Trash to get the space back') })
+  })
+})
+

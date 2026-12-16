@@ -2,7 +2,7 @@
 // they found into one short list, most important first. It changes nothing by itself. A fix is offered only where the
 // Security Center already has one, and only runs after the person has read what it does and said yes.
 import { performance as clock } from 'node:perf_hooks'
-import type { MalwareScan, BackupStatus, CheckupResult, HardwareStatus, PerfAdvice, Recommendation, SecurityFinding, StartupStatus, StorageStatus, UpdateList } from '../shared/ipc-types'
+import type { CleanupItem, MalwareScan, BackupStatus, CheckupResult, HardwareStatus, PerfAdvice, Recommendation, SecurityFinding, StartupStatus, StorageStatus, UpdateList } from '../shared/ipc-types'
 import * as activity from './activity'
 import * as backup from './backup'
 import * as hardware from './hardware'
@@ -87,6 +87,23 @@ export function fromStorage(drives: StorageStatus['drives']): Item[] {
   return items
 }
 
+const size = (n: number) => (n >= GB ? `${(n / GB).toFixed(1)} GB` : `${Math.round(n / 1024 ** 2)} MB`)
+
+/** Caches and Simple Manager's own leftovers (never what needs your review, never a blocked one), worth it from 50 MB. */
+export function fromCleanup(list: CleanupItem[]): Item[] {
+  const go = list.filter((i) => i.class !== 'review' && !i.blockedBy)
+  const total = go.reduce((a, i) => a + i.bytes, 0)
+  if (total < 50 * 1024 ** 2) return []
+  const names = go.slice(0, 4).map((i) => i.name).join(', ') + (go.length > 4 ? ` and ${go.length - 4} more` : '')
+  return [{
+    id: 'cleanup:recommended', area: 'storage', severity: 'low', savings: total, actionRisk: 'low',
+    title: `${size(total)} of caches and leftovers can go`,
+    detail: `${names}. Programs make their caches again when they need them. Estimated from your last home scan.`,
+    goto: { section: 'storage', label: 'Open Storage & Cleanup' },
+    fix: { key: 'cleanup:recommended', label: `Move ${go.length === 1 ? 'it' : `these ${go.length}`} to the Trash`, does: 'Each is checked again first and moved only if it hasn’t changed since the scan. You can restore them from the Trash; the space comes back when you empty it.', admin: false, unavailable: null, timed: false }
+  }]
+}
+
 export function fromHardware(h: HardwareStatus): Item[] {
   const items: Item[] = []
   for (const d of h.drives ?? []) {
@@ -159,10 +176,30 @@ export async function run(): Promise<CheckupResult> {
     part('Drives, battery and temperatures', 60_000, () => hardware.status(), out, fromHardware),
     part('Services', 60_000, () => startup.status(), out, fromStartup),
     part('Performance', 30_000, () => performance.advice(), out, fromPerformance),
-    part('Snapshots and backups', 30_000, () => backup.status(), out, fromBackup)
+    part('Snapshots and backups', 30_000, () => backup.status(), out, fromBackup),
+    part('Cleanup (from the last home scan)', 30_000, async () => {
+      if (!storage.scanned()) throw new Error('scan your home folder under Storage & Cleanup first')
+      return storage.items()
+    }, out, fromCleanup)
   ])
   const items = order([...parts.flat(), ...fromMalware(malware.status(),out)])
   return { durationMs: Math.round(clock.now() - started), items, checked: out.checked, couldNot: out.couldNot, at: Date.now() }
+}
+
+/** The recommended cleanup, worked out again now (never what needs review), then checked: each moved item must be
+ * gone from the list. Estimated savings are never reported as space freed. */
+async function cleanUp(): Promise<{ key: string; label: string; ok: boolean; message: string }> {
+  const key = 'cleanup:recommended'
+  const label = 'Caches and leftovers to the Trash'
+  const list = (await storage.items()).filter((i) => i.class !== 'review' && !i.blockedBy)
+  if (!list.length) return { key, label, ok: false, message: 'Nothing recommended is left to move.' }
+  const r = await storage.clean(list.map((i) => ({ id: i.id, stamp: i.stamp })))
+  if (!r.ok) return { key, label, ok: false, message: r.message }
+  const moved = r.run.items.filter((i) => i.ok)
+  const left = new Set((await storage.items()).map((i) => i.path))
+  const verified = moved.length > 0 && moved.every((i) => !left.has(i.path))
+  const not = r.run.items.filter((i) => !i.ok)
+  return { key, label, ok: verified && !not.length, message: `${moved.length} moved to the Trash (${size(moved.reduce((a, i) => a + i.bytes, 0))} by the scan's estimate); empty the Trash to get the space back.${not.length ? ` Not moved: ${not.map((i) => `${i.name} (${i.message})`).join('; ')}.` : ''}${verified ? '' : ' Some still appear in the cleanup list: check Storage & Cleanup.'}` }
 }
 
 /** The fixes the person approved, one after the other: each is looked up again as a finding found now, and one that
@@ -172,6 +209,10 @@ export async function fix(keys: unknown): Promise<{ key: string; label: string; 
   const found = (await security.report()).findings
   const results: { key: string; label: string; ok: boolean; message: string }[] = []
   for (const key of new Set(keys as string[])) {
+    if (key === 'cleanup:recommended') {
+      results.push(await cleanUp())
+      continue
+    }
     const f = found.find((x) => x.key === key)
     if (!f?.fix || f.fix.unavailable || f.fix.confirmSeconds !== null) {
       results.push({ key, label: f?.fix?.label ?? key, ok: false, message: !f?.fix ? 'This is no longer found, or has no fix here.' : f.fix.unavailable ?? 'This one has to be done from the Security Center, where you can keep or undo it.' })

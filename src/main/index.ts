@@ -239,11 +239,16 @@ function registerIpc() {
   handle('malware:start', (_e, scope: unknown) => malware.start(scope))
   handle('malware:status', () => malware.status())
   handle('malware:cancel', () => malware.cancel())
+  handle('malware:exclude', () => malware.exclude())
   handle('quarantine:list', () => quarantine.list())
   handle('quarantine:add', (_e, file: unknown) => quarantine.add(file))
   handle('quarantine:restore', (_e, id: unknown) => quarantine.restore(id))
   handle('quarantine:remove', (_e, id: unknown) => quarantine.remove(id))
   handle('security:report', () => security.report())
+  handle('security:vulnerabilities', async () => {
+    const [l, c] = await Promise.all([updates.list(), kev.cached()])
+    return l.ok ? { ok: true as const, value: { items: kev.vulnerable(l.value.items, c), catalog: !!c, checkedAt: l.value.checkedAt } } : l
+  })
   handle('security:fix', (_e, key: unknown) => (typeof key === 'string' ? security.fix(key) : { ok: false as const, cancelled: false, message: 'No finding given.' }))
   handle('changes:keep', (_e, id: unknown) => (typeof id === 'string' ? changes.keep(id) : undefined))
   handle('changes:undo', (_e, id: unknown) => (typeof id === 'string' ? changes.undo(id) : { ok: false as const, cancelled: false, message: 'No change given.' }))

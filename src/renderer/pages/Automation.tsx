@@ -1,9 +1,10 @@
-// Automation (spec §30): checks that run by themselves, off until you turn one on. They only look and tell you; none
-// installs or changes anything.
+// Automation (spec §30): checks that run by themselves, off until you turn one on. They look and tell you; the only
+// change any makes is opt-in safe maintenance (caches and leftovers to the Trash).
 import { useEffect, useState } from 'react'
 import { Loader2 } from 'lucide-react'
 import type { AutomationStatus, AutomationTask } from '../../shared/ipc-types'
-import { Btn, Card, PageHeader, Segmented } from '../ui'
+import { Btn, Card, PageHeader, Segmented, Switch } from '../ui'
+import { updateSettings, useApp } from '../app/store'
 
 const WHEN = { off: 'Off', daily: 'Every day', weekly: 'Every week' } as const
 
@@ -11,6 +12,7 @@ export function AutomationPage() {
   const [status, setStatus] = useState<AutomationStatus | { error: string } | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [said, setSaid] = useState<string | null>(null)
+  const autoCleanup = useApp((a) => a.settings.autoCleanup)
   const load = () => window.simpleManager.automationStatus().then(setStatus, (e: Error) => setStatus({ error: e.message }))
   useEffect(() => {
     void load()
@@ -40,7 +42,7 @@ export function AutomationPage() {
   const s = status && !('error' in status) ? status : null
   return (
     <div className="mx-auto max-w-3xl">
-      <PageHeader title="Automation" description="Checks that run by themselves and tell you when something new needs attention. They are off until you turn one on, they only look, and they never install or change anything." />
+      <PageHeader title="Automation" description="Checks that run by themselves and tell you when something new needs attention. They are off until you turn one on, and they install, remove and change nothing, except safe maintenance if you turn it on." />
       {!status && (
         <p className="flex items-center gap-2 text-[13px] text-text-2">
           <Loader2 className="size-4 animate-spin" aria-hidden="true" /> Looking…
@@ -70,6 +72,17 @@ export function AutomationPage() {
           {t.schedule !== 'off' && <p className="mt-2 text-[12.5px] text-text-2">{t.next ? `Next run: ${new Date(t.next).toLocaleString()}.` : 'Not scheduled to run.'}</p>}
           {t.stale && <p role="alert" className="mt-1 text-[12.5px]">{t.stale}</p>}
           <p className="mt-1 text-[12.5px] text-text-2">{t.last ? `Last run ${new Date(t.last.at).toLocaleString()}: ${t.last.summary}.` : 'Never run yet.'}</p>
+          {t.id === 'cleanup' && (
+            <div className="mt-3 rounded-lg border border-border p-3">
+              <div className="flex items-center gap-2 text-[13px] font-medium">
+                <Switch label="Safe maintenance: move caches and leftovers to the Trash" checked={autoCleanup} onChange={(v) => void updateSettings({ autoCleanup: v })} />
+                <span aria-hidden="true">Safe maintenance: move caches and leftovers to the Trash</span>
+              </div>
+              <p className="mt-1 text-[12.5px] leading-relaxed text-text-2">
+                When this task runs, caches programs rebuild and Simple Manager’s own leftovers go to the Trash by themselves, each checked first. Old downloads, installers and anything else that needs your judgement are never moved. You can restore everything from the Trash; the space comes back when you empty it.
+              </p>
+            </div>
+          )}
         </Card>
       ))}
     </div>

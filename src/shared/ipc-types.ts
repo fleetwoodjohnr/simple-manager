@@ -33,6 +33,13 @@ export interface Settings {
   lastAutoRun: number
   /** Security findings (SecurityFinding.key) the user chose to ignore. */
   ignoredFindings: string[]
+  /** Files and folders cleanup never suggests (absolute paths). Separate from the malware scan's. */
+  cleanupExclude: string[]
+  /** Automatic safe maintenance: the scheduled cleanup scan also moves caches and Simple Manager's leftovers to the
+   * Trash (never what needs your review). Off unless turned on. */
+  autoCleanup: boolean
+  /** Folders malware scans skip (absolute paths). Every one is a place a threat could hide unseen. */
+  malwareExclude: string[]
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -55,7 +62,10 @@ export const DEFAULT_SETTINGS: Settings = {
   autoTo: -1,
   autoExcept: [],
   lastAutoRun: 0,
-  ignoredFindings: []
+  ignoredFindings: [],
+  cleanupExclude: [],
+  autoCleanup: false,
+  malwareExclude: []
 }
 
 /** The status vocabulary used everywhere (spec §5). No numeric health scores. */
@@ -683,7 +693,7 @@ export interface DesktopWidgets {
   layouts: { name: string; shown: number }[]
 }
 export interface AutomationTask {
-  id: 'checkup' | 'updates' | 'malware'
+  id: 'checkup' | 'updates' | 'malware' | 'security' | 'cleanup'
   unavailable: string | null
   title: string
   explains: string
@@ -700,7 +710,7 @@ export interface AutomationStatus {
   tasks: AutomationTask[]
 }
 export interface TroubleshootFlow {
-  id: 'internet' | 'wifi' | 'sound' | 'slow' | 'hot'
+  id: 'internet' | 'wifi' | 'sound' | 'slow' | 'hot' | 'dns' | 'disk' | 'services' | 'crashes'
   title: string
   summary: string
   /** What the check sends outside this computer, or null when nothing leaves it. */
@@ -741,6 +751,8 @@ export interface MalwareScan {
   finished: number | null
   targets: string[]
   skippedTargets: string[]
+  /** Folders this scan skipped because you excluded them. */
+  excluded: string[]
   files: number
   current: string
   errors: number
@@ -767,6 +779,18 @@ export interface QuarantineItem {
   mode: number
 }
 
+/** A waiting update whose advisory names CVEs: the distribution's own metadata, so backported fixes are accounted for. */
+export interface Vulnerability {
+  name: string
+  installed: string | null
+  fixed: string | null
+  source: UpdateSource
+  cves: string[]
+  /** CVEs CISA has seen exploited (only when its list was downloaded). */
+  exploited: string[]
+  links: string[]
+}
+
 /** One thing the System Checkup suggests, from any part of the app. */
 export interface Recommendation {
   /** Stable across checks, for Dismiss. */
@@ -779,7 +803,10 @@ export interface Recommendation {
   detail: string
   /** Where to look at it: a section's id and what to call the link. */
   goto: { section: string; label: string }
-  /** A Security Center fix Simple Manager can make from here, after you have read what it does. */
+  /** Space it would give back (cleanup), estimated from the last scan. */
+  savings?: number
+  /** A fix Simple Manager can make from here, after you have read what it does: a Security Center fix, or
+   * "cleanup:recommended" (caches and leftovers to the Trash). */
   fix: { key: string; label: string; does: string; admin: boolean; unavailable: string | null; timed: boolean } | null
 }
 export interface CheckupResult {
@@ -1384,6 +1411,8 @@ export interface SimpleManagerApi {
   /** The scan running or last run this session. */
   malwareStatus(): Promise<MalwareScan | null>
   malwareCancel(): Promise<void>
+  /** Picks a folder scans skip from now on (the system's folder dialog); the new list, or null if cancelled. */
+  malwareExclude(): Promise<string[] | null>
   /** Files in quarantine, newest first. */
   quarantineList(): Promise<QuarantineItem[]>
   /** One of the last scan's flagged files: ClamAV checks it again, then it's moved into quarantine. */
@@ -1394,6 +1423,8 @@ export interface SimpleManagerApi {
   quarantineRemove(id: string): Promise<Checked<null>>
   /** The Security Center's checks: read-only, a few seconds. */
   securityReport(): Promise<SecurityReport>
+  /** Waiting updates that fix named CVEs, from the last update check (nothing is downloaded). */
+  securityVulnerabilities(): Promise<Checked<{ items: Vulnerability[]; catalog: boolean; checkedAt: number | null }>>
   /** Fix Now for one finding (its key), checked again in main and in the sidecar. value: null when nothing needed changing. */
   securityFix(key: string): Promise<SecurityOutcome>
   /** Keeps a change that would otherwise revert by itself. */

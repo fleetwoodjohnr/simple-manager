@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { AlertTriangle, Lightbulb, Loader2, RefreshCw, ShieldAlert } from 'lucide-react'
-import type { HardeningChange, HardeningLevel, HardeningStatus, SecurityFinding, SecurityReport, Severity, SshServer } from '../../shared/ipc-types'
+import type { HardeningChange, HardeningLevel, HardeningStatus, SecurityFinding, SecurityReport, Severity, SshServer, Vulnerability } from '../../shared/ipc-types'
 import { Btn, Card, Modal, PageHeader, Segmented, StatusChip, cx, Switch } from '../ui'
 import { VpnPage } from './Vpn'
 import { go, updateSettings, useApp } from '../app/store'
@@ -53,6 +53,7 @@ export function SecurityPage() {
 
 function Checks() {
   const [report, setReport] = useState<SecurityReport | null>(null)
+  const [vulns, setVulns] = useState<{ items: Vulnerability[]; catalog: boolean; checkedAt: number | null } | { error: string } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const ignored = useApp((s) => s.settings.ignoredFindings)
@@ -75,6 +76,7 @@ function Checks() {
       setSsh(s)
       setReport(r)
       setHardening(h)
+      void window.simpleManager.securityVulnerabilities().then((v) => setVulns(v.ok ? v.value : { error: v.message }), (e: Error) => setVulns({ error: e.message }))
       return r
     } catch (e) {
       setError(`Couldn’t run the checks: ${(e as Error).message}`)
@@ -170,6 +172,39 @@ function Checks() {
               )}
             </Card>
           )}
+          <Card title="Known vulnerabilities" className="mb-3" actions={<Btn size="sm" onClick={() => go('updates')}>Open Updates</Btn>}>
+            <p className="mb-2 text-[12.5px] leading-relaxed text-text-2">
+              Flaws with a published fix waiting for this computer, as your distribution and app sources describe them. Their advisories account for fixes copied into older versions, so an old-looking version number alone is never counted. Nothing is sent anywhere to check.
+            </p>
+            {!vulns && <p className="text-[12.5px] text-text-3">Reading the last update check…</p>}
+            {vulns && 'error' in vulns && <p className="text-[12.5px]">Couldn’t be read: {vulns.error}</p>}
+            {vulns && !('error' in vulns) && (
+              <>
+                <p className="mb-2 text-[12.5px]">
+                  {vulns.items.length ? `${vulns.items.length} waiting update${vulns.items.length === 1 ? ' fixes' : 's fix'} named vulnerabilities.` : 'No waiting update names a vulnerability.'} As of the update check of {vulns.checkedAt ? new Date(vulns.checkedAt).toLocaleString() : 'this session'}.
+                  {!vulns.catalog && vulns.items.length > 0 && ' Download CISA’s list above to see which are used in attacks.'}
+                </p>
+                {vulns.items.length > 0 && (
+                  <ul aria-label="Known vulnerabilities" className="divide-y divide-border text-[12.5px]">
+                    {vulns.items.map((v) => (
+                      <li key={`${v.source}:${v.name}`} className="py-2">
+                        <span className="font-medium">{v.name}</span>{' '}
+                        <span className="text-text-3">
+                          {v.installed ?? '?'} → {v.fixed ?? '?'}
+                        </span>
+                        {v.exploited.length > 0 && <StatusChip status="at-risk" label="Used in attacks" />}
+                        <span className="block text-text-2">
+                          {v.cves.slice(0, 8).join(', ')}
+                          {v.cves.length > 8 ? ` and ${v.cves.length - 8} more` : ''}
+                          {v.exploited.length > 0 && ` (seen exploited: ${v.exploited.join(', ')})`}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </>
+            )}
+          </Card>
           {hardening && (hardening.own || hardening.firewallGui || !hardening.unavailable) && <HardeningCard h={hardening} choose={setStep} />}
           {ssh && (
             <Card title="SSH server" className="mb-3">

@@ -1,6 +1,7 @@
 // Automation (spec §30): opt-in checks that run by themselves on a schedule, as systemd user timers that start
-// `simple-manager --task <id>`. They only look: a task checks, records what it found in the history, and shows a
-// notification when something new needs attention. None installs, removes or changes anything, and nothing here runs
+// `simple-manager --task <id>`. They look: a task checks, records what it found in the history, and shows a
+// notification when something new needs attention. The one exception is opt-in safe maintenance: the cleanup task may
+// move caches and Simple Manager's own leftovers to the Trash (restorable), if you turned that on. Nothing here runs
 // with administrator rights. Linux only for now; Task Scheduler and launchd come later.
 import { app, Notification } from 'electron'
 import { promises as fs } from 'node:fs'
@@ -12,13 +13,20 @@ import { runTool } from './exec'
 import { configHome } from './startup'
 import { atomicWrite, readJson, userFile } from './store'
 import * as malware from './malware'
+import * as security from './security'
+import * as storage from './storage'
+import { getSettings } from './store'
 import * as updates from './updates'
 
 export const TASKS = [
   { id: 'checkup', title: 'System Checkup', explains: 'Runs the System Checkup and tells you when something new needs attention. It changes nothing.' },
   { id: 'updates', title: 'Look for updates', explains: 'Looks for updates from the sources you use and tells you when new ones are waiting. It installs nothing: that stays under Updates.' },
-  { id: 'malware', title: 'Quick malware scan', explains: 'ClamAV scans Downloads, user autostart and local application launchers inside your home. Scheduled runs use AC power only. Alerts and incomplete scans trigger notifications. Run a new scan in Malware Scanner to inspect files.' }
+  { id: 'malware', title: 'Quick malware scan', explains: 'ClamAV scans Downloads, user autostart and local application launchers inside your home. Scheduled runs use AC power only. Alerts and incomplete scans trigger notifications. Run a new scan in Malware Scanner to inspect files.' },
+  { id: 'security', title: 'Security audit', explains: 'Runs the Security Center’s checks (firewall, updates, encryption, sign-in, sharing and more) and tells you when a new serious problem appears. It changes nothing.' },
+  { id: 'cleanup', title: 'Look for unneeded files', explains: 'Scans your home folder and tells you how much space caches and leftovers take. Scheduled runs use AC power only. It moves nothing, unless you turn on safe maintenance below.' }
 ] as const
+/** Tasks heavy enough to wait for the charger: systemd skips a run on battery. */
+const AC_ONLY: readonly string[] = ['malware', 'cleanup']
 export type TaskId = (typeof TASKS)[number]['id']
 const SCHEDULES = ['off', 'daily', 'weekly'] as const
 type Schedule = (typeof SCHEDULES)[number]
@@ -33,7 +41,7 @@ const unitDir = () => path.join(configHome(), 'systemd', 'user')
 export const safeExe = (exe: string) => path.isAbsolute(exe) && !/["\\%$\n\r]/.test(exe)
 
 export const serviceUnit = (id: TaskId, exe: string) =>
-  `# Made by Simple Manager (Automation). Turn it off there, or run: systemctl --user disable --now ${unitName(id)}.timer\n[Unit]\nDescription=Simple Manager: ${TASKS.find((t) => t.id === id)!.title}\n${id === 'malware' ? 'ConditionACPower=true\n' : ''}\n[Service]\nType=oneshot\nExecStart="${exe}" --task ${id}\nNice=10\nIOSchedulingClass=idle\n`
+  `# Made by Simple Manager (Automation). Turn it off there, or run: systemctl --user disable --now ${unitName(id)}.timer\n[Unit]\nDescription=Simple Manager: ${TASKS.find((t) => t.id === id)!.title}\n${AC_ONLY.includes(id) ? 'ConditionACPower=true\n' : ''}\n[Service]\nType=oneshot\nExecStart="${exe}" --task ${id}\nNice=10\nIOSchedulingClass=idle\n`
 
 export const timerUnit = (id: TaskId, schedule: 'daily' | 'weekly') =>
   `# Made by Simple Manager (Automation).\n[Unit]\nDescription=Simple Manager: ${TASKS.find((t) => t.id === id)!.title} (${schedule})\n\n[Timer]\nOnCalendar=${schedule}\nRandomizedDelaySec=30min\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n`
@@ -161,6 +169,28 @@ export async function runTask(id: unknown, quiet = false): Promise<{ ok: boolean
       if (stale) summary += ' · check definition age'
       if (scan.warnings) summary += ' · engine diagnostics'
       if (!ok || scan.reported || stale || scan.warnings) body = summary
+    } else if (id === 'security') {
+      const r = await security.report()
+      const worth = r.findings.filter((f) => f.severity === 'critical' || f.severity === 'serious')
+      ids = worth.map((f) => f.key)
+      summary = worth.length ? `${worth.length} serious problem${worth.length === 1 ? '' : 's'}: ${worth.slice(0, 3).map((f) => f.title).join('; ')}${worth.length > 3 ? '…' : ''}` : `No serious problems (${r.findings.length} finding${r.findings.length === 1 ? '' : 's'} in all)`
+      body = summary
+    } else if (id === 'cleanup') {
+      const scan = await storage.scanHome()
+      if (!scan.ok) throw new Error(scan.message)
+      const list = (await storage.items()).filter((i) => i.class !== 'review' && !i.blockedBy)
+      const total = list.reduce((a, i) => a + i.bytes, 0)
+      const mb = (n: number) => `${Math.round(n / 1024 ** 2).toLocaleString()} MB`
+      if ((await getSettings()).autoCleanup && list.length) {
+        const r = await storage.clean(list.map((i) => ({ id: i.id, stamp: i.stamp })))
+        if (!r.ok) throw new Error(r.message)
+        const moved = r.run.items.filter((i) => i.ok)
+        summary = `Moved ${moved.length} cache${moved.length === 1 ? '' : 's'} and leftovers to the Trash (${mb(moved.reduce((a, i) => a + i.bytes, 0))} by the scan's estimate); empty the Trash to get the space back`
+        ok = moved.length === r.run.items.length
+      } else summary = list.length ? `${mb(total)} of caches and leftovers can go: review them in Storage & Cleanup` : 'Nothing to clean up'
+      // Worth telling once it reaches 500 MB, and again only when what can go changes
+      ids = total >= 500 * 1024 ** 2 ? [`${Math.round(total / 1024 ** 3)}`] : []
+      body = summary
     } else if (id === 'checkup') {
       const r = await checkup.run()
       const worth = r.items.filter((i) => i.severity === 'critical' || i.severity === 'high' || i.severity === 'medium')

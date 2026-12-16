@@ -17,7 +17,7 @@ import * as activity from './activity'
 import { downloads as ownDownloads } from './github'
 import { type DupGroup, type ScanResult, sameBytes, stampOf, validCacheTag } from './storage-scan'
 import createWorker from './storage-worker?nodeWorker'
-import { atomicWrite, readJson, userFile } from './store'
+import { atomicWrite, getSettings, readJson, userFile } from './store'
 
 const home = () => os.homedir()
 // ---------- Drives and history ----------
@@ -63,6 +63,7 @@ async function history(now: StorageStatus['drives']): Promise<StorageStatus['his
 // ---------- Scanning ----------
 
 let last: ScanResult | null = null
+export const scanned = () => last !== null
 let running: { worker: Worker; progress: { done: number; of: number }; kind: 'scan' | 'dups' } | null = null
 
 function inWorker<T>(data: unknown, kind: 'scan' | 'dups'): Promise<T> {
@@ -207,6 +208,12 @@ export const taggedOk = (r: string) => !path.dirname(r).split('/').some((p) => p
 /** The cleanup list, worked out now from the last scan and the files as they are. Paths are never taken from the page.
  * Linux only for now: the caches it knows are where Linux programs keep them. */
 export async function items(): Promise<CleanupItem[]> {
+  const excluded = (await getSettings()).cleanupExclude
+  const kept = (i: CleanupItem) => !excluded.some((x) => i.path === x || i.path.startsWith(x.endsWith('/') ? x : `${x}/`))
+  return (await found()).filter(kept)
+}
+
+async function found(): Promise<CleanupItem[]> {
   if (process.platform !== 'linux') return []
   const out: CleanupItem[] = []
   let procs: Set<string> | null | undefined

@@ -12,6 +12,8 @@ describe('settings from the renderer', () => {
     expect(s.reduceMotion).toBe(true)
     expect('evil' in s).toBe(false)
     expect(sanitizeSettings({ temperatureUnit: 'F' }, DEFAULT_SETTINGS).temperatureUnit).toBe('F')
+    expect(sanitizeSettings({ cleanupExclude: ['/home/u/keep'], malwareExclude: ['/home/u/VMs'] }, DEFAULT_SETTINGS)).toMatchObject({ cleanupExclude: ['/home/u/keep'], malwareExclude: ['/home/u/VMs'] })
+    for (const bad of [['relative'], ['/a\nb'], Array(201).fill('/x')]) expect(sanitizeSettings({ malwareExclude: bad }, DEFAULT_SETTINGS).malwareExclude).toEqual([])
     expect(sanitizeSettings({ temperatureUnit: 'K' }, DEFAULT_SETTINGS).temperatureUnit).toBe('C')
   })
   it('ignores non-objects', () => {

@@ -5,6 +5,7 @@ import { ChevronRight, RefreshCw } from 'lucide-react'
 import type { CleanupClass, CleanupItem, DirView, DupGroupView, StorageStatus } from '../../shared/ipc-types'
 import { Btn, Card, Modal, PageHeader, StatusChip, cx } from '../ui'
 import { bytes } from './format'
+import { updateSettings, useApp } from '../app/store'
 
 const CLASS: Record<CleanupClass, { title: string; status: 'healthy' | 'attention' | 'unknown'; note: string }> = {
   safe: { title: 'Verified safe', status: 'healthy', note: 'Simple Manager’s own leftovers.' },
@@ -84,6 +85,12 @@ export function StoragePage() {
   const [message, setMessage] = useState<string | null>(null)
   const [dups, setDups] = useState<DupGroupView[] | null>(null)
   const [busy, setBusy] = useState(false)
+  const excluded = useApp((s) => s.settings.cleanupExclude)
+  async function exclude(p: string, on: boolean) {
+    await updateSettings({ cleanupExclude: on ? [...excluded.filter((x) => x !== p), p] : excluded.filter((x) => x !== p) })
+    setChosen((c) => new Set([...c].filter((id) => (items ?? []).find((i) => i.id === id)?.path !== p)))
+    setItems(await window.simpleManager.storageItems())
+  }
 
   async function load() {
     try {
@@ -430,6 +437,9 @@ export function StoragePage() {
                               {i.blockedBy && <span className="block text-[12.5px] text-warn">{i.blockedBy}</span>}
                             </span>
                           </label>
+                          <Btn size="sm" variant="ghost" className="ml-4 mt-1" aria-label={`Never suggest: ${i.path}`} onClick={() => void exclude(i.path, true)}>
+                            Never suggest
+                          </Btn>
                           <details className="ml-6 mt-1 text-[12.5px] text-text-2">
                             <summary className="cursor-pointer text-text-3">Why, and what happens</summary>
                             <dl className="mt-1 grid grid-cols-[max-content_1fr] gap-x-3 gap-y-0.5">
@@ -450,6 +460,21 @@ export function StoragePage() {
                 )
               })}
             {d.cleanupHere && <p className="text-[12.5px] text-text-3">Everything else (your documents, settings, app data, the system) is protected and never suggested.</p>}
+            {d.cleanupHere && excluded.length > 0 && (
+              <details className="mt-2 text-[12.5px]">
+                <summary className="cursor-pointer text-text-2">Never suggested, at your request ({excluded.length})</summary>
+                <ul aria-label="Never suggested" className="mt-1 divide-y divide-border">
+                  {excluded.map((x) => (
+                    <li key={x} className="flex items-center justify-between gap-2 py-1">
+                      <span className="truncate" title={x}>{x}</span>
+                      <Btn size="sm" aria-label={`Suggest again: ${x}`} onClick={() => void exclude(x, false)}>
+                        Suggest again
+                      </Btn>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
           </Card>
 
           {d.cleanupHere && !d.trash && <Card title="Trash"><p>The home Trash could not be checked safely. Review it in Files.</p></Card>}

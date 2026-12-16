@@ -1314,7 +1314,7 @@ test('troubleshooting: the problems listed, a read-only check run on this system
   await nav(page, 'Troubleshooting').click()
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Troubleshooting')
   const list = page.getByRole('list', { name: 'Problems' })
-  await expect(list.getByRole('listitem')).toHaveCount(5)
+  await expect(list.getByRole('listitem')).toHaveCount(9)
   await expect(list.getByRole('listitem').filter({ hasText: 'No internet' })).toContainText('Reaches outside')
   await page.getByRole('button', { name: 'Check: Overheating' }).click()
   const found = page.getByRole('status', { name: 'What was found' })
@@ -1322,6 +1322,14 @@ test('troubleshooting: the problems listed, a read-only check run on this system
   expect((await found.innerText()).length).toBeGreaterThan(20)
   await page.getByRole('button', { name: 'Check: No sound' }).click()
   await expect(page.getByRole('list', { name: 'Steps' })).toContainText('The sound system is running', { timeout: 30_000 })
+  // The newer read-only flows on this system (systemd, coredumpctl, the drives)
+  await expect(list.getByRole('listitem').filter({ hasText: 'Websites won’t load by name' })).toContainText('Reaches outside')
+  await page.getByRole('button', { name: 'Check: Something failed to start' }).click()
+  await expect(page.getByRole('list', { name: 'Steps' })).toContainText('System services', { timeout: 30_000 })
+  await page.getByRole('button', { name: 'Check: Running out of space' }).click()
+  await expect(page.getByRole('list', { name: 'Steps' })).toContainText('Caches and leftovers that can go', { timeout: 30_000 })
+  await page.getByRole('button', { name: 'Check: An app keeps crashing' }).click()
+  await expect(found).toBeVisible({ timeout: 30_000 })
   const axe = await new AxeBuilder({ page }).setLegacyMode(true).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
   expect(axe.violations.map((v) => `${v.id} — ${v.help}`)).toEqual([])
   await quit(app)
@@ -1446,7 +1454,7 @@ test('malware scanner: scope and cancellation with stand-in IPC, no disk scan', 
     for(const channel of ['engine','status','start','cancel'])ipcMain.removeHandler('malware:'+channel)
     const engine = { version:'test fixture',definitions:'fixture',built:Date.now(),unavailable:null }
     let phase='idle'
-    const state=()=>phase==='idle' ? null : {phase,engine,scope:'quick',message:phase==='running'?'Scanning fixture':'Scan cancelled.',targets:['/fixture'],skippedTargets:[],started:Date.now(),finished:null,alerts:[],files:0,reported:null,skipped:0,errors:0,warnings:0}
+    const state=()=>phase==='idle' ? null : {phase,engine,scope:'quick',message:phase==='running'?'Scanning fixture':'Scan cancelled.',targets:['/fixture'],skippedTargets:[],excluded:[],started:Date.now(),finished:null,alerts:[],files:0,reported:null,skipped:0,errors:0,warnings:0}
     ipcMain.handle('malware:engine',()=>engine)
     ipcMain.handle('malware:status',state)
     ipcMain.handle('malware:start',(_e,scope)=>{
@@ -1475,7 +1483,7 @@ test('malware scanner: a flagged file quarantined after review, then restored wi
     g.sm = { calls: [], held: [], alerts: [{ file, name: 'Test.Harmless', kind: 'signature' }] }
     const engine = { version: '1.4.7', definitions: '28189', built: Date.now(), unavailable: null, updates: 'off' }
     ipcMain.handle('malware:engine', () => engine)
-    ipcMain.handle('malware:status', () => ({ phase: 'completed', engine, scope: 'folder', message: 'ClamAV returned alerts.', targets: ['/home/test/Downloads'], skippedTargets: [], started: Date.now() - 5000, finished: Date.now(), alerts: g.sm.alerts, files: 3, reported: 1, skipped: 0, errors: 0, warnings: 0 }))
+    ipcMain.handle('malware:status', () => ({ phase: 'completed', engine, scope: 'folder', message: 'ClamAV returned alerts.', targets: ['/home/test/Downloads'], skippedTargets: [], excluded: [], started: Date.now() - 5000, finished: Date.now(), alerts: g.sm.alerts, files: 3, reported: 1, skipped: 0, errors: 0, warnings: 0 }))
     ipcMain.handle('quarantine:list', () => g.sm.held)
     ipcMain.handle('quarantine:add', (_e, f: string) => {
       g.sm.calls.push(`add ${f}`)
@@ -1503,5 +1511,35 @@ test('malware scanner: a flagged file quarantined after review, then restored wi
   await expect(page.getByRole('status', { name: 'Result' })).toHaveText('Restored to where it was.')
   await expect(held).toHaveCount(0)
   expect(await app.evaluate(() => (globalThis as unknown as { sm: { calls: string[] } }).sm.calls)).toEqual(['add /home/test/Downloads/flagged.exe', 'restore 00000000-0000-4000-8000-000000000001'])
+  await quit(app)
+})
+
+test('history: a day-by-day timeline, filtered by area, with Undo where the change can be undone (stand-in handlers)', async () => {
+  const { app, page } = await launch()
+  await app.evaluate(({ ipcMain }) => {
+    const g = globalThis as unknown as { sm: { undone: string[]; changes: unknown[] } }
+    const at = Date.now() - 60_000
+    g.sm = { undone: [], changes: [{ id: 'c1', key: 'dns:all', title: 'DNS on 2 networks', label: 'Use Quad9 for DNS on every saved network (2)', at, revertAt: null }] }
+    for (const c of ['activity:list', 'changes:list', 'changes:undo']) ipcMain.removeHandler(c)
+    ipcMain.handle('activity:list', () => [
+      { id: 'a1', time: at, module: 'network', action: 'Use Quad9 for DNS on every saved network (2)', outcome: 'ok' },
+      { id: 'a2', time: at - 86_400_000 * 2, module: 'updates', action: 'Updated GitHub: Simple Cell', outcome: 'ok' }
+    ])
+    ipcMain.handle('changes:list', () => g.sm.changes)
+    ipcMain.handle('changes:undo', (_e, id: string) => (g.sm.undone.push(id), (g.sm.changes = []), { ok: true, value: null }))
+  })
+  await nav(page, 'Activity & History').click()
+  const timeline = page.getByRole('list', { name: 'Timeline' })
+  await expect(timeline.getByRole('heading', { level: 3 })).toHaveCount(2)
+  await page.getByLabel('Area').selectOption('updates')
+  await expect(timeline).toContainText('Simple Cell')
+  await expect(timeline).not.toContainText('Quad9')
+  await page.getByLabel('Area').selectOption('')
+  await timeline.getByRole('button', { name: 'Undo: Use Quad9 for DNS on every saved network (2)' }).click()
+  await expect(page.getByRole('status', { name: 'Result' })).toHaveText('Undone: Use Quad9 for DNS on every saved network (2).')
+  await expect(timeline.getByRole('button', { name: /^Undo/ })).toHaveCount(0)
+  expect(await app.evaluate(() => (globalThis as unknown as { sm: { undone: string[] } }).sm.undone)).toEqual(['c1'])
+  const axe = await new AxeBuilder({ page }).setLegacyMode(true).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
+  expect(axe.violations.map((v) => `${v.id} — ${v.help}`)).toEqual([])
   await quit(app)
 })

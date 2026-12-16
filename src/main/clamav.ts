@@ -23,8 +23,12 @@ export function parseEngine(version: string | null): MalwareEngine {
   }
 }
 
-export function scanArgs(targets: string[]): string[] {
-  if (!targets.length || targets.length > 32 || !targets.every((t) => path.isAbsolute(t) && !/[\x00-\x1f]/.test(t))) throw new Error('Invalid scan scope')
+const literal = (p: string) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/** `excluded`: folders skipped, each matched as a whole path (clamscan takes a pattern; the path is escaped). */
+export function scanArgs(targets: string[], excluded: string[] = []): string[] {
+  const ok = (t: string) => path.isAbsolute(t) && !/[\x00-\x1f]/.test(t)
+  if (!targets.length || targets.length > 32 || !targets.every(ok) || excluded.length > 200 || !excluded.every(ok)) throw new Error('Invalid scan scope')
   return [
     '--stdout',
     '--recursive',
@@ -34,6 +38,7 @@ export function scanArgs(targets: string[]): string[] {
     '--max-filesize=100M',
     '--max-scansize=400M',
     '--alert-exceeds-max=yes',
+    ...excluded.map((x) => `--exclude-dir=^${literal(x.replace(/\/+$/, ''))}(/|$)`),
     '--',
     ...targets
   ]
@@ -49,12 +54,13 @@ export class ClamReport {
   private malformed = false
   private summaryErrors: number | null = null
   private limitReached = false
-  constructor(scope: MalwareScope, engine: MalwareEngine, targets: string[], skippedTargets: string[]) {
+  constructor(scope: MalwareScope, engine: MalwareEngine, targets: string[], skippedTargets: string[], excluded: string[] = []) {
     this.state = {
       scope,
       engine,
       targets,
       skippedTargets,
+      excluded,
       phase: 'running',
       started: Date.now(),
       finished: null,
@@ -150,7 +156,7 @@ export class ClamReport {
 
 export function launchClam(engine: string, env: NodeJS.ProcessEnv, report: ClamReport) {
   if (!path.isAbsolute(engine)) throw new Error('Invalid scanner')
-  const child = spawn(engine, scanArgs(report.state.targets), { env, shell: false, stdio: ['ignore', 'pipe', 'pipe'] })
+  const child = spawn(engine, scanArgs(report.state.targets, report.state.excluded), { env, shell: false, stdio: ['ignore', 'pipe', 'pipe'] })
   let stopped = false
   let timedOut = false
   let escalation: NodeJS.Timeout | undefined

@@ -17,6 +17,8 @@ describe('ClamAV scan integrity', () => {
   })
   it('allows only absolute path operands with fixed read-only flags', () => {
     for (const v of ['--remove', 'relative', '/a\nb', '/a\x00b']) expect(() => scanArgs([v])).toThrow()
+    expect(scanArgs(['/a'], ['/home/u/VMs (old)/']).find((a) => a.startsWith('--exclude-dir'))).toBe('--exclude-dir=^/home/u/VMs \\(old\\)(/|$)')
+    for (const bad of [['rel'], ['/a\nb']]) expect(() => scanArgs(['/a'], bad)).toThrow()
     const args = scanArgs(['/a b'])
     expect(args.slice(-2)).toEqual(['--', '/a b'])
     expect(args).toContain('--cross-fs=no')

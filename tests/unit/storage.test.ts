@@ -45,10 +45,12 @@ vi.mock('electron', () => ({
 }))
 vi.mock('../../src/main/github', () => ({ downloads: () => path.join(process.env.XDG_CONFIG_HOME!, 'simple-manager/downloads') }))
 const files = new Map<string, string>()
+const excluded: string[] = []
 vi.mock('../../src/main/store', () => ({
   userFile: (n: string) => `/mem/${n}`,
   readJson: async (f: string, fallback: unknown) => (files.has(f) ? JSON.parse(files.get(f)!) : fallback),
-  atomicWrite: async (f: string, d: string) => void files.set(f, d)
+  atomicWrite: async (f: string, d: string) => void files.set(f, d),
+  getSettings: async () => ({ cleanupExclude: excluded })
 }))
 vi.mock('../../src/main/activity', () => ({ record: () => {} }))
 // The worker, run in this thread

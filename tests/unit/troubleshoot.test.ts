@@ -2,7 +2,10 @@ import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('../../src/main/hardware', () => ({}))
 vi.mock('../../src/main/performance', () => ({}))
-import { concludeInternet, concludeSound, concludeWifi, FLOWS, parseDefaultRoute, parseDevices, parseRfkill, parseWifiSignal, parseWpctlVolume, run } from '../../src/main/troubleshoot'
+vi.mock('../../src/main/dns', () => ({}))
+vi.mock('../../src/main/storage', () => ({}))
+vi.mock('../../src/main/vpn', () => ({}))
+import { concludeDns, concludeInternet, concludeSound, concludeWifi, FLOWS, parseCoredumps, parseDefaultRoute, parseDevices, parseFailedUnits, parseRfkill, parseWifiSignal, parseWpctlVolume, run } from '../../src/main/troubleshoot'
 
 describe('troubleshooting readings', () => {
   it('reads wpctl, rfkill, nmcli and ip output', () => {
@@ -52,9 +55,35 @@ describe('what each flow concludes', () => {
     expect(concludeSound({ server: t, sink: t, sinkVolume: { volume: 0.5, muted: false } }).state).toBe('fine')
   })
   it('knows its flows, and refuses an unknown one', async () => {
-    expect(FLOWS.map((x) => x.id)).toEqual(['internet', 'wifi', 'sound', 'slow', 'hot'])
-    expect(FLOWS.filter((x) => x.reaches).map((x) => x.id)).toEqual(['internet'])
+    expect(FLOWS.map((x) => x.id)).toEqual(['internet', 'wifi', 'sound', 'slow', 'hot', 'dns', 'disk', 'services', 'crashes'])
+    expect(FLOWS.filter((x) => x.reaches).map((x) => x.id)).toEqual(['internet', 'dns'])
     await expect(run('rm -rf')).rejects.toThrow('Unknown check')
     await expect(run(undefined)).rejects.toThrow('Unknown check')
   })
 })
+
+describe('the newer flows', () => {
+  it('reads failed units and crash records', () => {
+    expect(parseFailedUnits('● nfs-server.service loaded failed failed NFS server\nfoo@bar.service loaded failed failed x\n\njunk line\n')).toEqual(['foo@bar.service'])
+    expect(parseFailedUnits('nfs-server.service loaded failed failed NFS server\n')).toEqual(['nfs-server.service'])
+    const j = JSON.stringify([{ time: 1796783597755774, exe: '/usr/bin/a' }, { time: 1796783600000000, exe: '/usr/bin/b' }, { time: 1796783700000000, exe: '/usr/bin/a' }, { exe: 3 }])
+    expect(parseCoredumps(j)).toEqual([{ exe: '/usr/bin/a', count: 2, last: 1796783700000 }, { exe: '/usr/bin/b', count: 1, last: 1796783600000 }])
+    expect(parseCoredumps('not json')).toEqual([])
+  })
+  it('concludes DNS problems from evidence, most specific first', () => {
+    const base = { resolved: true as boolean | null, servers: true as boolean | null, strict: null as string | null, vpn: null as string | null, lookup: false as boolean | null }
+    expect(concludeDns({ ...base, lookup: true }).state).toBe('fine')
+    expect(concludeDns({ ...base, resolved: false }).title).toBe('The DNS service isn’t running')
+    expect(concludeDns({ ...base, servers: false }).title).toBe('No network has DNS servers')
+    expect(concludeDns({ ...base, vpn: 'ProtonVPN NL#1', strict: 'Home' }).title).toContain('ProtonVPN NL#1')
+    expect(concludeDns({ ...base, strict: 'Home' }).title).toBe('Encrypted DNS is required, and it fails')
+    expect(concludeDns(base).title).toBe('The DNS servers aren’t answering')
+    expect(concludeDns({ ...base, lookup: null }).state).toBe('unclear')
+  })
+  it('lists the new flows, and only the DNS one reaches outside', () => {
+    const ids = FLOWS.map((f) => f.id)
+    for (const id of ['dns', 'disk', 'services', 'crashes']) expect(ids).toContain(id)
+    expect(FLOWS.filter((f) => ['disk', 'services', 'crashes'].includes(f.id)).every((f) => f.reaches === null)).toBe(true)
+  })
+})
+
