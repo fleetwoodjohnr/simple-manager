@@ -309,10 +309,15 @@ export function StoragePage() {
               <Card title="By type">
                 <ul aria-label="By type" className="text-[13px]">
                   {d.scan.types.map((t) => (
-                    <li key={t.name} className="flex justify-between border-b border-border py-1">
-                      <span>{t.name}</span>
-                      <span className="text-text-2">
-                        {bytes(t.size)} · {t.files.toLocaleString()} files
+                    <li key={t.name} className="border-b border-border py-1">
+                      <span className="flex justify-between">
+                        <span>{t.name}</span>
+                        <span className="text-text-2">
+                          {bytes(t.size)} · {t.files.toLocaleString()} files
+                        </span>
+                      </span>
+                      <span className="mt-1 block h-1.5 overflow-hidden rounded-full bg-panel-2" aria-hidden="true">
+                        <span className="block h-full rounded-full bg-accent" style={{ width: `${Math.max(1, (t.size / Math.max(1, d.scan!.types[0]?.size ?? 1)) * 100)}%` }} />
                       </span>
                     </li>
                   ))}

@@ -35,8 +35,8 @@ Each row requires implementation, regression tests, integration evidence and use
 | M8.7 | Risk and protected locations | Partial, revalidate every reviewed entry |
 | M8.8 | Graphical file review | Partial, need file drill-down |
 | M8.9 | Shared deletion and staging after M8.7 | Partial, Linux directory identity and Trash snapshot checks. Nested changes, concurrent edits, staging and cancellation need work |
-| M8.10 | Duplicate verification | Partial, Linux only |
-| M8.11 | Storage scopes and visualizations | Partial, home treemap |
+| M8.10 | Duplicate verification | Done on Linux: size, partial then full hash, hard links counted once, a copy is always kept |
+| M8.11 | Storage scopes and visualizations | Partial, home treemap, by-type bars, largest files. Other drives' scan pending |
 | M8.12 | Native package cleanup | Partial, removal workflows exist |
 | M8.13 | Separate threat quarantine and cleanup recovery | Partial, malware quarantine with restore and delete (Trash remains the cleanup recovery) |
 | M8.14 | Measured performance advice | Partial, widget and GPU coverage |
