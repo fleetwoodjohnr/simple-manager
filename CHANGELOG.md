@@ -6,6 +6,12 @@
 - **Updates ask for your password once**: apps installed from GitHub (the Simple Suite's packages) now install together, instead of one password prompt per app.
 - **Cleanup**: Select recommended, Select all and Clear, and a checkbox for each group.
 - **Malware Scanner**: scan quick locations, chosen files, a folder or a drive with ClamAV, and schedule a quick scan (on AC power only). A flagged file can be moved to **quarantine**, where it can't run, after ClamAV checks it once more; restore it with a warning, or delete it for good. The engine card says how old the definitions are and whether FreshClam keeps them current. Not real-time protection.
+- **Scan exclusions**: cleanup's **Never suggest** for a file or folder, and the Malware Scanner's **Skip a folder…**, kept apart and listed where you can undo them.
+- **System Checkup** suggests caches and leftovers that can go (from your last home scan), and **Fix recommended** can move them to the Trash.
+- **Troubleshooting**: four more read-only checks: websites won't load by name, running out of space, something failed to start, and an app keeps crashing.
+- **Activity & History** is a day-by-day timeline with an area filter, and **Undo** on changes that can still be undone.
+- **Security Center → Known vulnerabilities**: waiting updates whose advisories name CVEs, with the ones CISA has seen used in attacks first.
+- **Automation**: a security audit and a cleanup scan can run by themselves too; the cleanup scan can also move caches and leftovers to the Trash if you turn on safe maintenance.
 - Sketch changes in Desktop Studio inside Simple Manager, review them together and try a timed GNOME preview. Arrange and resize widgets on the layout canvas.
 - Choose pictures for the wallpaper gallery or select a slideshow folder. The experimental Linux widget service can take over background updates from Desktop Studio. Read the [migration guide](docs/MIGRATION.md) before switching.
 - **CLIVE removed**: Desktop Studio's assistant stays in Desktop Studio. Simple Manager no longer has a CLIVE page, and its extension no longer draws the CLIVE card.

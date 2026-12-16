@@ -26,11 +26,11 @@ Each row requires implementation, regression tests, integration evidence and use
 | M7.8 | Complete versioned desktop profiles | Partial, import/export and scheduling |
 | M7.9 | Owned daemon, migration journal and recovery | Partial, optional systemd service and restoration. Startup, conflict and output tested in a Fedora 45 container with a stand-in legacy unit. Real login unverified |
 | M7.10 | CLIVE | Dropped by the owner (2026-12-15): CLIVE stays in Desktop Studio; removed from Simple Manager in 0.8.0 |
-| M8.1 | Evidence, severity, confidence and risk | Partial, critical severity preserved, security evidence and fix risk displayed. Confidence and other modules pending |
-| M8.2 | Scan coordination and reviewed fixes | Partial, severity distribution, coverage, duration and setting readback for eligible security fixes. File scans pending |
+| M8.1 | Evidence, severity, confidence and risk | Partial, security, malware and cleanup feed one list with evidence, action risk and savings. Confidence field pending |
+| M8.2 | Scan coordination and reviewed fixes | Partial, coverage, duration, readback for security fixes; cleanup fix verified by recheck. Malware scan result included, scan started separately |
 | M8.3 | Platform security and supported fixes | Partial, see feature matrix |
 | M8.4 | Native malware scans and signatures | Partial, ClamAV quick/file/folder/drive scans, scheduled quick scan, FreshClam state. Windows Defender scans pending |
-| M8.5 | Vendor-aware advisory matching | Partial, update CVEs and KEV only |
+| M8.5 | Vendor-aware advisory matching | Partial, waiting updates' advisories (CVE list) with KEV flag in Security Center. No feed beyond package metadata (OSV refused: inventory privacy) |
 | M8.6 | Rule-driven cleanup scans | Partial, Linux home |
 | M8.7 | Risk and protected locations | Partial, revalidate every reviewed entry |
 | M8.8 | Graphical file review | Partial, need file drill-down |
@@ -40,11 +40,11 @@ Each row requires implementation, regression tests, integration evidence and use
 | M8.12 | Native package cleanup | Partial, removal workflows exist |
 | M8.13 | Separate threat quarantine and cleanup recovery | Partial, malware quarantine with restore and delete (Trash remains the cleanup recovery) |
 | M8.14 | Measured performance advice | Partial, widget and GPU coverage |
-| M8.15 | Guided troubleshooting | Partial, five diagnostic flows |
-| M8.16 | Unified history and verified undo | Partial, timers depend on app lifetime |
+| M8.15 | Guided troubleshooting | Partial, nine read-only flows (adds DNS, disk space, failed services, crashes). Fixes stay on their pages |
+| M8.16 | Unified history and verified undo | Partial, day timeline, area filter, undo from history. Auto-revert timers still need the app open |
 | M8.17 | Backup coverage and restore | Partial, status only |
-| M8.18 | Graphical scheduling with scoped grants | Partial, two Linux timers |
-| M8.19 | Per-engine scope, exclusions and limits | Pending |
+| M8.18 | Graphical scheduling with scoped grants | Partial, five Linux timers (checkup, updates, malware, security, cleanup), AC-only for heavy ones, opt-in safe maintenance. No Windows/macOS scheduler |
+| M8.19 | Per-engine scope, exclusions and limits | Partial, separate cleanup and malware exclusions. Size and depth limits fixed in code |
 | M8.20 | Least privilege, IPC, redaction and local processing | Partial, gate every action |
 | M9.1 | Capability and platform matrix | Partial, real hardware required |
 | M9.2 | Install, upgrade, repair, uninstall | Partial, Arch and platform lifecycle tests |
