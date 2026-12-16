@@ -270,3 +270,72 @@ class LockTests(unittest.TestCase):
             self.assertEqual(seen.count("InstallFiles"), 2)
         finally:
             packagekit.dnf_lock_holders = real
+
+
+@unittest.skipIf(packagekit is None, "python3-gobject is not installed")
+class FilesTogetherTests(unittest.TestCase):
+    """Several GitHub release files in one transaction, so an unsigned-file password is asked once."""
+
+    def drive(self, gen, answers):
+        """Feeds each yielded transaction the next answer; returns (result, requests seen)."""
+        seen, value = [], None
+        try:
+            while True:
+                req = gen.send(value)
+                seen.append(req)
+                value = answers.pop(0) if req[0] != packagekit.WAIT else None
+        except StopIteration as stop:
+            return stop.value, seen
+
+    def setUp(self):
+        self.saved = packagekit.dnf_protected, packagekit.dpkg_essential, packagekit.unverified_sources, packagekit.dnf_lock_holders
+        packagekit.dnf_protected = lambda: set()
+        packagekit.dpkg_essential = lambda names: set()
+        packagekit.unverified_sources = lambda plan: {}
+        packagekit.dnf_lock_holders = lambda: []
+
+    def tearDown(self):
+        packagekit.dnf_protected, packagekit.dpkg_essential, packagekit.unverified_sources, packagekit.dnf_lock_holders = self.saved
+
+    A, B = "sm-a;2-1;noarch;@commandline", "sm-b;5-1;noarch;@commandline"
+    files = [("/f/sm-a-2.rpm", "sm-a"), ("/f/sm-b-5.rpm", "sm-b")]
+
+    def sim(self, *ids):
+        return {"packages": [(11, i, "") for i in ids], "error": None}
+
+    def test_each_file_then_together(self):
+        plan, seen = self.drive(packagekit._plan_files(self.files), [self.sim(self.A), self.sim(self.B), self.sim(self.A, self.B)])
+        self.assertEqual([r[2][1] for r in seen], [["/f/sm-a-2.rpm"], ["/f/sm-b-5.rpm"], ["/f/sm-a-2.rpm", "/f/sm-b-5.rpm"]])
+        self.assertEqual((plan["blocked"], sorted(p["id"] for p in plan["plan"])), ([], [self.A, self.B]))
+
+    def test_a_file_holding_the_other_apps_package_is_refused_before_the_combined_plan(self):
+        # sm-a's release file holds sm-b: together the names would still match, so each file is checked alone
+        plan, seen = self.drive(packagekit._plan_files(self.files), [self.sim(self.B), self.sim(self.A)])
+        self.assertEqual(len(seen), 2)
+        self.assertIn("sm-a: The file holds sm-b, not sm-a, so it isn't installed.", plan["blocked"])
+
+    def test_combined_must_update_every_name(self):
+        r = packagekit.assess_file(["sm-a", "sm-b"], [(11, self.A, ""), (12, "sm-b;5-1;noarch;@commandline", "")], None, set(), set())
+        self.assertEqual(r["blocked"], ["It wouldn't update the installed sm-b."])
+        r = packagekit.assess_file(["sm-a", "sm-b"], [(11, self.A, "")], None, set(), set())
+        self.assertEqual(r["blocked"], ["The file holds sm-a, not sm-a, sm-b, so it isn't installed."])
+
+    def test_one_install_transaction_then_each_version_checked(self):
+        sims = [self.sim(self.A), self.sim(self.B), self.sim(self.A, self.B)]
+        installed = {"packages": [(1, "sm-a;2-1;noarch;installed:@commandline", ""), (1, "sm-b;4-1;noarch;installed:@commandline", "")], "error": None}
+        out, seen = self.drive(packagekit._install_files(self.files, [self.A, self.B]), sims + [{"error": None, "exit": 1}, installed])
+        installs = [r for r in seen if r[0] == "InstallFiles" and r[3]]
+        self.assertEqual([(r[2][0], r[2][1]) for r in installs], [(0, ["/f/sm-a-2.rpm", "/f/sm-b-5.rpm"])])
+        self.assertEqual(out["updated"], {"sm-a": True, "sm-b": False})
+
+    def test_requests(self):
+        with tempfile.TemporaryDirectory() as d:
+            a, b = os.path.join(d, "a.rpm"), os.path.join(d, "b.rpm")
+            open(a, "w").close()
+            open(b, "w").close()
+            self.assertEqual(packagekit.check_files({"files": [{"path": a, "name": "x"}, {"path": b, "name": "y"}]}), [(a, "x"), (b, "y")])
+            for bad in ({}, {"files": []}, {"files": [{"path": a, "name": "x"}, {"path": a, "name": "y"}]},
+                        {"files": [{"path": a, "name": "x"}, {"path": b, "name": "x"}]},
+                        {"files": [{"path": a, "name": "x"}] * 65}, {"files": ["x"]}, {"files": [{"path": "/etc/hostname", "name": "x"}]}):
+                with self.assertRaises(packagekit.Error, msg=repr(bad)):
+                    packagekit.check_files(bad)

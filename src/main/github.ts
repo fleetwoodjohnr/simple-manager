@@ -491,13 +491,9 @@ export async function plan(chosen: UpdateItem[], group: UpdatePlanGroup): Promis
       group.notes.push(`${item.name}: ${f.choice.asset.name}, downloaded and checked against ${by}.`)
       if (f.target.note) group.notes.push(`${item.name}: ${f.target.note}`)
       if (f.target.how === 'packagekit') {
-        const r = await call<{ plan: Record<string, unknown>[]; blocked: unknown }>('packages.plan_file', { path: file, name: f.app.nativeId }, 10 * 60_000)
-        const str = (v: unknown) => (typeof v === 'string' ? v : '')
-        group.packages.push(...(r.plan ?? []).filter((p) => !(p.role === 'selected')).map((p) => ({ name: str(p.name), version: str(p.version), arch: str(p.arch), repo: str(p.repo), action: (p.action === 'remove' || p.action === 'install' ? p.action : 'update') as UpdatePlanPackage['action'], role: 'other' as const })))
-        for (const b of Array.isArray(r.blocked) ? r.blocked : []) group.blocked.push(`${item.name}: ${String(b)}`)
         group.needsPassword = true
         group.notes.push(`${item.name}: the package’s own install scripts run as administrator, as with any package.`)
-        steps.push({ item, found: f, file, sha256, expect: (r.plan ?? []).map((p) => str(p.id)) })
+        steps.push({ item, found: f, file, sha256, expect: [] })
       } else if (f.target.how === 'appimage') {
         const old = f.app.path!
         // A file pattern you set is your choice of file; without one the names must agree
@@ -515,6 +511,22 @@ export async function plan(chosen: UpdateItem[], group: UpdatePlanGroup): Promis
       group.blocked.push(`${item.name}: ${(e as Error).message}`)
     }
   }
+  // All package files go in one PackageKit transaction: an unsigned file asks for the administrator password every
+  // time, so one transaction means one prompt for all of them.
+  const pk = steps.filter((s) => s.expect)
+  if (pk.length) {
+    try {
+      const r = await call<{ plan: Record<string, unknown>[]; blocked: unknown }>('packages.plan_files', { files: pk.map((s) => ({ path: s.file, name: s.found.app.nativeId })) }, 10 * 60_000)
+      const str = (v: unknown) => (typeof v === 'string' ? v : '')
+      group.packages.push(...(r.plan ?? []).filter((p) => !(p.role === 'selected')).map((p) => ({ name: str(p.name), version: str(p.version), arch: str(p.arch), repo: str(p.repo), action: (p.action === 'remove' || p.action === 'install' ? p.action : 'update') as UpdatePlanPackage['action'], role: 'other' as const })))
+      for (const b of Array.isArray(r.blocked) ? r.blocked : []) group.blocked.push(String(b))
+      const expect = (r.plan ?? []).map((p) => str(p.id))
+      for (const s of pk) s.expect = expect
+      if (pk.length > 1) group.notes.push('These packages are installed together, so your system asks for the administrator password once.')
+    } catch (e) {
+      group.blocked.push((e as Error).message)
+    }
+  }
   return steps
 }
 
@@ -522,13 +534,31 @@ export async function plan(chosen: UpdateItem[], group: UpdatePlanGroup): Promis
  * AppImage's checksum in place). */
 export async function install(steps: Step[]): Promise<string | null> {
   const problems: string[] = []
+  const why = (e: unknown) => (e instanceof SidecarError && e.code === 'not-authorized' ? 'the administrator password was not given.' : (e as Error).message)
+  // Package files: one transaction, one password prompt (see plan)
+  const pk = steps.filter((s) => s.expect)
+  const done = new Set<Step>()
+  if (pk.length) {
+    try {
+      for (const s of pk) if ((await sha256Of(s.file)) !== s.sha256) throw new Error(`${s.item.name}: the downloaded file changed after it was checked.`)
+      const r = await packageDb(() => call<{ updated: Record<string, boolean>; error: string | null }>('packages.install_files', { files: pk.map((s) => ({ path: s.file, name: s.found.app.nativeId })), expect: pk[0].expect }, 4 * 60 * 60_000))
+      for (const s of pk) {
+        if (r.updated?.[s.found.app.nativeId!] === true) done.add(s)
+        else problems.push(`${s.item.name}: ${r.error ?? 'not installed.'}`)
+      }
+    } catch (e) {
+      problems.push(pk.length === 1 ? `${pk[0].item.name}: ${why(e)}` : why(e))
+    }
+    for (const s of pk) {
+      if (done.has(s)) cache.delete(s.found.repo) // the check that follows reads the releases again
+      await fs.rm(s.file, { force: true })
+    }
+  }
   for (const s of steps) {
+    if (s.expect) continue
     try {
       if ((await sha256Of(s.file)) !== s.sha256) throw new Error('The downloaded file changed after it was checked.')
-      if (s.expect) {
-        const r = await packageDb(() => call<{ updated: boolean; error: string | null }>('packages.install_file', { path: s.file, name: s.found.app.nativeId, expect: s.expect }, 4 * 60 * 60_000))
-        if (!r.updated) throw new Error(r.error ?? 'not installed.')
-      } else if (s.dest) {
+      if (s.dest) {
         const old = s.found.app.path!
         const tmp = path.join(path.dirname(s.dest), `.${path.basename(s.dest)}.sm-new`)
         await fs.copyFile(s.file, tmp)
@@ -542,8 +572,7 @@ export async function install(steps: Step[]): Promise<string | null> {
       cache.delete(s.found.repo) // the check that follows reads the releases again
       await fs.rm(s.file, { force: true })
     } catch (e) {
-      const err = e as Error
-      problems.push(`${s.item.name}: ${err instanceof SidecarError && err.code === 'not-authorized' ? 'the administrator password was not given.' : err.message}`)
+      problems.push(`${s.item.name}: ${why(e)}`)
     }
   }
   return problems.length ? problems.join(' ') : null

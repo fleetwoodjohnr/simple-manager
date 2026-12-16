@@ -178,6 +178,18 @@ answer["before"] = None
 check("right password: updated and verified" + (" (dnf5 locked during the prompt: asked again)" if dnf else ""),
       r.get("result", {}).get("updated") is True and version("sm-gh").startswith("3") and answer["prompts"] - prompts == (2 if dnf else 1), r)
 
+# Several release files at once (two GitHub apps updated together): one transaction, so one password prompt
+two = [{"path": f("sm-gh-4"), "name": "sm-gh"}, {"path": f("sm-two-2"), "name": "sm-two"}]
+r = ask("packages.plan_files", files=[{"path": f("sm-gh-4"), "name": "sm-two"}, {"path": f("sm-two-2"), "name": "sm-gh"}])
+check("files swapped between two apps are each refused", any("sm-two: The file holds sm-gh" in b for b in r.get("result", {}).get("blocked", [])), r)
+r = ask("packages.plan_files", files=two)
+plan = r.get("result", {})
+check("two files plan together as updates of sm-gh and sm-two", plan.get("blocked") == [] and sorted(p["name"] for p in plan.get("plan", []) if p["action"] == "update") == ["sm-gh", "sm-two"], r)
+prompts = answer["prompts"]
+r = ask("packages.install_files", files=two, expect=[p["id"] for p in plan["plan"]])
+check("both installed and verified after a single password prompt",
+      r.get("result", {}).get("updated") == {"sm-gh": True, "sm-two": True} and version("sm-gh").startswith("4") and version("sm-two").startswith("2") and answer["prompts"] - prompts == 1, r)
+
 # Fresh installs from a verified file (the install wizard): sm-new isn't installed; sm-needy needs sm-unsigned 2,
 # which only the unsigned repository has
 r = ask("packages.plan_new_file", path=f("evil"))
@@ -207,6 +219,6 @@ check("right password: sm-new installed and verified" + (" (after waiting for dn
 if os.path.exists("/usr/bin/dnf"):
     # Simple Manager's discovery reads dnf's from_repo; a release file's later updates need "@commandline" there
     q = lambda n: subprocess.run(["dnf", "repoquery", "--installed", "--qf", "%{from_repo}", n], capture_output=True, text=True).stdout.strip()
-    check("dnf records both files PackageKit installed (sm-gh 3, sm-new) as @commandline", (q("sm-gh"), q("sm-new")) == ("@commandline", "@commandline"), (q("sm-gh"), q("sm-new")))
+    check("dnf records both files PackageKit installed (sm-gh 4, sm-new) as @commandline", (q("sm-gh"), q("sm-new")) == ("@commandline", "@commandline"), (q("sm-gh"), q("sm-new")))
 
 finish("packagekit container test")

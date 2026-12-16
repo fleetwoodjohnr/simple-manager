@@ -574,6 +574,23 @@ def packages_install_file(params, done):
     packagekit.install_file(params, done)
 
 
+@method("packages.plan_files")
+def packages_plan_files(params, done):
+    """What installing several downloaded package files together would do; each must update its own installed package."""
+    import packagekit
+
+    packagekit.plan_files(params, done)
+
+
+@method("packages.install_files")
+def packages_install_files(params, done):
+    """Installs several downloaded package files in one transaction (one password prompt) if a fresh plan still equals
+    the reviewed one."""
+    import packagekit
+
+    packagekit.install_files(params, done)
+
+
 @method("flatpak.update_check")
 def flatpak_update_check(params, done):
     """The exact commit an update would install, and any access it adds."""

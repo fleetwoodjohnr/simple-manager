@@ -753,19 +753,23 @@ def _from_file(pid):
 
 
 def assess_file(name, packages, error, protected, essential, unverified=lambda plan: {}, kernel=None):
+    """`name`: the installed package the file must update, or a list of them for several files in one transaction."""
     # apt also calls a repository in a local folder "local": only the package named like the installed one is taken to
     # be the file (checked by its checksum); everything else goes through the repository check.
+    names = sorted(set(name)) if isinstance(name, list) else [name]
     files = [pid for _i, pid, _s in packages if _from_file(pid)]
     held = sorted({split_id(pid)["name"] for pid in files})
-    check = (lambda plan: unverified([p for p in plan if not (_from_file(p["id"]) and p["name"] == name)])) if held == [name] else (lambda plan: {})
+    check = (lambda plan: unverified([p for p in plan if not (_from_file(p["id"]) and p["name"] in names)])) if held == names else (lambda plan: {})
     result = assess_update(files, packages, error, protected, essential, check, kernel)
     if error:
         return result
     blocked = result["blocked"]
-    if held != [name]:
-        blocked.append(f"The file holds {', '.join(held) or 'no package'}, not {name}, so it isn't installed.")
-    elif not any(p["action"] == "update" and _from_file(p["id"]) for p in result["plan"]):
-        blocked.append(f"It wouldn't update the installed {name}.")
+    if held != names:
+        blocked.append(f"The file holds {', '.join(held) or 'no package'}, not {', '.join(names)}, so it isn't installed.")
+    else:
+        for n in names:
+            if not any(p["action"] == "update" and _from_file(p["id"]) and p["name"] == n for p in result["plan"]):
+                blocked.append(f"It wouldn't update the installed {n}.")
     gone = sorted({p["name"] for p in result["plan"] if p["action"] == "remove"})
     if gone:
         blocked.append(f"It would remove other packages: {', '.join(gone)}.")
@@ -897,6 +901,59 @@ def _install_file(path, name, expect):
     now = {split_id(pid)["version"] for _i, pid, _s in after["packages"]}
     return {"updated": version in now, "name": name, "version": version, "error": r["error"][1].strip() if r["error"] else None,
             "restart": sorted({RESTART[t] for t, _pid in r.get("restart", []) if t in RESTART})}
+
+
+def check_files(params):
+    """[(path, name)] for several release files installed together: each must update its own installed package."""
+    files = params.get("files")
+    if not isinstance(files, list) or not 1 <= len(files) <= 64 or not all(isinstance(f, dict) for f in files):
+        raise Error("bad-request", "files must list up to 64 {path, name}")
+    out = [check_file(f) for f in files]
+    if len({p for p, _n in out}) != len(out) or len({n for _p, n in out}) != len(out):
+        raise Error("bad-request", "each file and each package name once")
+    return out
+
+
+def _plan_files(files):
+    """Each file on its own first (so no file can stand in for another app's package), then all of them as the one
+    transaction they are installed in. Simulations need no password."""
+    blocked = []
+    for path, name in files:
+        one = yield from _plan_file(path, name)
+        blocked += [f"{name}: {b}" for b in one["blocked"]]
+    if blocked or len(files) == 1:
+        return {**one, "blocked": blocked} if len(files) == 1 else {"plan": [], "blocked": blocked}
+    paths = [p for p, _n in files]
+    sim = yield ("InstallFiles", "(tas)", (FLAG_SIMULATE, paths), False)
+    names = {split_id(pid)["name"] for _i, pid, _s in sim["packages"]}
+    return assess_file([n for _p, n in files], sim["packages"], sim["error"], dnf_protected(), dpkg_essential(names), unverified_sources)
+
+
+def plan_files(params, done):
+    drive(_plan_files(check_files(params)), done)
+
+
+def _install_files(files, expect):
+    """Several verified release files in one PackageKit transaction: an unsigned file needs an administrator password
+    every time (polkit's package-install-untrusted has no "keep"), so one transaction asks once for all of them."""
+    plan, r = yield from _reviewed(lambda: _plan_files(files), expect, "What these updates would do has changed since you reviewed them. Review them again.",
+                                   lambda plan: ("InstallFiles", "(tas)", (0, [p for p, _n in files]), True))
+    if r["error"] and r["error"][0] == ERROR_NOT_AUTHORIZED:
+        raise Error("not-authorized", "Nothing changed: the administrator password was not given.")
+    names = [n for _p, n in files]
+    want = {p["name"]: p["version"] for p in plan["plan"] if _from_file(p["id"]) and p["name"] in names}
+    after = yield ("Resolve", "(tas)", (FILTER_INSTALLED, names), False)
+    now = {(split_id(pid)["name"], split_id(pid)["version"]) for _i, pid, _s in after["packages"]}
+    return {"updated": {n: (n, want.get(n)) in now for n in names}, "error": r["error"][1].strip() if r["error"] else None,
+            "restart": sorted({RESTART[t] for t, _pid in r.get("restart", []) if t in RESTART})}
+
+
+def install_files(params, done):
+    files = check_files(params)
+    expect = params.get("expect")
+    if not isinstance(expect, list) or not expect or not all(isinstance(x, str) for x in expect):
+        raise Error("bad-request", "expect must list the package-ids of the reviewed plan")
+    drive(_install_files(files, expect), done)
 
 
 def install_file(params, done):
