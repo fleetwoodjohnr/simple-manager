@@ -12,20 +12,17 @@ beforeEach(() => {
 })
 
 describe('Desktop Studio’s services', () => {
-  it('reads each service from one systemctl call, in a fixed order', async () => {
+  it('reads each service from one systemctl call; the widget service only when installed', async () => {
     answer = {
       code: 0,
       stdout:
-        'Id=desktop-studiod.service\nLoadState=loaded\nActiveState=active\nSubState=running\nUnitFileState=enabled\n\n' +
-        'Id=desktop-studio-clive.service\nLoadState=loaded\nActiveState=failed\nSubState=failed\nUnitFileState=enabled\n\n' +
-        'Id=desktop-studio-ollama.service\nLoadState=not-found\nActiveState=inactive\nSubState=dead\nUnitFileState=\n',
+        'Id=simple-manager-widgets.service\nLoadState=not-found\nActiveState=inactive\nSubState=dead\nUnitFileState=\n\n' +
+        'Id=desktop-studiod.service\nLoadState=loaded\nActiveState=failed\nSubState=failed\nUnitFileState=enabled\n',
       stderr: ''
     }
     const s = await status()
     expect(s.map((x) => [x.id, x.state, x.enabled])).toEqual([
-      ['desktop-studiod', 'running', true],
-      ['desktop-studio-clive', 'failed', true],
-      ['desktop-studio-ollama', 'not-installed', false]
+      ['desktop-studiod', 'failed', true]
     ])
     expect(ran).toHaveLength(1)
     expect(ran[0].slice(0, 2)).toEqual(['--user', 'show'])

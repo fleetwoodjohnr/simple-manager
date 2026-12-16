@@ -818,36 +818,6 @@ export interface DesktopService {
   state: 'running' | 'stopped' | 'failed' | 'not-installed' | 'unknown'
   enabled: boolean
 }
-export interface CliveCall {
-  id: string
-  tool: string
-  label?: string
-  target?: string
-}
-export interface CliveState {
-  status: string
-  id?: string
-  version?: number
-  conversation: string
-  messages: { role: string; content: string }[]
-  partial?: string
-  notice?: string
-  activity?: string
-  preview?: string
-  confirmation?: { calls: CliveCall[] } | null
-}
-export type LocalInsight =
-  | { kind: 'desktop'; displays: number | null; widgets: number; missing: number | null; saved: boolean }
-  | { kind: 'system'; platform: string; architecture: string; processors: number | null }
-  | { kind: 'health'; at: number; findings: number; security: number; critical: number; limitations: number; fixable: number }
-  | { kind: 'cleanup'; at: number; safe: number; regenerable: number; review: number; blocked: number }
-
-export type CliveRequest =
-  | { op: 'state' | 'cancel' | 'history' }
-  | { op: 'submit'; message: string; conversation?: string }
-  | { op: 'approve'; id: string; version: number }
-  | { op: 'confirm'; id: string; approved: boolean }
-  | { op: 'view' | 'delete'; conversation: string }
 export interface PlaceResult {
   name: string
   latitude: number
@@ -1360,8 +1330,6 @@ export interface SimpleManagerApi {
   checkupRun(): Promise<CheckupResult>
   checkupFix(keys: string[]): Promise<{ key: string; label: string; ok: boolean; message: string }[]>
   changesList(): Promise<SecurityChange[]>
-  cliveInspect(tool: LocalInsight['kind']): Promise<Checked<LocalInsight>>
-  cliveCall(request: CliveRequest): Promise<Checked<unknown>>
   desktopServiceAct(id: string, action: 'start' | 'stop' | 'restart' | 'adopt' | 'restore'): Promise<{ ok: true } | { ok: false; message: string }>
   desktopPlaces(query: string): Promise<Checked<PlaceResult[]>>
   firewallNetworkZone(change: NetworkZone): Promise<SecurityOutcome>

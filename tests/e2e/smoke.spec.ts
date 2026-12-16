@@ -511,69 +511,6 @@ test('desktop: widgets added, set up, given a place, restyled, arranged and remo
   await quit(app)
 })
 
-test('desktop: CLIVE chat, its plan approved, its question answered; the services started and stopped (stand-in handlers)', async () => {
-  test.skip(!process.env.SM_PRIVATE_DESKTOP, 'changes GNOME settings: scripts/test-desktop-settings.sh runs it on a private session bus with a throwaway home')
-  const { app, page } = await launch()
-  // CLIVE and systemd are stood in for: nothing here talks to the real ones
-  await app.evaluate(({ ipcMain }) => {
-    type Live = { status: string; conversation: string; id?: string; version?: number; messages: { role: string; content: string }[]; confirmation?: unknown; preview?: string; sent: string[]; acts: string[]; clive: string }
-    const g = globalThis as unknown as { live: Live }
-    g.live = { status: 'idle', conversation: '', messages: [], sent: [], acts: [], clive: 'stopped' }
-    const L = () => g.live
-    for (const c of ['clive:call', 'desktop:services', 'desktop:service-act']) ipcMain.removeHandler(c)
-    ipcMain.handle('clive:call', (_e, r: { op: string; message?: string; approved?: boolean }) => {
-      const l = L()
-      if (l.clive !== 'running') return { ok: false, message: 'CLIVE isn’t running. Start it from Background services.' }
-      l.sent.push(r.op + (r.op === 'confirm' ? `:${r.approved}` : ''))
-      if (r.op === 'submit') Object.assign(l, { status: 'awaiting_approval', id: 't1', version: 1, conversation: 'c1', preview: 'Open Files and show your Downloads folder.', messages: [...l.messages, { role: 'user', content: r.message! }] })
-      if (r.op === 'approve') Object.assign(l, { status: 'awaiting_confirmation', confirmation: { calls: [{ id: 't1:1:0', tool: 'open_app', label: 'Open an app', target: 'Files' }] } })
-      if (r.op === 'confirm') Object.assign(l, { status: 'complete', confirmation: null, messages: [...l.messages, { role: 'assistant', content: r.approved ? 'Done: Files is open.' : 'Understood, I did not open anything.' }] })
-      if (r.op === 'history') return { ok: true, value: [{ id: 'c1', title: 'Open Files', updated: 1 }] }
-      return { ok: true, value: { ...l } }
-    })
-    const list = () => [
-      { id: 'desktop-studiod', name: 'Widget data', about: 'Fetches data.', installed: true, state: 'running', enabled: true },
-      { id: 'desktop-studio-clive', name: 'CLIVE', about: 'The assistant.', installed: true, state: L().clive, enabled: true },
-      { id: 'desktop-studio-ollama', name: 'CLIVE’s local model', about: 'Local model.', installed: false, state: 'not-installed', enabled: false }
-    ]
-    ipcMain.handle('desktop:services', () => list())
-    ipcMain.handle('desktop:service-act', (_e, id: string, action: string) => (L().acts.push(`${id} ${action}`), id === 'desktop-studio-clive' && (L().clive = action === 'stop' ? 'stopped' : 'running'), { ok: true }))
-  })
-  await nav(page, 'Desktop & Customization').click()
-  await page.getByLabel('Show settings for').selectOption({ label: 'CLIVE assistant' })
-  await expect(page.getByRole('alert')).toContainText('CLIVE isn’t running', { timeout: 60_000 })
-  // Only the legacy chat is simulated. The report uses the real private sidecar.
-  const local = page.getByRole('region', { name: 'Local CLIVE tools' })
-  await local.getByRole('button', { name: 'System information' }).click()
-  await expect(local.getByRole('status')).toContainText('Linux')
-  await local.getByRole('button', { name: 'Check widget displays' }).click()
-  await expect(local.getByRole('status')).toContainText('enabled widgets')
-  if (shots) await local.screenshot({ path: path.join(shots, 'local-insights.png') })
-  await local.getByRole('button', { name: 'Review last checkup' }).click()
-  await expect(local.getByRole('status')).toContainText('Run System Checkup first')
-  const services = page.getByRole('region', { name: 'Background services' })
-  await expect(services).not.toContainText('Widget data')
-  await services.getByRole('button', { name: 'Start CLIVE' }).click()
-  await expect(page.getByLabel('Message to CLIVE')).toBeVisible()
-  await page.getByLabel('Message to CLIVE').fill('Open Files')
-  await page.getByRole('button', { name: 'Send' }).click()
-  const plan = page.getByRole('group', { name: 'CLIVE’s plan' })
-  await expect(plan).toContainText('Open Files and show your Downloads folder.')
-  await expect(page.getByRole('log', { name: 'Conversation' })).toContainText('Open Files')
-  await plan.getByRole('button', { name: 'Approve' }).click()
-  const ask = page.getByRole('group', { name: 'CLIVE asks first' })
-  await expect(ask).toContainText('Open an app: Files')
-  if (shots) await page.screenshot({ path: path.join(shots, 'desktop-clive.png') })
-  const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag22aa']).setLegacyMode().analyze()
-  expect(axe.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([])
-  await ask.getByRole('button', { name: 'Allow', exact: true }).click()
-  await expect(page.getByRole('log', { name: 'Conversation' })).toContainText('Done: Files is open.')
-  expect(await app.evaluate(() => (globalThis as unknown as { live: { sent: string[] } }).live.sent.filter((x) => x !== 'state' && x !== 'history'))).toEqual(['submit', 'approve', 'confirm:true'])
-  await services.getByRole('button', { name: 'Stop CLIVE' }).click()
-  await expect(page.getByRole('alert')).toContainText('CLIVE isn’t running')
-  await quit(app)
-})
-
 test('every section of the spec is built: none says it is not available yet', async () => {
   const { app, page } = await launch()
   await expect(page.getByRole('navigation', { name: 'Sections' }).getByRole('button')).toHaveCount(19)

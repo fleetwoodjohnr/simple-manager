@@ -381,8 +381,8 @@ function Layouts({ layouts, busy, send }: { layouts: DesktopWidgets['layouts']; 
 
 const STATE_WORDS: Record<DesktopService['state'], string> = { running: 'Running', stopped: 'Stopped', failed: 'Stopped with an error', 'not-installed': 'Not installed', unknown: 'Can’t tell' }
 
-/** User services shared with the CLIVE page. Widget data can have only one owner. */
-export function Services({ only }: { only?: string[] }) {
+/** The widget data services. Widget data can have only one owner. */
+export function Services() {
   const [list, setList] = useState<DesktopService[] | null>(null)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
@@ -404,12 +404,12 @@ export function Services({ only }: { only?: string[] }) {
   const manager = list?.find(s=>s.migration)
   const legacy = list?.find(s=>s.id==='desktop-studiod')
   const switching = manager && (manager.migration!=='available'||manager.enabled||manager.state==='running')
-  const shown = (list ?? []).filter((x) => !only || only.includes(x.id))
+  const shown = list ?? []
   return (
     <Card title="Background services" className="mt-3">
-      <p className="mb-1 text-[12px] leading-relaxed text-text-2">{only ? 'These services run under your user account.' : manager ? 'Choose one provider for widget updates and wallpaper slideshows. You can switch back here.' : 'Widget updates require Desktop Studio or the Simple Manager service included in the RPM and DEB packages.'}</p>
+      <p className="mb-1 text-[12px] leading-relaxed text-text-2">{manager ? 'Choose one provider for widget updates and wallpaper slideshows. You can switch back here.' : 'Widget updates require Desktop Studio or the Simple Manager service included in the RPM and DEB packages.'}</p>
       {problem && <p role="alert" className="text-[13px] text-danger">{problem}</p>}
-      {list && !shown.length && <p className="py-2 text-[13px] text-text-2">None found. Install Desktop Studio for widget data and CLIVE.</p>}
+      {list && !shown.length && <p className="py-2 text-[13px] text-text-2">None found. Install Desktop Studio, or Simple Manager’s rpm or deb, for widget data.</p>}
       <ul className="divide-y divide-border">
         {shown.map((x) => (
           <li key={x.id} className="flex items-center justify-between gap-3 py-2">

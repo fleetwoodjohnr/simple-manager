@@ -11,8 +11,6 @@ export const SERVICES = [
     name: 'Widget data',
     about: 'Fetches the weather, news, calendar, stocks and system numbers the widgets show, and changes the wallpaper on schedule.'
   },
-  { id: 'desktop-studio-clive', name: 'CLIVE', about: 'The assistant that can use your apps on request.' },
-  { id: 'desktop-studio-ollama', name: 'CLIVE’s local model', about: 'Runs an AI model on this computer, if you chose one, so nothing leaves it.' }
 ] as const
 
 const unit = (id: string) => `${id}.service`

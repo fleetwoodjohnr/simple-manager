@@ -1405,24 +1405,6 @@ method("widgets.change")(lambda params, done: _widgets(params, done, "change", "
 method("widgets.edit")(lambda params, done: _widgets(params, done, "edit_on_desktop"))
 
 
-@method("clive.inspect")
-def clive_inspect(params, done):
-    import clive_insights
-
-    try:
-        result = clive_insights.inspect(params)
-    except (ValueError, TypeError, OSError, KeyError):
-        return done(error=Error("refused", "The local report could not be verified."))
-    done(result)
-
-
-@method("clive.call")
-def clive_call(params, done):
-    import clive_bridge
-
-    clive_bridge.call(params.get("op"), params.get("params") or {}, done, lambda message: done(error=Error("refused", message)))
-
-
 def _end_preview():
     """A preset being tried goes back when the app quits."""
     desktop = sys.modules.get("desktop")

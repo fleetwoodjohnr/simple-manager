@@ -88,10 +88,6 @@
       <default>[]</default>
       <summary>Show or hide the top bar</summary>
     </key>
-    <key name="open-clive" type="as">
-      <default>[]</default>
-      <summary>Open CLIVE</summary>
-    </key>
     <key name="scratchpad-toggle" type="as">
       <default>[]</default>
       <summary>Show or hide the scratchpad</summary>

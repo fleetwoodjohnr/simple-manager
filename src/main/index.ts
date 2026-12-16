@@ -18,7 +18,6 @@ import * as troubleshoot from './troubleshoot'
 import * as changes from './changes'
 import * as desktop from './desktop'
 import * as services from './desktop-services'
-import * as clive from './clive'
 import * as dns from './dns'
 import * as vpn from './vpn'
 import * as ssh from './ssh'
@@ -199,8 +198,6 @@ function registerIpc() {
   handle('checkup:run', () => checkup.run())
   handle('checkup:fix', (_e, keys: unknown) => checkup.fix(keys))
   handle('changes:list', () => changes.list())
-  handle('clive:inspect', (_e, tool: unknown) => clive.inspect(tool))
-  handle('clive:call', (_e, r: unknown) => clive.call(r))
   handle('desktop:service-act', (_e, id: unknown, action: unknown) => services.act(id, action))
   handle('desktop:places', (_e, q: unknown) => desktop.places(q))
   handle('firewall:networkZone', (_e, c: unknown) => firewall.networkZone(c))

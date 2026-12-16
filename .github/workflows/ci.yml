@@ -220,8 +220,7 @@ jobs:
           py="/opt/Simple Manager/resources/py"
           test -f /usr/lib/systemd/user/simple-manager-widgets.service
           test -f "$py/home_trash.py"
-          python3 -I -B -c 'import sys; sys.path.insert(0, sys.argv[1]); import widget_service, clive_insights; from desktop_studio.daemon import service; from desktop_studio.customize.slideshow import Slideshow' "$py"
-          echo '{"id":1,"method":"clive.inspect","params":{"tool":"system","context":{}}}' | python3 -I -B "$py/sm_py.py" | grep -q '"kind":"system"'
+          python3 -I -B -c 'import sys; sys.path.insert(0, sys.argv[1]); import widget_service; from desktop_studio.daemon import service; from desktop_studio.customize.slideshow import Slideshow' "$py"
       - name: The app inventory runs here (a static binary, whatever the C library)
         run: |
           "/opt/Simple Manager/resources/native/sm-native" version

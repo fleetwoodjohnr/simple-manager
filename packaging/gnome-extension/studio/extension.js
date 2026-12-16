@@ -1,13 +1,8 @@
-import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
-import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
-import * as MessageTray from 'resource:///org/gnome/shell/ui/messageTray.js';
-import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
-import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 import {EditMode} from './editMode.js';
@@ -46,12 +41,8 @@ import {StocksWidget} from './smWidgets/stocks.js';
 import {SystemWidget} from './smWidgets/system.js';
 import {TodosWidget} from './smWidgets/todos.js';
 import {WeatherWidget} from './smWidgets/weather.js';
-import {CliveWidget} from './smWidgets/clive.js';
-import {CliveClient} from './cliveClient.js';
-import {ACTIVE_STATUSES} from './cliveLogic.js';
 
 const WIDGET_CLASSES = {
-    clive: CliveWidget,
     clock: ClockWidget,
     weather: WeatherWidget,
     stocks: StocksWidget,
@@ -66,7 +57,6 @@ const WIDGET_CLASSES = {
 
 /** Which provider each widget type renders. Mirrors config.WIDGET_TYPES. */
 const WIDGET_PROVIDER = {
-    clive: null,
     clock: null,
     weather: 'weather',
     stocks: 'stocks',
@@ -103,7 +93,6 @@ const DARK_GLASS = {
 };
 
 const WIDGET_ACCENTS = {
-    clive: '#32ade6',
     clock: '#bf5af2',
     weather: '#32ade6',
     stocks: '#0a84ff',
@@ -168,7 +157,7 @@ export default class DesktopStudioExtension extends Extension {
     /**
      * Everything but the panel controller runs only in the user session.
      *
-     * The lock screen gets no desktop cards, no CLIVE, no edit mode and no
+     * The lock screen gets no desktop cards, no edit mode and no
      * D-Bus bridge: nothing interactive or personal belongs on it.
      */
     _syncSessionMode() {
@@ -202,8 +191,6 @@ export default class DesktopStudioExtension extends Extension {
         if (this._sessionActive)
             return;
         this._sessionActive = true;
-        this._clive = null;
-        this._clivePanel = null;
         this._widgets = [];
         this._stateMonitors = new Map();
         this._configMonitor = null;
@@ -293,16 +280,6 @@ export default class DesktopStudioExtension extends Extension {
         this._stateMonitors.clear();
 
         this._destroyWidgets();
-        this._cliveUnsubscribe?.();
-        this._cliveUnsubscribe = null;
-        this._cliveSource?.destroy();
-        this._cliveSource = null;
-        this._cliveLastStatus = null;
-        this._cliveFollowupsSeen = undefined;
-        this._clivePanel?.destroy();
-        this._clivePanel = null;
-        this._clive?.destroy();
-        this._clive = null;
     }
 
     /**
@@ -341,7 +318,6 @@ export default class DesktopStudioExtension extends Extension {
             snap: () => this._desktopSettings?.module('snap') ?? null,
             scratchpad: () => this._desktopSettings?.module('scratchpad') ?? null,
             panel: () => this._panelController,
-            openClive: () => this._clive?.open(),
         };
     }
 
@@ -367,10 +343,6 @@ export default class DesktopStudioExtension extends Extension {
                 widgetStyle.accent = WIDGET_ACCENTS[entry.type] ?? baseStyle.accent;
             Object.assign(widgetStyle, entry.style ?? {});
             const widget = new WidgetClass(entry, widgetStyle);
-            if (entry.type === 'clive') {
-                this._ensureClive();
-                widget.setClient(this._clive);
-            }
             if (entry.type === 'news')
                 widget.setNewsFilter(newsOptions(config));
             widget.connect('geometry-changed', (_w, x, y, width, height) => {
@@ -442,142 +414,6 @@ export default class DesktopStudioExtension extends Extension {
         }
         record.widget.show();
         record.layer = layer;
-    }
-
-    _ensureClive() {
-        if (this._clive)
-            return;
-        this._clive = new CliveClient();
-        this._clivePanel = new PanelMenu.Button(0.0, 'CLIVE');
-        // A card covered by a window drops to the background layer and stops
-        // taking pointer input, so this menu is the only remaining way to
-        // reach CLIVE. It stays visible; only its label follows the task.
-        const box = new St.BoxLayout({style_class: 'panel-status-menu-box'});
-        box.add_child(new St.Icon({
-            icon_name: 'system-help-symbolic', style_class: 'system-status-icon',
-        }));
-        const indicator = new St.Label({
-            text: 'CLIVE', y_align: Clutter.ActorAlign.CENTER,
-        });
-        box.add_child(indicator);
-        this._clivePanel.add_child(box);
-        this._clivePanel.menu.addAction('Open CLIVE', () => this._clive.open());
-        // A task waiting on approval can otherwise only be answered from the
-        // card, which is exactly what a covering window takes away.
-        const approve = this._clivePanel.menu.addAction('Approve task', () => this._clive.call(
-            'approve', {id: this._clive.state?.id, version: this._clive.state?.version}));
-        approve.setSensitive(false);
-        // A confirmation is read before it is answered, so this opens CLIVE,
-        // where the card lists exactly what will happen.
-        const review = this._clivePanel.menu.addAction('Review action waiting for you…',
-            () => this._clive.open());
-        review.visible = false;
-        this._clivePanel.menu.addAction('Stop task', () => this._clive.call('cancel'));
-        this._clivePanel.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
-        // The emergency stop for App Access, reachable even when every window
-        // covers the card: nothing runs until access is resumed.
-        const pause = this._clivePanel.menu.addAction('Pause all app access', () =>
-            this._clive.call('access_pause', {paused: !this._clive.state?.access?.paused}));
-        // The quickest way between the cloud and local model, and the only
-        // one left while a window covers the card.
-        const switchModel = this._clivePanel.menu.addAction('Switch model', () => {
-            const endpoint = this._clive.state?.selection?.endpoint === 'cloud' ? 'local' : 'cloud';
-            this._clive.call('model_select', {endpoint});
-        });
-        Main.panel.addToStatusArea('desktop-studio-clive', this._clivePanel);
-        this._cliveUnsubscribe = this._clive.subscribe(state => {
-            const waiting = state.status === 'awaiting_approval';
-            const confirming = state.status === 'awaiting_confirmation';
-            const busy = ACTIVE_STATUSES.includes(state.status);
-            approve.setSensitive(waiting);
-            review.visible = confirming;
-            indicator.text = waiting ? 'CLIVE · approve' : confirming ? 'CLIVE · confirm'
-                : busy ? 'CLIVE · working' : 'CLIVE';
-            const paused = !!state.access?.paused;
-            pause.label.text = paused ? 'Resume app access' : 'Pause all app access';
-            this._cliveNotifyTransition(state);
-            this._cliveNotifyFollowups(state);
-            const chosen = state.selection;
-            const onCloud = chosen?.endpoint === 'cloud';
-            switchModel.label.text = !chosen ? 'Switch model'
-                : onCloud ? `Use local model (${chosen.local_model})`
-                    : `Use cloud model (${chosen.cloud_model})`;
-            switchModel.setSensitive(!!chosen && (onCloud || !!chosen.cloud_ready));
-        });
-    }
-
-    /**
-     * Tell the user when CLIVE needs them or has finished, but only while the
-     * card cannot tell them itself: covered by a window, or not on the desktop.
-     */
-    _cliveNotifyTransition(state) {
-        const previous = this._cliveLastStatus;
-        this._cliveLastStatus = state.status;
-        if (!previous || previous === state.status)
-            return;
-        const preferences = state.preferences ?? {};
-        let title = null;
-        if (['awaiting_approval', 'awaiting_confirmation'].includes(state.status)) {
-            if (preferences.notify_waiting === false)
-                return;
-            title = state.status === 'awaiting_approval' ? 'CLIVE is waiting for your approval'
-                : 'CLIVE needs you to confirm an action';
-        } else if (ACTIVE_STATUSES.includes(previous) &&
-                   ['complete', 'paused', 'cancelled'].includes(state.status)) {
-            if (preferences.notify_finished === false || state.status === 'cancelled')
-                return;
-            title = state.status === 'complete' ? 'CLIVE finished the task' : 'CLIVE paused the task';
-        }
-        if (!title || this._cliveCardVisible())
-            return;
-        // Generic on purpose: a notification can show on the lock screen, and
-        // recipients, subjects or file names are not for anyone passing by.
-        const count = state.confirmation?.calls?.length ?? 0;
-        const body = state.status === 'awaiting_confirmation'
-            ? `Review ${count || 'an'} action${count === 1 || !count ? '' : 's'} in CLIVE.`
-            : state.status === 'awaiting_approval' ? 'Review the task in CLIVE.'
-                : state.status === 'paused' ? 'Open CLIVE to see why.' : 'Open CLIVE to see the answer.';
-        this._cliveNotify(title, body);
-    }
-
-    /** One notification per follow-up check that found something new. */
-    _cliveNotifyFollowups(state) {
-        const found = state.followups;
-        if (!found?.checked || found.checked === this._cliveFollowupsSeen)
-            return;
-        const first = this._cliveFollowupsSeen === undefined;
-        this._cliveFollowupsSeen = found.checked;
-        // The first state after start-up is the last check, already seen.
-        if (first || !found.count)
-            return;
-        this._cliveNotify(`${found.count} email${found.count === 1 ? '' : 's'} may need a reply`,
-            'Open CLIVE to review them.');
-    }
-
-    _cliveCardVisible() {
-        const record = this._widgets?.find(one => one.entry.type === 'clive');
-        return !!record && record.widget.mapped && !this._widgetIsCovered(record);
-    }
-
-    _cliveNotify(title, body) {
-        try {
-            if (!this._cliveSource) {
-                this._cliveSource = new MessageTray.Source({
-                    title: 'CLIVE', iconName: 'system-help-symbolic',
-                });
-                this._cliveSource.connect('destroy', () => {
-                    this._cliveSource = null;
-                });
-                Main.messageTray.add(this._cliveSource);
-            }
-            const notification = new MessageTray.Notification({
-                source: this._cliveSource, title, body,
-            });
-            notification.connect('activated', () => this._clive?.open());
-            this._cliveSource.addNotification(notification);
-        } catch (error) {
-            console.warn(`desktop-studio: could not notify: ${error}`);
-        }
     }
 
     _syncShellTheme(config = null) {

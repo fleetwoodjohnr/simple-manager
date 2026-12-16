@@ -118,6 +118,10 @@ def monitors():
         return []
 
 
+# Desktop Studio's CLIVE card stays Desktop Studio's: Simple Manager neither offers it nor draws it
+OFFERED = {t: s for t, s in config.WIDGET_TYPES.items() if t != "clive"}
+
+
 def state():
     cfg = _load()
     shown = []
@@ -129,7 +133,7 @@ def state():
                       "x": w.x, "y": w.y, "width": w.width, "height": w.height, "fields": fields})
     style = dict(config.DEFAULT_STYLE) | {k: v for k, v in cfg.style.items() if k in STYLE}
     style["colorful_accents"] = cfg.style.get("colorful_accents", "accent" not in cfg.style)
-    return {"widgets": shown, "types": [[t, s["title"]] for t, s in config.WIDGET_TYPES.items()],
+    return {"widgets": shown, "types": [[t, s["title"]] for t, s in OFFERED.items()],
             "monitors": monitors(), "style": {k: style.get(k, "") for k in STYLE},
             "styleSpec": {k: {"kind": kind, "range": rng} for k, (kind, rng) in STYLE.items()},
             "layouts": [{"name": n, "shown": sum(1 for e in es if e.get("enabled", True))} for n, es in cfg.layouts.items()]}
@@ -193,7 +197,7 @@ def change(op, params):
     cfg = _load()
     label = ""
     if op == "add":
-        if params["type"] not in config.WIDGET_TYPES:
+        if params["type"] not in OFFERED:
             raise ValueError("That is not a kind of widget.")
         offset = 40 + 30 * len(cfg.widgets)
         cfg.widgets.append(config.Widget(type=params["type"], x=offset, y=offset))

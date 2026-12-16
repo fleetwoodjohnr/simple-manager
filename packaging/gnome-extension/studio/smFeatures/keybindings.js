@@ -30,7 +30,6 @@ const ACTIONS = {
     'snap-bottom-right': c => c.snap()?.snapFocused('bottom-right'),
     'center-window': c => c.snap()?.centerFocused(),
     'toggle-top-bar': c => c.panel()?.toggleForced(),
-    'open-clive': c => c.openClive(),
     'scratchpad-toggle': c => c.scratchpad()?.toggle(),
     'scratchpad-send': c => c.scratchpad()?.send(),
 };
@@ -40,7 +39,7 @@ export const SHORTCUT_NAMES = Object.keys(ACTIONS);
 export class Keybindings {
     /**
      * @param {Gio.Settings} settings - the extension's schema
-     * @param {{tiling, snap, panel, scratchpad, openClive}} context - where actions go
+     * @param {{tiling, snap, panel, scratchpad}} context - where actions go
      */
     constructor(settings, context) {
         this._added = [];

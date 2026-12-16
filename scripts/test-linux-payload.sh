@@ -7,7 +7,7 @@ py="$root/opt/Simple Manager/resources/py"
 test -f "$unit"
 grep -Fxq 'ExecStart=/usr/bin/python3 -I -B "/opt/Simple Manager/resources/py/widget_service.py"' "$unit"
 grep -Fxq 'Conflicts=desktop-studiod.service' "$unit"
-for file in widget_service.py clive_insights.py home_trash.py sm_py.py; do
+for file in widget_service.py home_trash.py sm_py.py; do
     test -f "$py/$file"
 done
 tmp=$(mktemp -d)
@@ -18,15 +18,12 @@ python3 -I -B - "$py" <<'PY'
 import sys
 sys.path.insert(0, sys.argv[1])
 import widget_service
-import clive_insights
 from desktop_studio.daemon import service
 from desktop_studio.customize.slideshow import Slideshow
 
 assert service.provider_class("system")
 assert Slideshow().tick() is None
-assert not clive_insights.MANAGER.writes
 PY
-printf '%s\n' '{"id":1,"method":"clive.inspect","params":{"tool":"system","context":{}}}' |
-    python3 -I -B "$py/sm_py.py" | grep -q '"kind":"system"'
+printf '%s\n' '{"id":1,"method":"hello"}' | python3 -I -B "$py/sm_py.py" | grep -q '"gi":true'
 python3 -I -B "$py/home_trash.py" | grep -q '"items": 0'
-echo 'Verified widget, slideshow, CLIVE and Trash payloads'
+echo 'Verified widget, slideshow, sidecar and Trash payloads'

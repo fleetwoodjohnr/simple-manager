@@ -239,9 +239,9 @@ export function Studio({
               {x.label}
             </button>
           ))}
-          {['widgets', 'shortcuts', 'window-rules', 'clive'].map((id, i) => (
+          {['widgets', 'shortcuts', 'window-rules'].map((id, i) => (
             <button className="rounded-md px-2 py-1.5 text-left text-xs font-medium text-accent-ink hover:bg-hover" key={id} onClick={() => open(id)}>
-              {['Widgets', 'Shortcuts', 'Window rules', 'CLIVE'][i]} ↘
+              {['Widgets', 'Shortcuts', 'Window rules'][i]} ↘
             </button>
           ))}
         </div>

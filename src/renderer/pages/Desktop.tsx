@@ -6,7 +6,6 @@ import type { DesktopChange, DesktopOutcome, DesktopOwner, DesktopPage as Data, 
 import { Btn, Card, Modal, PageHeader, StatusChip, cx, inputCls } from '../ui'
 import { Control } from './DesktopControl'
 import { Studio } from './Studio'
-import { ClivePage } from './Clive'
 import { ShortcutsPage } from './Shortcuts'
 import { WidgetsPage } from './Widgets'
 import { WindowRulesPage } from './WindowRules'
@@ -15,7 +14,6 @@ const PRESETS = 'presets'
 const SHORTCUTS = 'shortcuts'
 const RULES = 'window-rules'
 const WIDGETS = 'widgets'
-const CLIVE = 'clive'
 
 export function DesktopPage() {
   const [data, setData] = useState<Data | { error: string } | null>(null)
@@ -92,7 +90,6 @@ export function DesktopPage() {
               <option value={WIDGETS}>Widgets</option>
               <option value={SHORTCUTS}>Keyboard shortcuts</option>
               <option value={RULES}>Window rules</option>
-              <option value={CLIVE}>CLIVE assistant</option>
               {s.sections.map((x) => (
                 <option key={x.id} value={x.id}>
                   {x.label}
@@ -106,8 +103,6 @@ export function DesktopPage() {
           </div>
           {found ? (
             <Settings title="Search results" all={s} shown={found} busy={busy} change={change} />
-          ) : section === CLIVE ? (
-            <ClivePage />
           ) : section === WIDGETS ? (
             <WidgetsPage grid={Number(s.settings.find(x=>x.id==='desktop.grid')?.value??8)} snap={Number(s.settings.find(x=>x.id==='desktop.snap_distance')?.value??12)} />
           ) : section === RULES ? (
@@ -179,7 +174,7 @@ function Owner({ owner, busy, adopt }: { owner: DesktopOwner | null; busy: boole
         <ul className="list-disc space-y-1.5 pl-5 text-[13px] leading-relaxed text-text-2">
           <li>Simple Manager’s extension runs your widgets, tiling and effects{owner.studioInstalled ? ', and Desktop Studio’s extension is turned off' : ''}.</li>
           <li>Your settings, widgets and keyboard shortcuts stay as they are: both read the same files.</li>
-          <li>Choose a widget data service under Widgets → Background services. Keep Desktop Studio for its CLIVE service.</li>
+          <li>Choose a widget data service under Widgets → Background services.</li>
           {owner.studioInstalled && <li>Don’t press Enable on Desktop Studio’s Widgets page: that hands the desktop back to it.</li>}
           <li>You can give it back here at any time. Do that before uninstalling Simple Manager.</li>
         </ul>
