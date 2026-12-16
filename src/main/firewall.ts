@@ -250,7 +250,7 @@ export async function details(): Promise<Checked<FirewallDetails> | null> {
   const info = await detect()
   if (info.firewall.backend !== 'firewalld' || info.firewall.running !== true) return null
   try {
-    return { ok: true, value: toFirewallDetails(await call('firewall.summary')) }
+    return { ok: true, value: toFirewallDetails(await call('firewall.summary', {}, 30_000)) }
   } catch (e) {
     return { ok: false, message: (e as Error).message }
   }

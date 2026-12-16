@@ -166,14 +166,25 @@ const INSIGHTS: [string, string[]][] = [
   ['Steam games', ['.local/share/Steam', '.var/app/com.valvesoftware.Steam']]
 ]
 
-async function processNames(): Promise<Set<string>> {
+// Read at most 16 process names concurrently and only if a browser cache matched this scan.
+// A vanished process is fine. An incomplete view of running processes cannot authorize cleanup.
+async function processNames(): Promise<Set<string> | null> {
+  const pids = await fs.readdir('/proc').catch(() => null)
+  if (!pids) return null
   const names = new Set<string>()
-  if (process.platform !== 'linux') return names
-  for (const p of (await fs.readdir('/proc').catch(() => [] as string[])).filter((p) => /^\d+$/.test(p))) {
-    const c = await fs.readFile(`/proc/${p}/comm`, 'utf8').catch(() => null)
-    if (c) names.add(c.trim())
+  const numeric = pids.filter((pid) => /^\d+$/.test(pid))
+  let complete = true
+  for (let i = 0; i < numeric.length; i += 16) {
+    await Promise.all(numeric.slice(i, i + 16).map(async (pid) => {
+      try {
+        names.add((await fs.readFile(`/proc/${pid}/comm`, 'utf8')).trim())
+      } catch (e) {
+        const code = (e as NodeJS.ErrnoException).code
+        if (code !== 'ENOENT' && code !== 'ESRCH') complete = false
+      }
+    }))
   }
-  return names
+  return complete ? names : null
 }
 
 /** Your Downloads folder, or null when it isn't a real folder strictly inside home (xdg-user-dirs turns a folder off by
@@ -198,7 +209,7 @@ export const taggedOk = (r: string) => !path.dirname(r).split('/').some((p) => p
 export async function items(): Promise<CleanupItem[]> {
   if (process.platform !== 'linux') return []
   const out: CleanupItem[] = []
-  const procs = await processNames()
+  let procs: Set<string> | null | undefined
   // Verified safe: Simple Manager's own downloads left behind (closed between download and install). Any it still
   // uses are under 15 minutes old.
   const own = ownDownloads()
@@ -219,8 +230,9 @@ export async function items(): Promise<CleanupItem[]> {
     if (n.cacheTag && r && taggedOk(r)) tagged.push([r, n.alloc])
     const browser = BROWSERS.find(([re]) => re.test(r))
     if (!browser) continue
-    const open = [...procs].some((p) => browser[2].test(p))
-    found.push({ id: `browser:${r}`, class: 'regenerable', name: `${browser[1]} cache (${path.basename(r)})`, path: path.join(home(), r), bytes: n.alloc, found: `Copies of web pages and files ${browser[1]} downloaded, kept to load sites faster.`, why: 'A cache: the browser fills it again as you browse. Your bookmarks, passwords, history and sign-ins are kept elsewhere and aren’t touched.', performance: 'Sites you visit load a little more slowly the first time again.', functionality: 'None.', recovery: 'Moved to the Trash; the browser starts a new one.', blockedBy: open ? `${browser[1]} is open: close it first, so it isn’t using the cache while it’s moved.` : null, stamp: null })
+    if (procs === undefined) procs = await processNames()
+    const open = procs && [...procs].some((p) => browser[2].test(p))
+    found.push({ id: `browser:${r}`, class: 'regenerable', name: `${browser[1]} cache (${path.basename(r)})`, path: path.join(home(), r), bytes: n.alloc, found: `Copies of web pages and files ${browser[1]} downloaded, kept to load sites faster.`, why: 'A cache: the browser fills it again as you browse. Your bookmarks, passwords, history and sign-ins are kept elsewhere and aren’t touched.', performance: 'Sites you visit load a little more slowly the first time again.', functionality: 'None.', recovery: 'Moved to the Trash; the browser starts a new one.', blockedBy: procs === null ? 'Could not verify that the browser is closed.' : open ? `${browser[1]} is open: close it first, so it isn’t using the cache while it’s moved.` : null, stamp: null })
   }
   // The outermost tagged folders, not overlapping anything listed already.
   const near = (a: string, b: string) => a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`)

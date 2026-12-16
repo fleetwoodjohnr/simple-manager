@@ -2,7 +2,7 @@
 // made again before anything is moved.
 import { spawn } from 'node:child_process'
 import { EventEmitter } from 'node:events'
-import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { promises as fs, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -127,6 +127,24 @@ describe('the cleanup list', () => {
     userDirs('$HOME/')
     expect((await names()).filter((n) => n.startsWith('review'))).toEqual([])
     userDirs('$HOME/Downloads')
+  })
+  it('skips process enumeration if no browser cache is present', async () => {
+    const browser = path.join(home, '.cache/mozilla/firefox')
+    const other = path.join(home, '.cache/other')
+    renameSync(browser, other)
+    try {
+      expect(await storage.scanHome()).toEqual({ ok: true })
+      const reads = vi.spyOn(fs, 'readdir')
+      try {
+        expect(await names()).toContain('regenerable Thumbnails')
+        expect(reads.mock.calls.some(([dir]) => dir === '/proc')).toBe(false)
+      } finally {
+        reads.mockRestore()
+      }
+    } finally {
+      renameSync(other, browser)
+      expect(await storage.scanHome()).toEqual({ ok: true })
+    }
   })
   it('an open browser blocks its cache', async () => {
     const ff = (await storage.items()).find((i) => i.name.startsWith('Firefox'))!
