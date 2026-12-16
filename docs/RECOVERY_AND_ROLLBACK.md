@@ -26,3 +26,11 @@ The page never says a backup works. Only a restore test shows that, and Simple M
 ## What this does not cover
 
 Files you delete outside Simple Manager, or a failed disk. Cleanup moves files to the Trash with a manifest (see [CLEANUP_SAFETY](CLEANUP_SAFETY.md)); an update installed through the package manager can be rolled back with the package manager's own history (`dnf history undo`) or a snapshot taken before it.
+
+## Widget service recovery
+
+[Restore previous service](MIGRATION.md) reverses the widget data service handover. It keeps later desktop edits and does not restore or replace configuration files. Use the extension ownership control separately. Before removing the package, reverse the service switch and verify the previous provider is running if you rely on it.
+
+## Permanent Trash operations
+
+Restoration through the file manager is available only while the item is still in the Trash. Emptying it is permanent. An interrupted operation can leave a mixture of removed and retained items. Review the files that remain before any further cleanup. The cleanup history is a record of operations and does not contain copies of files.

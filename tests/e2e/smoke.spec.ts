@@ -449,6 +449,12 @@ test('desktop: widgets added, set up, given a place, restyled, arranged and remo
   expect(stored().widgets[0]).toEqual(initial)
   await canvas.getByRole('button', { name: 'Undo' }).click()
   await canvas.getByRole('button', { name: 'Redo' }).click()
+  if (shots) {
+    const prior = page.viewportSize()
+    await page.setViewportSize({ width: 1100, height: 1200 })
+    await canvas.screenshot({ path: path.join(shots, 'widget-layout.png') })
+    if (prior) await page.setViewportSize(prior)
+  }
   await canvas.getByRole('button', { name: 'Apply layout (1)' }).click()
   await expect.poll(() => stored().widgets[0].x).toBeGreaterThan(initial.x)
   expect(stored().widgets[0].width).toBeGreaterThan(initial.width)
@@ -535,6 +541,7 @@ test('desktop: CLIVE chat, its plan approved, its question answered; the service
   await expect(local.getByRole('status')).toContainText('Linux')
   await local.getByRole('button', { name: 'Check widget displays' }).click()
   await expect(local.getByRole('status')).toContainText('enabled widgets')
+  if (shots) await local.screenshot({ path: path.join(shots, 'local-insights.png') })
   await local.getByRole('button', { name: 'Review last checkup' }).click()
   await expect(local.getByRole('status')).toContainText('Run System Checkup first')
   const services = page.getByRole('region', { name: 'Background services' })

@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Sketch changes in Desktop Studio inside Simple Manager, review them together and try a timed GNOME preview. Arrange and resize widgets on the layout canvas.
+- Choose pictures for the wallpaper gallery or select a slideshow folder. The experimental Linux widget service can take over background updates from Desktop Studio. Read the [migration guide](docs/MIGRATION.md) before switching.
+- Inspect widget assignments and review local summaries under CLIVE assistant without connecting a model. The original chat still runs separately.
+- See critical findings, evidence, coverage limits and elapsed time in System Checkup. Administrator actions require individual selection. Supported fixes check the active setting again.
+- Linux cleanup rechecks directory identities and cache markers. Permanent Trash confirmation expires when the reviewed tree changes. The app no longer reports estimated allocation as freed space.
+
 ## 0.8.0 — 2026-12-15 (beta)
 
 - **System Checkup**: one list of what needs attention from every part of the app (Security Center findings, updates waiting, nearly full drives, failing drives and worn batteries, temperatures at their limit, failed services, slow-computer causes, no snapshots or backups), most important first, with where to look. It also says what it could not check. **Fix recommended** bundles the fixes the Security Center already offers: you read what each does, tick the ones you want, and they are done one after the other and can be undone afterwards. A fix that could cut a connection (and so reverts by itself unless kept) is never part of the bundle.

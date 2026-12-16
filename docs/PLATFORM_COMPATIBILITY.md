@@ -2,6 +2,19 @@
 
 What has actually been run. Built-but-unrun is listed as such. This page is rewritten from real runs at 1.0 (M9).
 
+## 0.8 development validation, 2026-12-15
+
+| Environment | Classification | Observations and limits |
+|---|---|---|
+| Fedora 45 x86_64, GNOME 51.2 host, Wayland | Partially verified | Typecheck, production bundle, 208 Vitest passes with one skip, 188 Python and 4 Rust tests. Changes to the live session were outside the test scope. |
+| Private D-Bus session, Xvfb and GNOME schemas on that host | Partially verified | Draft review, timed presets, widget positioning, shortcuts, rules, local CLIVE tools and screen lock readback with undo. The legacy agent was simulated. No physical multi-monitor validation. |
+| Fedora 45 x86_64 container, user systemd | Experimental | Widget data appeared with no Electron process. The conflicting stand-in stopped. It could be restarted after the Manager unit stopped. Real session migration and package removal remain unverified. |
+| Windows, macOS, other Linux distributions and ARM64 | Not tested | New features have no current hardware validation. The widget system service targets systemd on Linux. |
+
+These results apply to individual checks. They do not qualify a 1.0 release. See [the development tracker](../DEVELOPMENT_PLAN.md) for timeouts and open gates.
+
+## Earlier runs
+
 | Platform | Architecture | How tested | Status |
 |---|---|---|---|
 | Fedora 45 Workstation, GNOME 49, Wayland | x86_64 | Development machine: full unit, e2e, packaged and update rehearsal; screenshots read back | ✅ supported |

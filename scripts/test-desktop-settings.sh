@@ -4,7 +4,18 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
+cleanup_private_desktop() {
+  # Portal and GVfs processes can outlive the private bus briefly. Never enter a mounted filesystem.
+  for _ in {1..50}; do
+    if ! grep -Fq " $tmp/" /proc/self/mountinfo; then
+      rm -rf --one-file-system -- "$tmp"
+      return
+    fi
+    sleep 0.1
+  done
+  printf 'Leaving private test directory with active mounts at %s\n' "$tmp" >&2
+}
+trap cleanup_private_desktop EXIT
 mkdir -p "$tmp/home" "$tmp/run"
 # the rpm's GNOME extension, as if installed, for the firewall's top-bar shield
 mkdir -p "$tmp/data/gnome-shell/extensions/simple-manager@fleetwoodjohnr.github.io"

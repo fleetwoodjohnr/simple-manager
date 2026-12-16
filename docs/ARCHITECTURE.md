@@ -63,3 +63,11 @@ There are no databases, accounts or cloud services. `SIMPLE_MANAGER_USER_DATA` m
 ## Statuses
 
 `src/shared/status.ts` turns detected facts into the spec's vocabulary: Protected, Healthy, Needs attention, At risk, Unable to verify, Not supported. Every finding carries the sentence that explains its evidence. There are no numeric health scores.
+
+## Desktop integration under development
+
+The React studio edits an in-memory draft. The main process limits the operations and the Python sidecar validates the settings registry, original values and new values before applying a batch. GNOME’s extension owns drawing. The background provider service is separately enabled, runs as the logged-in user and shares the existing Desktop Studio stores. [Service migration](MIGRATION.md) journals prior startup and running state. The manager never needs to own the user’s shell.
+
+Local CLIVE reports reuse Desktop Studio’s integration contract in a separate allowlist. The only tools accept a fixed name. The main process supplies counts for health and cleanup. The sidecar inspects platform and monitor state directly. The renderer receives a discriminated result. Reports have no action, command, approval or chat transport. The older chat API still reaches the external agent, which has its own access controls.
+
+Linux cleanup uses Electron’s recoverable Trash operation for eligible selections. Only the separately confirmed home Trash action can invoke the permanent removal path. The isolated Python helper accepts a snapshot digest and derives the path itself. See [cleanup safeguards](CLEANUP_SAFETY.md) for scope and limits.

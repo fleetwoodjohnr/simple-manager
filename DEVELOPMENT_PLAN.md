@@ -73,3 +73,9 @@ Typecheck and build passed. Targeted Vitest runs for security, automation and ch
 ## CLIVE checkpoint
 
 The new tool dispatcher reuses the Desktop Studio capability contract. A private sidecar reads local facts and uses the existing Mutter display adapter on the session bus. It accepts no user-supplied commands, filenames or arbitrary arguments. Three Python tests passed, and the private Electron test exercised system, display and missing-checkup reports against the real sidecar. Legacy chat handlers were simulated. Both System Checkup UI tests passed, including screen lock change, readback and undo. The external agent and its existing approval path remain separate and require further review before release.
+
+## Linux packaging checkpoint
+
+The 0.8.0 development AppImage, DEB and RPM were built locally for x86_64 from the application code at 84bc765. The DEB build needed Fedora's libxcrypt-compat from the temporary build container. Both extracted package layouts passed the service, provider, CLIVE and Trash payload checks. The RPM’s files passed readiness, conflict and restoration checks in a Fedora 45 user manager with a stand-in legacy service. These are unsigned validation artifacts, with no publication, upgrade or installer lifecycle claim.
+
+During concurrent installer compression, packaged storage exceeded its move timeout and firewalld did not answer in ten seconds. Commit 52039b7 avoids unnecessary process enumeration and lengthens the firewall read deadline. A new unpacked build passed all 12 private desktop and storage tests in 2.5 minutes after the build jobs finished. This included test teardown after waiting for GVfs mounts. The new process enumeration regression passed in the 12-test storage file. The distribution artifacts predate that follow-up. Rebuild from the intended release commit and repeat the tests before distribution.

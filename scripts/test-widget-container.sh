@@ -6,8 +6,17 @@ image=registry.fedoraproject.org/fedora:${1:-45}
 units=$(mktemp -d)
 name=sm-widgets-test-$$
 trap 'podman rm -f "$name" > /dev/null 2>&1 || true; rm -rf "$units"' EXIT
-cp packaging/systemd/simple-manager-widgets.service "$units/"
-cp -r py/vendor py/widget_service.py "$units/"
+# The second argument may be a staged or extracted package root.
+if [ -n "${2:-}" ]; then
+    scripts/test-linux-payload.sh "$2"
+    src="$2/opt/Simple Manager/resources/py"
+    unit="$2/usr/lib/systemd/user/simple-manager-widgets.service"
+else
+    src=py
+    unit=packaging/systemd/simple-manager-widgets.service
+fi
+cp "$unit" "$units/"
+cp -r "$src/vendor" "$src/widget_service.py" "$units/"
 chmod -R a+rX "$units"
 podman build -q -t sm-widgets-test - > /dev/null <<IMAGE
 FROM $image

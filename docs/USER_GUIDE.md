@@ -71,6 +71,8 @@ Widgets, tiling and effects are drawn by a GNOME extension. If you use Desktop S
 
 **CLIVE assistant → Local CLIVE tools** runs four fixed reports on Linux. System information shows the platform, architecture and logical processor count. Check widget displays compares enabled widgets with GNOME’s connected displays. Review last checkup summarizes the current session’s findings, excluding ignored security findings. Explain cleanup risks uses categories from the last home scan and current candidate checks. Review the underlying pages before taking action. These rules run locally without a model or Desktop Studio.
 
+![Local CLIVE display check when the GNOME display service is unavailable](screenshots/local-insights.png)
+
 Desktop Studio chat is a separate, external agent. Its model and permissions are configured there. Local reports do not send it any data. Do not paste sensitive reports into chat.
 
 **Window rules** (in the same list) change how a window opens: pick the app, a window class or a word in the title, then what to do (float or tile it, a workspace, a display, a size, always on top, see-through, no effects). The rule higher in the list wins; each can be switched off. **Widgets** adds, hides and removes widgets, sets each in plain words, sets how they all look, and saves arrangements; **Move them on the desktop** lets you drag them into place. **CLIVE assistant** is a chat with Desktop Studio's assistant: it shows its plan and asks before it acts, and you approve or refuse with a click. Its models, keys and which apps it may use are set in Desktop Studio.
@@ -129,7 +131,7 @@ On a Mac the update opens the download page instead, because macOS only lets app
 
 ## Your data
 
-Settings and history stay in your user folder. There is no account and no telemetry, and Simple Manager doesn't connect to anything except GitHub when checking for its own updates.
+Settings and history stay in your user folder. Keep that folder private. Update checks contact GitHub and configured package sources. Network diagnostics, security catalog refreshes, weather lookups and configured widget feeds can make external requests. The widget data service can continue polling after you close the window. The local CLIVE reports do not contact a model. Desktop Studio chat uses the model and permissions configured in Desktop Studio.
 
 ## Desktop studio on GNOME
 
@@ -142,3 +144,5 @@ Use **Review changes** before applying. The studio rereads edited values and ref
 ### Arrange widgets
 
 Open **Widgets**. Drag a card or its lower-right handle, or use arrow keys to move and Shift with arrow keys to resize. The preview uses the current screen dimensions. Select a widget and a connected display to move it. **Apply layout** saves the changes together. The shell may constrain positions to its available work area. Apply before editing other widget settings or leaving this page.
+
+![Widget layout preview with a resized clock awaiting approval](screenshots/widget-layout.png)
