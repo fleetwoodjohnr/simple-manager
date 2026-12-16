@@ -76,7 +76,7 @@ describe('scheduled tasks', () => {
     expect(isTask('updates')).toBe(true)
     expect(isTask('../x')).toBe(false)
   })
-  it('points a timer at this copy when the AppImage it started was replaced by an updated one, and at nothing else', async () => {
+  it.skipIf(process.platform !== 'linux')('points a timer at this copy when the AppImage it started was replaced by an updated one, and at nothing else', async () => {
     const home = tmp('sm-auto-')
     const dir = path.join(home, 'systemd', 'user')
     mkdirSync(dir, { recursive: true })
