@@ -422,6 +422,39 @@ const GROUPS: { role: PlanPackage['role']; title: string }[] = [
   { role: 'unused', title: 'Nothing else needs these any more' }
 ]
 
+/** "What this changes": the removal's effect on this computer, in sentences, with long lists folded. */
+function Impact({ impact: i, appName }: { impact: RemovalPlan['impact']; appName: string }) {
+  const some = (list: string[], max = 6) => list.slice(0, max).join(', ') + (list.length > max ? ` and ${list.length - max} more` : '')
+  const rows: { key: string; text: string; warn?: boolean; all?: string[] }[] = []
+  if (i.apps.length) rows.push({ key: 'apps', warn: true, text: `Your apps removed with it: ${i.apps.join(', ')}.` })
+  if (i.running.length) rows.push({ key: 'running', warn: true, text: `Running now: ${i.running.join(', ')}. Close ${i.running.length === 1 && i.running[0] === appName ? 'it' : 'them'} first; a program that keeps running uses the removed files until it stops.` })
+  if (i.services.length) rows.push({ key: 'services', warn: true, text: `Its services, stopped and removed with it: ${i.services.join('; ')}.` })
+  if (i.login.length) rows.push({ key: 'login', text: `It no longer starts when you log in (${i.login.join(', ')}).` })
+  if (i.freed) rows.push({ key: 'freed', text: `Frees about ${bytes(i.freed)} of disk space.` })
+  if (i.unused.length) rows.push({ key: 'unused', text: `Left unused, but still installed: ${some(i.unused)}. Packages nothing needs, below the app list, can remove them afterwards.`, all: i.unused })
+  if (i.stays.length) rows.push({ key: 'stays', text: `It uses ${i.stays.length === 1 ? 'one package that stays' : `${i.stays.length} packages that stay`} installed, because other things need them or you installed them: ${some(i.stays)}.`, all: i.stays })
+  for (const d of i.data) rows.push({ key: d.path, text: `Kept: ${d.path}${d.size !== null ? ` (${bytes(d.size)})` : ''}. Your settings and data stay; delete the folder yourself if you won’t use ${appName} again.` })
+  if (!rows.length) return null
+  return (
+    <section aria-label="What this changes" className="mb-3">
+      <h3 className="mb-1 text-[12px] font-semibold text-text-2">What this changes</h3>
+      <ul className="space-y-1 rounded-lg border border-border p-2 text-[12.5px]">
+        {rows.map((r) => (
+          <li key={r.key} className={cx(r.warn && 'text-[var(--st-warn)]')}>
+            {r.text}
+            {r.all && r.all.length > 6 && (
+              <details className="mt-0.5 text-text-3">
+                <summary className="cursor-pointer">Show all {r.all.length}</summary>
+                {r.all.join(', ')}
+              </details>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
 export function RemovalDialog({ plan, onClose, onRemoved, onReplan }: { plan: RemovalPlan; onClose: () => void; onRemoved: () => void; onReplan: (p: RemovalPlan) => void }) {
   const [running, setRunning] = useState(false)
   const [result, setResult] = useState<RemovalResult | null>(null)
@@ -485,6 +518,7 @@ export function RemovalDialog({ plan, onClose, onRemoved, onReplan }: { plan: Re
       )}
       {!done && (
         <>
+          <Impact impact={plan.impact} appName={plan.appName} />
           {GROUPS.map(({ role, title }) => {
             const items = plan.packages.filter((p) => p.role === role)
             if (!items.length) return null

@@ -29,6 +29,25 @@ test('applications lists what is installed, on every system', async () => {
   await quit(app)
 })
 
+// Reviewing a real package's removal changes nothing: PackageKit only simulates it
+test('removing an app: the review says what it changes on this computer', async () => {
+  test.skip(!existsSync('/usr/share/applications/org.gnome.Calculator.desktop') || !existsSync('/usr/bin/rpm'), 'needs GNOME Calculator from an rpm')
+  const { app, page } = await launch()
+  await page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: /^Applications/ }).click()
+  await page.getByLabel('Search apps').fill('Calculator', { timeout: 120_000 })
+  await page.getByRole('list', { name: 'Installed apps' }).getByRole('button', { name: /^Calculator/ }).first().click({ timeout: 120_000 })
+  await page.getByRole('button', { name: 'Remove…' }).click()
+  const impact = page.getByRole('dialog').getByRole('region', { name: 'What this changes' })
+  await expect(impact).toContainText(/Frees about [\d.]+ MB of disk space/, { timeout: 120_000 })
+  await expect(impact).toContainText(/packages? that stays? installed, because other things need them or you installed them: .*glibc/)
+  const axe = await new AxeBuilder({ page }).setLegacyMode(true).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
+  expect(axe.violations.map((v) => `${v.id} — ${v.help} (${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(' | ')})`)).toEqual([])
+  if (shots) await page.screenshot({ path: path.join(shots, 'applications-remove-impact.png') })
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click()
+  expect(existsSync('/usr/share/applications/org.gnome.Calculator.desktop')).toBe(true)
+  await quit(app)
+})
+
 // A throwaway home folder with a cargo-installed tool and a stand-in `cargo` that records how it was called: the whole
 // path (scan → review → remove → scan again to confirm → history) runs without touching this computer's software.
 test('removing a per-user tool: review, remove, confirm with a fresh scan', async () => {

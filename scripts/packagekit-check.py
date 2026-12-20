@@ -58,6 +58,15 @@ check("plan for cowsay: not blocked, cowsay selected, everything a removal",
       and all(p["action"] == "remove" for p in plan["plan"]), r)
 print(f"     {len(plan['plan'])} packages: " + ", ".join(f"{p['name']} ({p['role']})" for p in plan["plan"][:8]))
 expect = [p["id"] for p in plan["plan"]]
+# cowsay came into this container with its own Perl modules: removing it leaves some unused, and perl itself stays
+in_plan = {p["name"] for p in plan["plan"]}
+print(f"     left unused: {', '.join(plan.get('left_unused', [])) or 'none'}; stays: {', '.join(plan.get('stays', [])[:8]) or 'none'}")
+# apt's backend leaves out dependencies like Debian's "perl:any", so what stays can be incomplete there (empty here)
+check("plan for cowsay: names what it uses that stays" + (" (dnf5)" if dnf else "") + ", and none of it is removed",
+      (bool(plan.get("stays")) or not dnf) and not in_plan & set(plan.get("stays", []) + plan.get("left_unused", [])), plan)
+# What nothing needs afterwards: dnf5 removes it with cowsay (in the plan, as unused); apt leaves it installed (named)
+check("plan for cowsay: what nothing needs afterwards is removed with it (dnf5) or named as left unused (apt)",
+      any(p["role"] == "unused" for p in plan["plan"]) if dnf else bool(plan.get("left_unused")), plan)
 
 r = ask("packages.plan_remove", name=needed)
 res = r.get("result", {})

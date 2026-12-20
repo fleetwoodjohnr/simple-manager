@@ -353,6 +353,18 @@ def _plan(name):
         needed_by = {split_id(pid)["name"] for _i, pid, _s in req["packages"]}
     result = assess(selected, sim["packages"], required_by, uses, sim["error"], dnf_protected(), dpkg_essential(names), needed_by)
     result["selected"] = selected
+    # What it leaves: the packages it uses that nothing needs afterwards (the backend's autoremove, kept to what this
+    # removal frees: dnf5's also takes packages that were unneeded before), and the rest of what it uses directly.
+    result["left_unused"], result["stays"] = [], []
+    if not sim["error"]:
+        removed = sorted(set(selected) | {pid for _i, pid, _s in sim["packages"]})
+        auto = yield ("RemovePackages", "(tasbb)", (FLAG_SIMULATE, selected, True, True), False)
+        if not auto["error"]:
+            freed = yield from _within_plan("DependsOn", removed, {split_id(pid)["name"] for _i, pid, _s in auto["packages"]} - names, names)
+            result["left_unused"] = sorted(freed or ())
+        dep = yield ("DependsOn", "(tasb)", (FILTER_INSTALLED, selected, False), False)
+        if not dep["error"]:
+            result["stays"] = sorted({split_id(pid)["name"] for _i, pid, _s in dep["packages"]} - names - set(result["left_unused"]))
     return result
 
 

@@ -1221,6 +1221,26 @@ export interface PlanPackage {
   role: 'selected' | 'dependent' | 'unused' | 'other'
 }
 
+/** What a removal changes on this computer besides the packages listed, read from the system. */
+export interface RemovalImpact {
+  /** Disk space the removed files take now, in bytes; null when unknown. */
+  freed: number | null
+  /** Your apps (with a menu entry) removed with it. */
+  apps: string[]
+  /** What it uses that stays installed: other things need it, or you installed it. */
+  stays: string[]
+  /** What it uses that nothing needs afterwards; stays installed (Packages nothing needs can remove it). */
+  unused: string[]
+  /** Its programs running now. */
+  running: string[]
+  /** Its services and timers that are on or running: "name (on at startup, running now)". */
+  services: string[]
+  /** What it starts when you log in. */
+  login: string[]
+  /** Your settings and data it leaves behind (kept). */
+  data: { path: string; size: number | null }[]
+}
+
 /** What a removal would do, reviewed before it runs. Only main keeps what is needed to run it (by token). */
 export interface RemovalPlan {
   token: string
@@ -1228,6 +1248,7 @@ export interface RemovalPlan {
   appName: string
   how: RemovalHow
   packages: PlanPackage[]
+  impact: RemovalImpact
   /** Reasons it must not run; it can't while any are listed. */
   blocked: string[]
   notes: string[]

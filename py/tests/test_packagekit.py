@@ -303,6 +303,17 @@ class FilesTogetherTests(unittest.TestCase):
     def sim(self, *ids):
         return {"packages": [(11, i, "") for i in ids], "error": None}
 
+    def test_a_removal_names_what_it_leaves_unused_and_what_stays(self):
+        # sm-app needs sm-lib (which needs sm-deep) and glibc; old-junk was unneeded before, and dnf5's autoremove
+        # takes it too: not this removal's doing
+        pid = lambda n: f"{n};1-1;x86_64;installed:fedora"
+        pk = lambda *ns: {"packages": [(1, pid(n), "") for n in ns], "error": None}
+        answers = [pk("sm-app"), pk("sm-app"), pk("sm-app", "sm-lib", "sm-deep", "old-junk"),
+                   pk("sm-lib", "glibc"), pk("sm-deep", "glibc"), pk("glibc"), pk("sm-lib", "glibc")]
+        plan, seen = self.drive(packagekit._plan("sm-app"), answers)
+        self.assertEqual((plan["left_unused"], plan["stays"]), (["sm-deep", "sm-lib"], ["glibc"]))
+        self.assertEqual([r[0] for r in seen], ["Resolve", "RemovePackages", "RemovePackages", "DependsOn", "DependsOn", "DependsOn", "DependsOn"])
+
     def test_each_file_then_together(self):
         plan, seen = self.drive(packagekit._plan_files(self.files), [self.sim(self.A), self.sim(self.B), self.sim(self.A, self.B)])
         self.assertEqual([r[2][1] for r in seen], [["/f/sm-a-2.rpm"], ["/f/sm-b-5.rpm"], ["/f/sm-a-2.rpm", "/f/sm-b-5.rpm"]])

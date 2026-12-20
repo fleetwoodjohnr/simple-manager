@@ -5,11 +5,11 @@ import { app, shell } from 'electron'
 import { randomUUID } from 'node:crypto'
 import os from 'node:os'
 import path from 'node:path'
-import { readFile } from 'node:fs/promises'
-import type { Checked, FlatpakPermissions, InstalledApp, Leftovers, UnusedRuntime, Inventory, PlanPackage, RemovalHow, RemovalPlan, RemovalResult, RemovalSupport } from '../shared/ipc-types'
+import { readdir, readFile, readlink } from 'node:fs/promises'
+import type { Checked, FlatpakPermissions, InstalledApp, Leftovers, UnusedRuntime, Inventory, PlanPackage, RemovalHow, RemovalImpact, RemovalPlan, RemovalResult, RemovalSupport } from '../shared/ipc-types'
 import * as activity from './activity'
 import * as appimage from './appimage'
-import { anyTool, packageDb, run } from './exec'
+import { anyTool, packageDb, run, runTool } from './exec'
 import { call, SidecarError } from './sidecar'
 
 const exe = process.platform === 'win32' ? 'sm-native.exe' : 'sm-native'
@@ -200,6 +200,77 @@ async function flatpakScope(id: string): Promise<'user' | 'system' | null> {
   return null
 }
 
+/** Services, timers and sockets among a package's files, and the login items it installs. */
+export function unitsAndLogin(files: string[]): { units: { name: string; user: boolean }[]; login: string[] } {
+  const units = files.flatMap((f) => {
+    const m = /^(?:\/usr)?\/lib\/systemd\/(system|user)\/([\w@.:-]+\.(?:service|timer|socket))$/.exec(f)
+    return m && !m[2].includes('@.') ? [{ name: m[2], user: m[1] === 'user' }] : []
+  })
+  return { units, login: files.filter((f) => /^\/etc\/xdg\/autostart\/[^/]+\.desktop$/.test(f)).map((f) => path.basename(f, '.desktop')) }
+}
+
+/** Programs of yours running now whose executable is one of `files` (other users' processes can't be read). */
+async function runningFrom(files: Set<string>): Promise<string[]> {
+  if (process.platform !== 'linux' || !files.size) return []
+  const names = new Set<string>()
+  for (const pid of (await readdir('/proc').catch(() => [] as string[])).filter((p) => /^\d+$/.test(p))) {
+    const exe = await readlink(`/proc/${pid}/exe`).catch(() => null)
+    if (exe && files.has(exe.replace(/ \(deleted\)$/, ''))) names.add(path.basename(exe))
+  }
+  return [...names].sort()
+}
+
+async function folderSize(p: string): Promise<number | null> {
+  const r = await runTool('du', ['-sk', '--', p], { timeoutMs: 30_000 }).catch(() => null)
+  const kb = Number(/^(\d+)/.exec(r?.stdout ?? '')?.[1])
+  return r?.code === 0 && Number.isFinite(kb) ? kb * 1024 : null
+}
+
+/** What removing it changes besides the packages listed (see RemovalImpact). `removed`: the package names that go;
+ * `left`: the sidecar's "stays" and "left_unused" for a package. Every read here is best effort: what can't be read
+ * is left out, never guessed. */
+async function impactOf(a: InstalledApp, removed: string[], left: { stays: string[]; unused: string[] }): Promise<RemovalImpact> {
+  const impact: RemovalImpact = { freed: a.size, apps: [], stays: left.stays, unused: left.unused, running: [], services: [], login: [], data: [] }
+  const home = os.homedir()
+  let files: string[] = a.path ? [a.path] : []
+  if (a.removal.how === 'packagekit' && (a.source === 'rpm' || a.source === 'dpkg')) {
+    const inv = await inventory()
+    impact.apps = inv.ok ? inv.value.apps.filter((x) => x.source === a.source && x.kind === 'desktop' && x.nativeId !== a.nativeId && removed.includes(x.nativeId)).map((x) => x.name).sort() : []
+    const rpm = a.source === 'rpm'
+    const sizes = rpm ? await runTool('rpm', ['-q', '--qf', '%{SIZE}\n', '--', ...removed]) : await runTool('dpkg-query', ['-W', '-f', '${Installed-Size}\n', '--', ...removed])
+    const nums = (sizes?.stdout ?? '').split('\n').map(Number).filter((n) => Number.isFinite(n) && n > 0)
+    impact.freed = nums.length ? nums.reduce((x, y) => x + y, 0) * (rpm ? 1 : 1024) : null
+    files = ((rpm ? await runTool('rpm', ['-ql', '--', ...removed]) : await runTool('dpkg-query', ['-L', '--', ...removed]))?.stdout ?? '').split('\n').filter((f) => f.startsWith('/'))
+    const { units, login } = unitsAndLogin(files)
+    impact.login = login
+    for (const u of units) {
+      const args = u.user ? ['--user'] : []
+      const [on, active] = await Promise.all([runTool('systemctl', [...args, 'is-enabled', '--', u.name]), runTool('systemctl', [...args, 'is-active', '--', u.name])])
+      const state = [on?.stdout.trim() === 'enabled' ? 'on at startup' : '', active?.stdout.trim() === 'active' ? 'running now' : ''].filter(Boolean)
+      if (state.length) impact.services.push(`${u.name}${u.user ? ' (yours)' : ''}: ${state.join(', ')}`)
+    }
+  }
+  if (a.source === 'flatpak') {
+    const ps = await runTool('flatpak', ['ps', '--columns=application'])
+    if (ps?.stdout.split('\n').some((l) => l.trim() === a.nativeId)) impact.running.push(a.name)
+    const list = await runTool('flatpak', ['list', '--app', '--columns=application,runtime'])
+    const rows = (list?.stdout ?? '').split('\n').map((l) => l.split('\t').map((c) => c.trim()))
+    const runtime = rows.find(([id]) => id === a.nativeId)?.[1]
+    if (runtime) {
+      const others = rows.filter(([id, rt]) => id !== a.nativeId && rt === runtime).length
+      if (others) impact.stays.push(`${runtime} (Flatpak runtime, also used by ${others} other app${others === 1 ? '' : 's'})`)
+      else impact.unused.push(`${runtime} (Flatpak runtime: no other app uses it)`)
+    }
+    const varApp = path.join(home, '.var', 'app', a.nativeId)
+    if (!a.dataFolders.includes(varApp) && (await readdir(varApp).then(() => true, () => false))) impact.data.push({ path: varApp, size: null })
+  } else impact.running.push(...(await runningFrom(new Set(files))))
+  // Your own folders only (never home itself), each once, and not those inside another listed one
+  const folders = [...new Set([...a.dataFolders, ...impact.data.map((d) => d.path)])].filter((p) => p !== home && p.startsWith(home + path.sep))
+  impact.data = []
+  for (const p of folders.filter((p) => !folders.some((q) => p.startsWith(q + path.sep))).sort()) impact.data.push({ path: p, size: await folderSize(p) })
+  return impact
+}
+
 async function buildPlan(a: InstalledApp): Promise<Checked<Omit<Pending, 'expires'>>> {
   if (a.removal.how === 'none') return { ok: false, message: a.removal.reason }
   const how = a.removal.how
@@ -209,6 +280,7 @@ async function buildPlan(a: InstalledApp): Promise<Checked<Omit<Pending, 'expire
     appName: a.name,
     how,
     packages: [{ name: a.nativeId, version: a.version ?? '', arch: '', repo: a.repository ?? '', summary: a.name, role: 'selected' }],
+    impact: { freed: null, apps: [], stays: [], unused: [], running: [], services: [], login: [], data: [] },
     blocked: [],
     notes: [],
     needsPassword: false,
@@ -216,16 +288,18 @@ async function buildPlan(a: InstalledApp): Promise<Checked<Omit<Pending, 'expire
   }
   if (how === 'packagekit') {
     try {
-      const r = await call<{ plan: unknown; blocked: unknown; selected: unknown }>('packages.plan_remove', { name: a.nativeId }, 6 * 60_000)
+      const r = await call<{ plan: unknown; blocked: unknown; selected: unknown; stays: unknown; left_unused: unknown }>('packages.plan_remove', { name: a.nativeId }, 6 * 60_000)
       plan.packages = toPlanPackages(r.plan)
       plan.blocked = strs(r.blocked)
       plan.needsPassword = true
+      plan.impact = await impactOf(a, plan.packages.map((p) => p.name), { stays: strs(r.stays), unused: strs(r.left_unused) })
       plan.notes.push('Your settings and files in your home folder are kept.')
       return { ok: true, value: { plan, app: a, expect: (Array.isArray(r.plan) ? (r.plan as { id?: unknown }[]) : []).map((p) => String(p.id)) } }
     } catch (e) {
       return { ok: false, message: (e as Error).message }
     }
   }
+  plan.impact = await impactOf(a, [a.nativeId], { stays: [], unused: [] })
   if (how === 'trash') {
     plan.notes.push(`Moves ${a.path} to the Trash. You can put it back from there.`)
     return { ok: true, value: { plan, app: a } }
@@ -238,7 +312,7 @@ async function buildPlan(a: InstalledApp): Promise<Checked<Omit<Pending, 'expire
     if (!s) return { ok: false, message: `${a.name} is no longer installed. Scan again.` }
     scope = s
     plan.needsPassword = s === 'system'
-    plan.notes.push(`Its settings and data in ~/.var/app/${a.nativeId} are kept.`, 'Runtimes it used stay installed; other apps may share them.')
+    plan.notes.push(`Its settings and data in ~/.var/app/${a.nativeId} are kept.`, 'The runtime it uses stays installed; when no app uses it, Flatpak runtimes nothing uses (below the app list) can remove it.')
   }
   if (how === 'npm') {
     const prefix = (await run(tool.path, ['config', 'get', 'prefix'])).stdout.trim()
