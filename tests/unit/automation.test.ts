@@ -103,7 +103,7 @@ describe('scheduled tasks', () => {
   it('refuses a bad request, and a development build', async () => {
     await expect(setSchedule('../../x', 'daily')).rejects.toThrow('Invalid request')
     await expect(setSchedule('checkup', 'hourly')).rejects.toThrow('Invalid request')
-    await expect(setSchedule('checkup', 'daily')).rejects.toThrow('development build')
+    await expect(setSchedule('checkup', 'daily')).rejects.toThrow(process.platform === 'linux' ? 'development build' : 'requires Linux')
   })
 })
 

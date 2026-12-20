@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
@@ -68,7 +68,7 @@ describe.skipIf(process.platform === 'win32')('quarantine', () => {
 
   it('moved where it cannot run, listed, restored as it was', async () => {
     const r = await q.add(file)
-    expect(r).toMatchObject({ ok: true, value: { original: file, detection: 'Test.Harmless', mode: 0o755, size: 11 } })
+    expect(r).toMatchObject({ ok: true, value: { original: path.join(realpathSync(path.dirname(file)), 'flagged.exe'), detection: 'Test.Harmless', mode: 0o755, size: 11 } })
     if (!r.ok) return
     expect(existsSync(file)).toBe(false)
     const held = path.join(env.home, '.local/share/simple-manager/quarantine', r.value.id)

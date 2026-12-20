@@ -101,7 +101,9 @@ export async function add(file: unknown): Promise<Checked<QuarantineItem>> {
     return { ok: false, message: `It couldn’t be moved: ${(e as Error).message}` }
   }
   await fs.chmod(dest, 0o400)
-  const item: QuarantineItem = { id, original: file, sha256, size: st.size, detection: flagged.name, engine: flagged.engine, at: Date.now(), mode: st.mode & 0o777 }
+  // Restore checks the folder by its real path, so it is stored that way (a home behind a link: macOS /var, Silverblue /home)
+  const original = path.join(await fs.realpath(path.dirname(file)).catch(() => path.dirname(file)), path.basename(file))
+  const item: QuarantineItem = { id, original, sha256, size: st.size, detection: flagged.name, engine: flagged.engine, at: Date.now(), mode: st.mode & 0o777 }
   await atomicWrite(path.join(dir, `${id}.json`), JSON.stringify(item, null, 2))
   malware.dropAlert(file)
   activity.record('security', 'Quarantined a file ClamAV flagged', 'ok', flagged.name)
