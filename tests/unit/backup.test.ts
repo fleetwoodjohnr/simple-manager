@@ -1,15 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { age, parseDejaDup, parseRestorePoints, parseSnapperConfigs, parseSnapperList, parseTimeMachine, parseTimeshift } from '../../src/main/backup'
+import { age, parseDejaDup, parseRestorePoints, parseSnapperSysconfig, parseTimeMachine, parseTimeshift } from '../../src/main/backup'
 
 describe('snapshot and backup tools', () => {
-  it('reads snapper’s configurations and snapshots, leaving out the live system', () => {
-    expect(parseSnapperConfigs('{"configs":[{"config":"root","subvolume":"/"},{"config":"home","subvolume":"/home"}]}')).toEqual([{ config: 'root', subvolume: '/' }, { config: 'home', subvolume: '/home' }])
-    expect(parseSnapperConfigs('not json')).toBeNull()
-    const list = '{"root":[{"number":0,"date":""},{"number":1,"date":"2026-12-01 10:00:00"},{"number":2,"date":"2026-12-10 08:30:00"}]}'
-    const r = parseSnapperList(list, 'root')!
-    expect(r.count).toBe(2)
-    expect(r.last).toBe(new Date('2026-12-10T08:30:00').getTime())
-    expect(parseSnapperList(list, 'home')).toBeNull()
+  it('reads snapper’s configuration names from its settings file, never from snapper itself', () => {
+    expect(parseSnapperSysconfig('# comment\nSNAPPER_CONFIGS="root home"\n')).toEqual(['root', 'home'])
+    expect(parseSnapperSysconfig('SNAPPER_CONFIGS=""\n')).toEqual([])
+    expect(parseSnapperSysconfig('SNAPPER_CONFIGS=root\n')).toEqual(['root'])
+    expect(parseSnapperSysconfig('SNAPPER_CONFIGS="root ../x $(y)"\n')).toEqual(['root'])
+    expect(parseSnapperSysconfig('')).toEqual([])
   })
   it('reads Timeshift’s schedules and whether a device is chosen', () => {
     expect(parseTimeshift('{"backup_device_uuid":"abc","schedule_weekly":"true","schedule_daily":"false","schedule_boot":true}')).toEqual({ schedules: ['weekly', 'boot'], device: true })

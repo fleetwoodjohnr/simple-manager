@@ -6,36 +6,22 @@
 import { promises as fs } from 'node:fs'
 import type { BackupStatus, BackupTool, Checked, RestorePoint } from '../shared/ipc-types'
 import * as activity from './activity'
-import { runTool } from './exec'
+import { runTool, systemTool } from './exec'
 import { runHelper } from './helper'
 import { detect } from './platform/detect'
 
 const read = (f: string) => fs.readFile(f, 'utf8').catch(() => null)
 const DAY = 86_400_000
 
-/** "root" and "/" pairs from `snapper --jsonout list-configs`. */
-export function parseSnapperConfigs(json: string): { config: string; subvolume: string }[] | null {
-  try {
-    const raw = (JSON.parse(json) as { configs?: { config?: unknown; subvolume?: unknown }[] }).configs
-    if (!Array.isArray(raw)) return null
-    return raw.filter((c) => typeof c.config === 'string' && typeof c.subvolume === 'string').map((c) => ({ config: c.config as string, subvolume: c.subvolume as string }))
-  } catch {
-    return null
-  }
+/** snapper's configuration names from /etc/sysconfig/snapper (Debian: /etc/default/snapper): SNAPPER_CONFIGS="root".
+ * Read from the file, never by asking snapper: that starts snapperd, which Fedora's SELinux policy refuses a socket (an
+ * alert in the SELinux troubleshooter every time), and an ordinary user can't read the configurations anyway. */
+export function parseSnapperSysconfig(text: string): string[] {
+  const m = /^\s*SNAPPER_CONFIGS\s*=\s*"?([^"\n]*?)"?\s*$/m.exec(text)
+  return m ? m[1].split(/\s+/).filter((c) => /^[\w.-]+$/.test(c)) : []
 }
 
-/** Snapshots from `snapper --jsonout -c <config> list`: how many, the newest and its date. Number 0 is the live system. */
-export function parseSnapperList(json: string, config: string): { count: number; last: number | null } | null {
-  try {
-    const rows = (JSON.parse(json) as Record<string, { number?: unknown; date?: unknown }[]>)[config]
-    if (!Array.isArray(rows)) return null
-    const snaps = rows.filter((r) => r.number !== 0)
-    const times = snaps.map((r) => (typeof r.date === 'string' ? Date.parse(r.date.replace(' ', 'T')) : NaN)).filter((t) => Number.isFinite(t))
-    return { count: snaps.length, last: times.length ? Math.max(...times) : null }
-  } catch {
-    return null
-  }
-}
+const snapperConfigs = async () => parseSnapperSysconfig((await read('/etc/sysconfig/snapper')) ?? (await read('/etc/default/snapper')) ?? '')
 
 /** /etc/timeshift/timeshift.json: which schedules are on, and whether a backup device is chosen. */
 export function parseTimeshift(json: string): { schedules: string[]; device: boolean } | null {
@@ -84,25 +70,13 @@ const tool = (t: Omit<BackupTool, 'experimental'> & { experimental?: boolean }):
 
 async function linux(): Promise<BackupTool[]> {
   const out: BackupTool[] = []
-  const snapper = await runTool('snapper', ['--version'], { timeoutMs: 5000 })
-  if (snapper?.code === 0) {
-    const cfgs = await runTool('snapper', ['--jsonout', 'list-configs'], { timeoutMs: 8000 })
-    const configs = cfgs?.code === 0 ? parseSnapperConfigs(cfgs.stdout) : null
+  if (systemTool('snapper')) {
+    const configs = await snapperConfigs()
     const timer = await runTool('systemctl', ['is-enabled', 'snapper-timeline.timer'], { timeoutMs: 5000 })
     const timeline = timer?.stdout.trim() === 'enabled'
-    if (configs && configs.length) {
-      let last: number | null = null
-      let count: number | null = null
-      for (const c of configs) {
-        const list = await runTool('snapper', ['--jsonout', '-c', c.config, 'list'], { timeoutMs: 10_000 })
-        const parsed = list?.code === 0 ? parseSnapperList(list.stdout, c.config) : null
-        if (parsed) {
-          count = (count ?? 0) + parsed.count
-          if (parsed.last !== null && (last === null || parsed.last > last)) last = parsed.last
-        }
-      }
-      out.push(tool({ id: 'snapper', name: 'Snapper snapshots', state: 'configured', detail: `${configs.map((c) => `${c.config} (${c.subvolume})`).join(', ')}. ${count === null ? 'Reading the snapshots needs an administrator, so how many there are and how old isn’t known.' : `${count} snapshot${count === 1 ? '' : 's'}; ${age(last)}.`} Automatic snapshots ${timeline ? 'are on' : 'are off'}.`, last, automatic: timeline }))
-    } else out.push(tool({ id: 'snapper', name: 'Snapper snapshots', state: 'installed', detail: cfgs?.code === 0 ? 'Installed, but no configuration is set up, so nothing is snapshotted.' : 'Installed. Whether it has a configuration can’t be read without an administrator.', last: null, automatic: null }))
+    if (configs.length)
+      out.push(tool({ id: 'snapper', name: 'Snapper snapshots', state: 'configured', detail: `Set up for ${configs.join(', ')}. Automatic snapshots ${timeline ? 'are on' : 'are off'}. How many there are and how old only an administrator can read: Restore points → Show them… asks for your password.`, last: null, automatic: timeline }))
+    else out.push(tool({ id: 'snapper', name: 'Snapper snapshots', state: 'installed', detail: 'Installed, but no configuration is set up, so nothing is snapshotted.', last: null, automatic: null }))
   }
   const timeshift = await runTool('timeshift', ['--version'], { timeoutMs: 5000 })
   const tsConfig = await read('/etc/timeshift/timeshift.json')
@@ -138,10 +112,8 @@ async function windows(): Promise<BackupTool[]> {
  * (root, of /) and the administrator helper of an installed rpm or deb. */
 export async function restorePointsUnavailable(): Promise<string | null> {
   if (process.platform !== 'linux') return 'Restore points are snapper snapshots, on Linux.'
-  const cfgs = await runTool('snapper', ['--jsonout', 'list-configs'], { timeoutMs: 8000 })
-  if (!cfgs) return 'snapper isn’t installed, so restore points can’t be made from here.'
-  const configs = cfgs.code === 0 ? parseSnapperConfigs(cfgs.stdout) : null
-  if (configs && !configs.some((c) => c.config === 'root' && c.subvolume === '/')) return 'snapper has no configuration for the system (root, of /), so restore points can’t be made from here.'
+  if (!systemTool('snapper')) return 'snapper isn’t installed, so restore points can’t be made from here.'
+  if (!(await snapperConfigs()).includes('root')) return 'snapper has no configuration for the system (root), so restore points can’t be made from here.'
   const info = await detect()
   return info.install.privileged ? null : info.install.reason
 }

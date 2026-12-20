@@ -8,7 +8,9 @@
 #   scripts/test-gnome-extension-container.sh [fedora release, default 45]
 set -eu
 cd "$(dirname "$0")/.."
-podman run --rm -v "$PWD:/src:ro,z" "registry.fedoraproject.org/fedora:${1:-45}" sh -euc '
+# GNOME Shell loads images through glycin, which sandboxes them with bwrap; under the container's SELinux label that
+# mount is refused and every run filled the host's SELinux troubleshooter with alerts. The container is throwaway.
+podman run --rm --security-opt label=disable -v "$PWD:/src:ro" "registry.fedoraproject.org/fedora:${1:-45}" sh -euc '
   quiet() { "$@" > /tmp/step.log 2>&1 || { tail -25 /tmp/step.log; exit 1; }; }
   quiet dnf install -y gnome-shell dbus-daemon python3-gobject mesa-dri-drivers util-linux
   echo "     $(rpm -q gnome-shell)"
