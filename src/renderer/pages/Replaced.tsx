@@ -34,7 +34,8 @@ export function ReplacedCard() {
     else setResult({ ok: false, text: r.message })
   }
 
-  if (!data || (!data.firewallGui && !data.desktopStudio)) return null
+  // kept while a result is shown, so the last removal still says it was done
+  if (!data || (!data.firewallGui && !data.desktopStudio && !result)) return null
   const fw = data.firewallGui
   const ds = data.desktopStudio
   return (

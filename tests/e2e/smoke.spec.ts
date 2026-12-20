@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { launch, quit, stubSaveDialog, tempDir } from './helpers'
 
@@ -465,6 +465,61 @@ test('desktop: window rules added, refused when wrong, switched off, reordered a
   await card.getByRole('button', { name: 'Remove rule 1' }).click()
   await expect(card).toContainText('No rules yet')
   expect(stored()).toEqual([])
+  await quit(app)
+})
+
+test('desktop: Desktop Studio removed from Settings; the desktop data kept in Simple Manager’s folders, its files in the Trash', async () => {
+  test.skip(!process.env.SM_PRIVATE_DESKTOP, 'moves files to the Trash: scripts/test-desktop-settings.sh runs it with a throwaway home and no user service manager')
+  const config = process.env.XDG_CONFIG_HOME!
+  const data = process.env.XDG_DATA_HOME!
+  const home = process.env.HOME!
+  for (const kind of [config, data]) rmSync(path.join(kind, 'simple-manager-desktop'), { recursive: true, force: true })
+  const put = (file: string, text: string) => (mkdirSync(path.dirname(file), { recursive: true }), writeFileSync(file, text))
+  // a stand-in Desktop Studio install: its data, a CLIVE model, its extension copy, launcher, unit and links
+  put(path.join(config, 'desktop-studio', 'config.json'), JSON.stringify({ version: 5, widgets: [{ type: 'clock', id: 'kept-clock', x: 12, y: 34 }] }))
+  put(path.join(config, 'desktop-studio', 'desktop-icons.css'), '/* icon look */\n')
+  put(path.join(config, 'desktop-studio', 'profiles', 'mine.json'), '{}')
+  put(path.join(data, 'desktop-studio', 'todos.json'), '[{"text":"keep me"}]')
+  put(path.join(data, 'desktop-studio', 'state', 'weather.json'), '{}')
+  put(path.join(data, 'desktop-studio', 'clive-venv', 'model.bin'), 'big')
+  put(path.join(data, 'desktop-studio', 'bin', 'desktop-studio'), '#!/bin/sh\n')
+  put(path.join(data, 'gnome-shell', 'extensions', 'desktop-studio@jrf.local', 'metadata.json'), '{}')
+  put(path.join(data, 'applications', 'org.jrf.DesktopStudio.desktop'), '[Desktop Entry]\nType=Application\nName=Desktop Studio\nExec=/usr/bin/true\n')
+  put(path.join(config, 'systemd', 'user', 'desktop-studiod.service'), '[Service]\nExecStart=/usr/bin/true\n')
+  const bin = path.join(home, '.local', 'bin')
+  mkdirSync(bin, { recursive: true })
+  rmSync(path.join(bin, 'desktop-studio'), { force: true })
+  rmSync(path.join(bin, 'desktop-studio-mine'), { force: true })
+  symlinkSync(path.join(data, 'desktop-studio', 'bin', 'desktop-studio'), path.join(bin, 'desktop-studio'))
+  symlinkSync('/usr/bin/true', path.join(bin, 'desktop-studio-mine')) // not Desktop Studio's: stays
+  const css = path.join(config, 'gtk-4.0', 'gtk.css')
+  put(css, `/* Desktop Forge desktop-icon styles: begin */\n@import url("file://${config}/desktop-studio/desktop-icons.css");\n/* Desktop Forge desktop-icon styles: end */\n`)
+
+  const { app, page } = await launch()
+  await nav(page, 'Settings').click()
+  const card = page.getByRole('region', { name: 'Apps Simple Manager replaced' })
+  await card.getByText('What goes to the Trash').click()
+  await expect(card).toContainText(path.join(bin, 'desktop-studio'))
+  await expect(card).not.toContainText('desktop-studio-mine')
+  await card.getByRole('button', { name: 'Remove Desktop Studio’s files…' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click()
+  await expect(page.getByText('its files are in the Trash')).toBeVisible({ timeout: 30_000 })
+  // kept: only the named files, in Simple Manager's folders
+  expect(JSON.parse(readFileSync(path.join(config, 'simple-manager-desktop', 'config.json'), 'utf8')).widgets[0].id).toBe('kept-clock')
+  expect(readFileSync(path.join(data, 'simple-manager-desktop', 'todos.json'), 'utf8')).toContain('keep me')
+  expect(existsSync(path.join(config, 'simple-manager-desktop', 'profiles', 'mine.json'))).toBe(true)
+  expect(existsSync(path.join(data, 'simple-manager-desktop', 'state', 'weather.json'))).toBe(true)
+  expect(existsSync(path.join(data, 'simple-manager-desktop', 'clive-venv'))).toBe(false)
+  expect(readFileSync(css, 'utf8')).toContain(`file://${config}/simple-manager-desktop/desktop-icons.css`)
+  // gone to the Trash, not deleted
+  for (const f of [path.join(data, 'desktop-studio'), path.join(config, 'desktop-studio'), path.join(data, 'gnome-shell', 'extensions', 'desktop-studio@jrf.local'), path.join(config, 'systemd', 'user', 'desktop-studiod.service'), path.join(bin, 'desktop-studio')])
+    expect(existsSync(f), f).toBe(false)
+  expect(readlinkSync(path.join(bin, 'desktop-studio-mine'))).toBe('/usr/bin/true')
+  expect(readdirSync(path.join(data, 'Trash', 'files'))).toEqual(expect.arrayContaining(['desktop-studio', 'desktop-studiod.service', 'desktop-studio@jrf.local']))
+  // nothing of it is offered any more
+  await expect(card.getByRole('button', { name: 'Remove Desktop Studio’s files…' })).toHaveCount(0)
+  const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag22aa']).setLegacyMode().analyze()
+  expect(axe.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([])
   await quit(app)
 })
 
