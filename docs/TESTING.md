@@ -111,6 +111,10 @@ Anything that changes the firewall, DNS, packages, encryption, boot settings or 
 | 2026-12-20 | Real update: published 0.7.2 AppImage (hash checked against its signed `release-meta.json`) → 0.8.0 from GitHub | pass |
 | 2026-12-20 | v0.9.0 checks: typecheck, unit 243, Python 195, full e2e 50 passed and 18 skipped, private-session desktop tests 12 passed on the dev build and on the packaged build, containers (helper protocol 4 with a stand-in snapper, hardening, ClamAV, headless GNOME Shell), update rehearsal 4/4, `npm audit --omit=dev` 0, `scripts/audit-native.sh` (the two allowed advisories only) | pass. The first tag run was cancelled: the packages left out two new sidecar modules (desktop icons, unused runtimes). The desktop tests had run on the dev build only; the packaging filter is now `*.py` and CI's clean installs check every import |
 | 2026-12-20 | Idle cost of the open window, packaged build under Xvfb (`SM_MEASURE=60`): Overview 0.5% of one core, Performance 3.7%, Applications 0.0%, Storage 0.0%; 334–360 MB PSS, 7 processes | measured once; processes started during a sample aren't counted |
+| 2026-12-20 | The intermittent `automatic updates…` e2e at 0.9.0 | 10 of 10 repeats passed (about 20 s each), and the full run; cause of the earlier failures not found |
+| 2026-12-20 | v0.9.0 release: CI on the moved tag (all five systems; the clean installs now check every sidecar import), `sign-release.sh` | pass: provenance verified for 21 files, published as a pre-release |
+| 2026-12-20 | Lifecycle, `scripts/test-lifecycle-container.sh`: the published 0.7.2 rpm and deb, upgraded to the 0.9.0 draft's, the helper deleted and reinstalled, then uninstalled, in Fedora 45 and Debian 13 containers | pass: protocol 4 helper and the new sidecar modules after the upgrade; the helper back root-owned; app, helper, policy and widget service gone after uninstalling; a user's settings and desktop data untouched |
+| 2026-12-20 | Real update: published 0.8.0 AppImage (hash checked against its signed `release-meta.json`) → 0.9.0 from GitHub | pass |
 
 ## Desktop service and package checks
 

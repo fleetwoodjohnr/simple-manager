@@ -48,8 +48,8 @@ Each row requires implementation, regression tests, integration evidence and use
 | M8.19 | Per-engine scope, exclusions and limits | Partial, separate cleanup and malware exclusions; the malware per-file limit is a setting and folders are scanned 64 deep (0.9.0, unit and the ClamAV container) |
 | M8.20 | Least privilege, IPC, redaction and local processing | Partial, gate every action |
 | M9.1 | Capability and platform matrix | Partial, real hardware required |
-| M9.2 | Install, upgrade, repair, uninstall | Partial, Arch and platform lifecycle tests |
-| M9.3 | Signed GitHub updates and migrations | Partial, flake, macOS signing and rollback |
+| M9.2 | Install, upgrade, repair, uninstall | Partial: rpm and deb lifecycle (0.7.2 → 0.9.0, reinstall, uninstall keeps your data) in Fedora 45 and Debian 13 containers (`scripts/test-lifecycle-container.sh`, 2026-12-20). No Arch package (electron-builder's pacman target needs its own dependency list and self-update support); Windows and macOS uninstall not tested |
+| M9.3 | Signed GitHub updates and migrations | Partial: real AppImage updates 0.7.2 → 0.8.0 and 0.8.0 → 0.9.0 from GitHub; the intermittent e2e passes 11 of 11 at 0.9.0 (cause unknown). macOS signing and rollback not done |
 | M9.4 | Performance budgets and regression checks | Partial, preliminary baseline above; idle cost of the open window measured 2026-12-20 (`SM_MEASURE=60`, `tests/e2e/measure.spec.ts`, packaged, Xvfb, Ryzen 3 3200U): 0.5% of one core on Overview, 3.7% on Performance's live figures, 0.0% on Applications and Storage; 334–360 MB PSS over 7 processes. Closing the window quits the app; the widget service is measured on the Performance page. No budgets set yet, no real-GPU or battery figures |
 | M9.5 | Adversarial safety tests | Partial, block release on critical issues |
 | M9.6 | Compatibility evidence | Partial, record exact versions and coverage |
