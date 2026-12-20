@@ -25,6 +25,8 @@ describe('ClamAV scan integrity', () => {
     expect(args).toContain('--follow-file-symlinks=0')
     expect(args).toContain('--follow-dir-symlinks=0')
     expect(args.join(' ')).not.toMatch(/--(move|copy|remove|database)/)
+    expect(args).toEqual(expect.arrayContaining(['--max-filesize=100M', '--max-scansize=400M', '--max-dir-recursion=64']))
+    expect(scanArgs(['/a'], [], 2000)).toEqual(expect.arrayContaining(['--max-filesize=2000M', '--max-scansize=8000M']))
   })
   it('refuses mismatched status, forged lines, missing summary and partial scans', () => {
     for (const s of [

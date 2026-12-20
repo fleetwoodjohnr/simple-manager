@@ -26,7 +26,7 @@ export function parseEngine(version: string | null): MalwareEngine {
 const literal = (p: string) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 /** `excluded`: folders skipped, each matched as a whole path (clamscan takes a pattern; the path is escaped). */
-export function scanArgs(targets: string[], excluded: string[] = []): string[] {
+export function scanArgs(targets: string[], excluded: string[] = [], maxFileMB = 100): string[] {
   const ok = (t: string) => path.isAbsolute(t) && !/[\x00-\x1f]/.test(t)
   if (!targets.length || targets.length > 32 || !targets.every(ok) || excluded.length > 200 || !excluded.every(ok)) throw new Error('Invalid scan scope')
   return [
@@ -35,8 +35,9 @@ export function scanArgs(targets: string[], excluded: string[] = []): string[] {
     '--cross-fs=no',
     '--follow-dir-symlinks=0',
     '--follow-file-symlinks=0',
-    '--max-filesize=100M',
-    '--max-scansize=400M',
+    `--max-filesize=${maxFileMB}M`,
+    `--max-scansize=${Math.max(400, maxFileMB * 4)}M`,
+    '--max-dir-recursion=64', // clamscan's default of 15 leaves deeper folders unscanned
     '--alert-exceeds-max=yes',
     ...excluded.map((x) => `--exclude-dir=^${literal(x.replace(/\/+$/, ''))}(/|$)`),
     '--',
@@ -154,9 +155,9 @@ export class ClamReport {
   }
 }
 
-export function launchClam(engine: string, env: NodeJS.ProcessEnv, report: ClamReport) {
+export function launchClam(engine: string, env: NodeJS.ProcessEnv, report: ClamReport, maxFileMB = 100) {
   if (!path.isAbsolute(engine)) throw new Error('Invalid scanner')
-  const child = spawn(engine, scanArgs(report.state.targets, report.state.excluded), { env, shell: false, stdio: ['ignore', 'pipe', 'pipe'] })
+  const child = spawn(engine, scanArgs(report.state.targets, report.state.excluded, maxFileMB), { env, shell: false, stdio: ['ignore', 'pipe', 'pipe'] })
   let stopped = false
   let timedOut = false
   let escalation: NodeJS.Timeout | undefined

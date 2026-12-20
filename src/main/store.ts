@@ -61,6 +61,8 @@ export async function getSettings(): Promise<Settings> {
   return settingsCache
 }
 
+export const MAX_FILE_MB = [25, 100, 400, 2000]
+
 /** Keeps only known keys whose value has the default's type; anything else is dropped. */
 export function sanitizeSettings(patch: unknown, base: Settings): Settings {
   const next: Settings = { ...base }
@@ -73,6 +75,7 @@ export function sanitizeSettings(patch: unknown, base: Settings): Settings {
     const ok = Array.isArray(expected) ? Array.isArray(value) && value.every((v) => typeof v === 'string') : typeof value === typeof expected
     if (!ok || (allowed[key] && !allowed[key]!.includes(value))) continue
     if (key === 'uiScale' && !(typeof value === 'number' && value >= 0.75 && value <= 2)) continue
+    if (key === 'malwareMaxFileMB' && !MAX_FILE_MB.includes(value as number)) continue
     if ((key === 'autoFrom' || key === 'autoTo') && !(Number.isInteger(value) && (value as number) >= -1 && (value as number) <= 23)) continue
     // Exclusions: absolute paths only, no control characters, a bounded list (each is checked again where it's used)
     if ((key === 'cleanupExclude' || key === 'malwareExclude') && !((value as string[]).length <= 200 && (value as string[]).every((p) => path.isAbsolute(p) && p.length <= 4096 && !/[\x00-\x1f]/.test(p)))) continue

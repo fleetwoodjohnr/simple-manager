@@ -40,6 +40,8 @@ export interface Settings {
   autoCleanup: boolean
   /** Folders malware scans skip (absolute paths). Every one is a place a threat could hide unseen. */
   malwareExclude: string[]
+  /** Malware scans skip files larger than this (MB), and say how many they skipped. */
+  malwareMaxFileMB: number
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -65,7 +67,8 @@ export const DEFAULT_SETTINGS: Settings = {
   ignoredFindings: [],
   cleanupExclude: [],
   autoCleanup: false,
-  malwareExclude: []
+  malwareExclude: [],
+  malwareMaxFileMB: 100
 }
 
 /** The status vocabulary used everywhere (spec §5). No numeric health scores. */
