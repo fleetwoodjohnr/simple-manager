@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ClamReport, parseEngine, scanArgs } from '../../src/main/clamav'
+import { ClamReport, clamSupport, parseEngine, scanArgs } from '../../src/main/clamav'
 
 const engine = parseEngine('ClamAV 1.4.7/28189/Fri Nov 20 06:29:13 2026')
 function report(lines: string[], count = 0) {
@@ -57,5 +57,12 @@ describe('ClamAV scan integrity', () => {
     }
     expect(report(['/fixture: OK']).finish(0, false).phase).toBe('completed')
     expect(report(['ERROR: Permission denied']).finish(0, false).phase).toBe('incomplete')
+  })
+})
+
+describe('ClamAV support, as its end-of-life policy states it', () => {
+  it('1.4 is the long-term release; other lines get no claim', () => {
+    expect(clamSupport('1.4.7')).toMatch(/long-term release: it gets fixes until August 2027/)
+    for (const v of ['1.5.5', '1.0.9', '1.40.0', null]) expect(clamSupport(v)).toBeNull()
   })
 })

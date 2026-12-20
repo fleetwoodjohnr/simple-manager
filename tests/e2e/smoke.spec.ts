@@ -1626,6 +1626,9 @@ test('malware scanner: reads engine capability and offers no action when missing
   const card = page.getByRole('region',{name:'Scanning engine'})
   await expect(card).toContainText(engine.unavailable || 'ClamAV ' + engine.version, {timeout:40000})
   await expect(page.getByRole('button',{name:/Quick scan/})).toHaveCount(engine.unavailable ? 0 : 1)
+  // Which copy runs, said plainly: Fedora's 1.4 is ClamAV's long-term release; a clamav.net build in /usr/local is used first
+  if (existsSync('/usr/local/bin/clamscan')) await expect(card.getByRole('list',{name:'Which ClamAV'})).toContainText('/usr/local/bin/clamscan: ClamAV’s own build')
+  else if (engine.version?.startsWith('1.4.') && existsSync('/usr/bin/rpm')) await expect(card.getByRole('list',{name:'Which ClamAV'})).toContainText(/\/usr\/bin\/clamscan: from your system’s package clamav-1\.4.*long-term release: it gets fixes until August 2027/s)
   expect(await page.evaluate(() => window.simpleManager.malwareStatus())).toBeNull()
   const axe = await new AxeBuilder({page}).setLegacyMode(true).withTags(['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']).analyze()
   expect(axe.violations.map(v=>v.id)).toEqual([])
@@ -1636,7 +1639,7 @@ test('malware scanner: scope and cancellation with stand-in IPC, no disk scan', 
   const { app, page } = await launch()
   await app.evaluate(({ipcMain})=>{
     for(const channel of ['engine','status','start','cancel'])ipcMain.removeHandler('malware:'+channel)
-    const engine = { version:'test fixture',definitions:'fixture',built:Date.now(),unavailable:null }
+    const engine = { version:'test fixture',definitions:'fixture',built:Date.now(),unavailable:null,updates:null,about:[] }
     let phase='idle'
     const state=()=>phase==='idle' ? null : {phase,engine,scope:'quick',message:phase==='running'?'Scanning fixture':'Scan cancelled.',targets:['/fixture'],skippedTargets:[],excluded:[],started:Date.now(),finished:null,alerts:[],files:0,reported:null,skipped:0,errors:0,warnings:0}
     ipcMain.handle('malware:engine',()=>engine)
@@ -1665,7 +1668,7 @@ test('malware scanner: a flagged file quarantined after review, then restored wi
     const g = globalThis as unknown as { sm: { calls: string[]; held: unknown[]; alerts: unknown[] } }
     const file = '/home/test/Downloads/flagged.exe'
     g.sm = { calls: [], held: [], alerts: [{ file, name: 'Test.Harmless', kind: 'signature' }] }
-    const engine = { version: '1.4.7', definitions: '28189', built: Date.now(), unavailable: null, updates: 'off' }
+    const engine = { version: '1.4.7', definitions: '28189', built: Date.now(), unavailable: null, updates: 'off', about: [] }
     ipcMain.handle('malware:engine', () => engine)
     ipcMain.handle('malware:status', () => ({ phase: 'completed', engine, scope: 'folder', message: 'ClamAV returned alerts.', targets: ['/home/test/Downloads'], skippedTargets: [], excluded: [], started: Date.now() - 5000, finished: Date.now(), alerts: g.sm.alerts, files: 3, reported: 1, skipped: 0, errors: 0, warnings: 0 }))
     ipcMain.handle('quarantine:list', () => g.sm.held)

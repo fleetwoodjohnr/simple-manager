@@ -801,6 +801,9 @@ export interface MalwareEngine {
   unavailable: string | null
   /** Whether FreshClam's service keeps the definitions current (Linux); null when it couldn't be told. */
   updates: 'on' | 'off' | null
+  /** Which copy runs and what it is, in plain words: where it came from, who updates it, its settings and
+   * definitions folder, and any other copy found (not used). */
+  about: string[]
 }
 export interface MalwareScan {
   scope: MalwareScope

@@ -12,6 +12,7 @@ export function parseEngine(version: string | null): MalwareEngine {
     definitions: match?.[2] ?? null,
     built,
     updates: null,
+    about: [],
     unavailable:
       version === null
         ? 'ClamAV was not found. Install ClamAV from a trusted package source and initialize its definitions with FreshClam.'
@@ -22,6 +23,11 @@ export function parseEngine(version: string | null): MalwareEngine {
             : null
   }
 }
+
+/** ClamAV's support for a release line, from its end-of-life policy (docs.clamav.net/faq/faq-eol.html, read
+ * 2026-12-20). Only what that page says; other lines get nothing. */
+export const clamSupport = (version: string | null): string | null =>
+  /^1\.4\./.test(version ?? '') ? 'ClamAV’s long-term release: it gets fixes until August 2027, and definitions until August 2028' : null
 
 const literal = (p: string) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 

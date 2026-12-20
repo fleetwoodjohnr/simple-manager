@@ -52,6 +52,11 @@ function inDirs(name: string, dirs: string[]): string | null {
 /** A program in an administrator-controlled folder, or null. */
 export const systemTool = (name: string) => inDirs(name, SYSTEM_DIRS)
 
+/** ClamAV's own builds (clamav.net's rpm, deb and pkg) install into /usr/local: one there was put there on purpose, so
+ * its clamscan runs before the distribution's. */
+export const CISCO_CLAMSCAN = '/usr/local/bin/clamscan'
+export const scanner = () => (process.platform === 'linux' || process.platform === 'darwin' ? (inDirs('clamscan', ['/usr/local/bin']) ?? systemTool('clamscan')) : null)
+
 /** A program in the system folders first, then the user's own tool folders. */
 export function anyTool(name: string): { path: string; scope: 'system' | 'user' } | null {
   const sys = systemTool(name)

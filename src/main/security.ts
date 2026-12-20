@@ -2,14 +2,14 @@
 // come from facts any user can read. What couldn't be checked is listed, never shown as a pass. Fix Now covers what the
 // reused rules can fix (through firewalld's own D-Bus API and polkit) and your own desktop settings; every fix can be
 // undone, and one that could cut a connection into this computer reverts by itself unless kept.
-import { parseEngine } from './clamav'
+import { clamSupport, parseEngine } from './clamav'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import type { Drive, KevStatus, SecurityFinding, SecurityFix, SecurityOutcome, SecurityReport, Severity, SystemInfo } from '../shared/ipc-types'
 import { firewallFinding, macFinding, secureBootFinding } from '../shared/status'
 import * as activity from './activity'
 import * as changes from './changes'
-import { runTool } from './exec'
+import { run, runTool, scanner } from './exec'
 import * as kev from './kev'
 import { detect } from './platform/detect'
 import { call } from './sidecar'
@@ -690,7 +690,7 @@ export function clamPart(version: string | null, now = Date.now()): Part {
   const v = 'Read from clamscan --version.'
   if (built === null) flag(p, `ClamAV ${engine} (no definitions)`, finding('clamav-outdated', 'warning', 'ClamAV has no definitions', 'ClamAV is installed, but its definitions were never downloaded, so scans find nothing.', v))
   else if (ageDays(built, now) > 7) flag(p, `ClamAV ${engine}`, finding('clamav-outdated', 'warning', `ClamAV’s definitions are ${n(ageDays(built, now), 'day', 'days')} old`, `Its definitions (${definitions}) are from ${day(new Date(built).toISOString())}.`, v))
-  else p.checked.push(`ClamAV ${engine} (definitions of ${day(new Date(built).toISOString())}); it scans only when asked`)
+  else p.checked.push(`ClamAV ${engine} (definitions of ${day(new Date(built).toISOString())}${clamSupport(engine) ? `; ${clamSupport(engine)}` : ''}); it scans only when asked`)
   return p
 }
 
@@ -712,7 +712,8 @@ async function antivirus(info: SystemInfo): Promise<Part> {
     const v = version?.code === 0 ? version.stdout.trim() : ''
     return macPart({ spctl: out(spctl), csrutil: out(csrutil), xprotect: stat && /^[\w.]{1,20}$/.test(v) ? { version: v, modified: stat.mtimeMs } : null })
   }
-  const clam = await runTool('clamscan', ['--version'], { timeoutMs: 30_000 })
+  const file = scanner()
+  const clam = file ? await run(file, ['--version'], { timeoutMs: 30_000 }) : null
   return clamPart(clam ? (clam.code === 0 ? clam.stdout : '') : null)
 }
 

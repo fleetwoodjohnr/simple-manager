@@ -10,7 +10,7 @@ vi.mock('../../src/main/store', () => ({
   atomicWrite: async (f: string, d: string) => void files.set(f, d)
 }))
 const dnf = { out: null as string | null }
-vi.mock('../../src/main/exec', () => ({ packageDb: <T>(fn: () => Promise<T>) => fn(), runTool: async (name: string) => (name === 'dnf5' && dnf.out !== null ? { code: 0, stdout: dnf.out, stderr: '' } : null) }))
+vi.mock('../../src/main/exec', () => ({ scanner: () => null, run: async () => null, packageDb: <T>(fn: () => Promise<T>) => fn(), runTool: async (name: string) => (name === 'dnf5' && dnf.out !== null ? { code: 0, stdout: dnf.out, stderr: '' } : null) }))
 vi.mock('../../src/main/sidecar', () => ({ SidecarError: Error, call: async () => Promise.reject(new Error('no sidecar here')) }))
 vi.mock('../../src/main/activity', () => ({ record: () => {} }))
 vi.mock('../../src/main/platform/detect', () => ({

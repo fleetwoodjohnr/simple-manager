@@ -38,7 +38,7 @@ describe('antivirus status', () => {
   })
 
   it('ClamAV, when it is installed', () => {
-    expect(clamPart('ClamAV 1.4.3/27848/Sat Dec 13 08:24:56 2026\n', NOW).checked[0]).toMatch(/^ClamAV 1\.4\.3 \(definitions of Dec 1[34], 2026\); it scans only when asked$/)
+    expect(clamPart('ClamAV 1.4.3/27848/Sat Dec 13 08:24:56 2026\n', NOW).checked[0]).toMatch(/^ClamAV 1\.4\.3 \(definitions of Dec 1[34], 2026; ClamAV’s long-term release: it gets fixes until August 2027, and definitions until August 2028\); it scans only when asked$/)
     expect(keys(clamPart('ClamAV 1.4.3/27800/Mon Nov 23 08:24:56 2026', NOW))).toEqual(['clamav-outdated warning'])
     expect(clamPart('ClamAV 1.4.3', NOW).findings[0].title).toBe('ClamAV has no definitions')
     expect(clamPart(null, NOW)).toMatchObject({ findings: [], notChecked: ['files for malware: no scanner is installed (ClamAV is optional on Linux)'] })

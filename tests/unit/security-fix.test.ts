@@ -27,7 +27,7 @@ vi.mock('../../src/main/store', () => ({
   atomicWrite: async (f: string, d: string) => void files.set(f, d)
 }))
 vi.mock('../../src/main/activity', () => ({ record: (_m: string, action: string, outcome: string, detail?: string) => void log.push(`${action} | ${outcome} | ${detail ?? ''}`) }))
-vi.mock('../../src/main/exec', () => ({ runTool: async () => null }))
+vi.mock('../../src/main/exec', () => ({ runTool: async () => null, run: async () => null, scanner: () => null }))
 vi.mock('../../src/main/platform/detect', () => ({
   detect: async () => ({
     os: { family: 'linux', immutable: false },
