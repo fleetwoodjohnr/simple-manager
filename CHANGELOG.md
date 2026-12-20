@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased (0.10.0)
+
+- **A change you didn't keep in time is undone even if Simple Manager closes first.** Firewall, DNS and other changes that could cut a connection go back after 60 seconds unless you press Keep. Quitting now undoes them first, and after a crash the next start does.
+- **Desktop profiles on a schedule**: **Schedule…** on a profile switches to it every day at a time you choose (Work at 9:00, Evening at 19:00), as Try and then Keep would. A day missed while the computer was off is skipped. Needs the installed rpm or deb, or the AppImage.
+- **Packages nothing needs** can now be removed from the card: untick any to keep, review, and they go together with one password. Only packages still on the list, and nothing else: if it would take another package, it's refused.
+- **Storage**: each of the largest files has **Open**, **Show in folder** and **Trash…** (checked first: a file that changed since the scan isn't moved, and a program isn't opened from here). A cleanup can be stopped between items.
+- **Troubleshooting** offers the fix in place when it's one safe step: **Unmute**, **Set the volume to 50%**, **Restart the sound system**, **Turn Wi-Fi on**, then checks again.
+- **Widgets**: when the widget service stops with an error, Background services says so, shows what it logged last, and offers **Restart**.
+- **Restore points with Timeshift**, when snapper isn't set up for the system and Timeshift has a backup device. The administrator helper is protocol 5: install 0.10.0's rpm or deb for it.
+- For developers: idle CPU and memory budgets checked in CI; more attack-style tests (emptying the Trash with links in the way, crafted profile files).
+
 ## 0.9.1 — 2026-12-20 (beta)
 
 - **Desktop Icons has its own place in the sidebar**, and opens on a grid of your apps: click one to put it on the desktop. Your own program, and the icons on the desktop now, are below. **Applications** has **Add to desktop** for an app with a menu entry, or an AppImage. In the command palette: “add to desktop”, “desktop shortcut”.
