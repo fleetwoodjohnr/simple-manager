@@ -159,6 +159,25 @@ class DesktopTests(unittest.TestCase):
         self.assertEqual(self.value("windows.corner_radius"), 18, "importing applies nothing")
         for bad in ("not json", "[]", json.dumps({"values": "x"})):
             self.assertIn("error", self.ask("import", text=bad))
+        # crafted files: each refused, or imported with only known settings of the right type, and a plain name
+        before = set(profiles())
+        for text in (json.dumps({"name": "x" * 10_000, "values": {}}), json.dumps({"name": "a\nb\x1b[2J", "values": {}}),
+                     json.dumps({"name": "T1", "values": {"windows.corner_radius": "18; rm -rf ~"}}),
+                     json.dumps({"name": "T2", "values": {"windows.corner_radius": None, "windows.focus_new": "yes"}}),
+                     '{"name": "T3", "values": {"windows.corner_radius": NaN}}', "[" * 5000 + "]" * 5000,
+                     json.dumps({"name": "T4", "values": {"../../x": 1, "__proto__": {"a": 1}, "": 2}}),
+                     json.dumps({"name": ["T5"], "values": {}}), json.dumps({"name": "T6", "values": [1, 2]})):
+            r = self.ask("import", text=text)
+            self.assertIn("error" if "error" in r else "result", r, text[:60])
+        known = {s["id"]: s for s in self.ask("state")["result"]["settings"]}
+        for name, p in profiles().items():
+            if name in before:
+                continue
+            self.assertTrue(len(name) <= 80 and name.isprintable(), name[:40])
+            for key, value in p["values"].items():
+                self.assertIn(key, known)
+                if key == "windows.corner_radius":
+                    self.assertTrue(isinstance(value, int) and 0 <= value <= 100, value)
 
     def test_quitting_undoes_a_preview(self):
         # the signal path needs a PyGObject with GLibUnix.signal_add; the closed input always works
