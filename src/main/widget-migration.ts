@@ -4,12 +4,18 @@ import path from 'node:path'
 import { constants, promises as fs } from 'node:fs'
 import { atomicWrite, userFile } from './store'
 import { runTool } from './exec'
+import { desktopFolder } from './shell-extension'
 import type { DesktopService } from '../shared/ipc-types'
 
 export const manager = 'simple-manager-widgets'
 export const legacy = 'desktop-studiod'
 const journal = () => userFile('widget-service-migration.json')
 type Prior = { version: 1; state: 'started' | 'active'; installed: boolean; running: boolean; enabled: boolean; backup: string }
+
+/** Desktop Studio was removed: its widget service can't be restored any more, so the record of it goes. */
+export async function forget(): Promise<void> {
+  await fs.rm(journal(), { force: true })
+}
 
 export async function previous(): Promise<Prior | null> {
   const text = await fs.readFile(journal(), 'utf8').catch((e) => {
@@ -40,8 +46,9 @@ async function backup() {
   if (data !== path.join(home, '.local/share') || config !== path.join(home, '.config'))
     throw new Error('The packaged service requires the standard user data and configuration locations.')
   const realHome = await fs.realpath(home)
-  for (const base of [config, data]) {
-    const folder = path.join(base, 'desktop-studio')
+  const folders = { config: desktopFolder('config'), data: desktopFolder('data') }
+  for (const folder of [folders.config, folders.data]) {
+    // the service may write only there (ProtectHome=read-only), so it has to exist first
     await fs.mkdir(folder, { mode: 0o700, recursive: true })
     if ((await fs.realpath(folder)) !== path.join(realHome, path.relative(home, folder))) throw new Error('Linked widget directories are unsupported.')
   }
@@ -51,7 +58,7 @@ async function backup() {
     ['desktop.json', 1]
   ] as const) {
     const handle = await fs
-      .open(path.join(config, 'desktop-studio', file), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+      .open(path.join(folders.config, file), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
       .catch((e) => {
         if (e.code === 'ENOENT') return null
         throw e

@@ -6,6 +6,7 @@ import { Loader2 } from 'lucide-react'
 import { build, describe, empty, fromEvent, KEYS, parse, type Combo } from '../../shared/accelerator'
 import type { DesktopChange, DesktopOutcome, DesktopShortcuts, ShortcutCommand, ShortcutItem, Checked } from '../../shared/ipc-types'
 import { Btn, Card, Kbd, Modal, Switch, cx, inputCls } from '../ui'
+import { KeyboardMap } from './KeyboardMap'
 
 type Editing = { item: ShortcutItem } | { command: ShortcutCommand | null } | null
 
@@ -57,6 +58,7 @@ export function ShortcutsPage() {
       {!s.groups.some((g) => g.title === 'Tiling and the desktop') && (
         <p className="mb-3 text-[13px] leading-relaxed text-text-2">The tiling and desktop shortcuts need Simple Manager’s or Desktop Studio’s GNOME extension, which isn’t installed. GNOME’s own are below.</p>
       )}
+      <KeyboardMap data={s} edit={setEditing} />
       {s.groups.map((g) => (
         <Card key={g.title} title={g.title} className="mb-3">
           {g.about && <p className="mb-1 text-[12px] leading-relaxed text-text-2">{g.about}</p>}

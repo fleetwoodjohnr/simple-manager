@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import type { Checked, DesktopOutcome, DesktopOwner, DesktopPage, DesktopRules, DesktopSettings, DesktopShortcuts, DesktopWidgets, PlaceResult } from '../shared/ipc-types'
+import type { Checked, DesktopIcons, DesktopOutcome, DesktopOwner, DesktopPage, DesktopRules, DesktopSettings, DesktopShortcuts, DesktopWidgets, PlaceResult } from '../shared/ipc-types'
 import { net } from 'electron'
 import * as activity from './activity'
 import { runTool } from './exec'
@@ -156,6 +156,13 @@ export function toCall(c: unknown): [method: string, params: Record<string, unkn
   if (r.op === 'revert') return ['desktop.revert', {}, null]
   if (r.op === 'save' && str(r.name, 80)) return ['desktop.save', { name: r.name }, 'Saved the desktop as a profile']
   if (r.op === 'delete' && str(r.profile)) return ['desktop.delete', { profile: r.profile }, 'Deleted a desktop profile']
+  if (r.op === 'duplicate' && str(r.profile) && str(r.name, 80)) return ['desktop.duplicate', { profile: r.profile, name: r.name }, 'Copied a desktop profile']
+  if (r.op === 'rename' && str(r.profile) && str(r.name, 80)) return ['desktop.rename', { profile: r.profile, name: r.name }, 'Renamed a desktop profile']
+  // desktop icons: the sidecar checks each path and name again (launchers.py)
+  if (r.op === 'icon-add-app' && str(r.app, 255)) return ['icons.add_app', { app: r.app }, 'Put an app on the desktop']
+  if (r.op === 'icon-add-own' && str(r.name, 80) && str(r.program, 1024) && str(r.icon, 1024) && typeof r.terminal === 'boolean')
+    return ['icons.add_launcher', { name: r.name, program: r.program, icon: r.icon, terminal: r.terminal }, 'Made a desktop icon for a program']
+  if (r.op === 'icon-remove' && str(r.file, 255)) return ['icons.remove', { file: r.file }, 'Took an icon off the desktop']
   const replace = r.replace === true
   if (r.op === 'shortcut' && str(r.schema, 120) && str(r.key, 80) && str(r.accelerator, 80))
     return ['desktop.shortcut.set', { schema: r.schema, key: r.key, accelerator: r.accelerator, replace }, r.accelerator ? 'Changed a keyboard shortcut' : 'Cleared a keyboard shortcut']
@@ -215,6 +222,64 @@ export async function change(c: unknown): Promise<DesktopOutcome> {
     const message = (e as Error).message
     if (label) activity.record('desktop', label, 'failed', message)
     return { ok: false, message }
+  }
+}
+
+const DING = 'ding@rastersoft.com'
+const pictures = new Map<string, string | null>()
+/** A small PNG or SVG the sidecar found for an app (launchers.py icon_file) as a data: URL, read once. */
+async function picture(file: string | null): Promise<string | null> {
+  if (!file) return null
+  if (!pictures.has(file)) {
+    const data = await readFile(file).catch(() => null)
+    const type = file.endsWith('.svg') ? 'image/svg+xml' : 'image/png'
+    pictures.set(file, data && data.length <= 256 * 1024 ? `data:${type};base64,${data.toString('base64')}` : null)
+  }
+  return pictures.get(file) ?? null
+}
+
+export async function icons(): Promise<Checked<DesktopIcons>> {
+  const reason = await supported()
+  if (reason) return { ok: false, message: reason }
+  try {
+    type Raw = { desktop: string; apps: { id: string; name: string; about: string; icon: string | null }[]; icons: { file: string; name: string; icon: string | null; trusted: boolean }[] }
+    const [raw, info] = await Promise.all([call<Raw>('icons.state', {}, 30_000), runTool('gnome-extensions', ['info', DING], { timeoutMs: 5000 })])
+    const state = info?.code === 0 ? /State:\s*(\S+)/.exec(info.stdout)?.[1] : null
+    return {
+      ok: true,
+      value: {
+        desktop: raw.desktop,
+        apps: await Promise.all(raw.apps.map(async ({ icon, ...a }) => ({ ...a, picture: await picture(icon) }))),
+        icons: await Promise.all(raw.icons.map(async ({ icon, ...a }) => ({ ...a, picture: await picture(icon) }))),
+        ding: state === 'ACTIVE' ? 'on' : state ? 'off' : 'missing'
+      }
+    }
+  } catch (e) {
+    return { ok: false, message: (e as Error).message }
+  }
+}
+
+/** Turns Desktop Icons NG on, the way the Extensions app does (your own list of enabled extensions). */
+export async function dingOn(): Promise<DesktopOutcome> {
+  const [enabledText, disabledText] = await Promise.all([shellSetting('enabled-extensions'), shellSetting('disabled-extensions')])
+  if (enabledText === null) return { ok: false, message: 'GNOME’s settings couldn’t be read.' }
+  const enabled = parseStrv(enabledText)
+  const disabled = parseStrv(disabledText ?? '')
+  const ok = (enabled.includes(DING) || (await setShell('enabled-extensions', [...enabled, DING]))) &&
+    (!disabled.includes(DING) || (await setShell('disabled-extensions', disabled.filter((u) => u !== DING))))
+  activity.record('desktop', 'Turned on Desktop Icons NG', ok ? 'ok' : 'failed')
+  return ok ? { ok: true, problems: [] } : { ok: false, message: 'GNOME’s settings couldn’t be changed.' }
+}
+
+/** Export or import a profile: main chose the file in the system's dialog, the sidecar checks the rest. */
+export async function profileFile(method: 'desktop.export' | 'desktop.import', params: Record<string, unknown>, label: string) {
+  try {
+    const r = await call<{ label: string; name?: string; dropped?: string[]; clamped?: string[] }>(method, params)
+    activity.record('desktop', `${label}: ${r.label}`, 'ok')
+    return { ok: true as const, problems: [], name: r.name, dropped: r.dropped, clamped: r.clamped }
+  } catch (e) {
+    activity.record('desktop', label, 'failed', (e as Error).message)
+    return { ok: false as const, message: (e as Error).message }
   }
 }
 

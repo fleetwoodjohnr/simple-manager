@@ -10,14 +10,27 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 
-export const CONFIG_PATH = GLib.build_filenamev(
-    [GLib.get_user_config_dir(), 'desktop-studio', 'config.json']);
-export const STATE_DIR = GLib.build_filenamev(
-    [GLib.get_user_data_dir(), 'desktop-studio', 'state']);
-export const REMINDERS_PATH = GLib.build_filenamev(
-    [GLib.get_user_data_dir(), 'desktop-studio', 'reminders.json']);
-export const TODOS_PATH = GLib.build_filenamev(
-    [GLib.get_user_data_dir(), 'desktop-studio', 'todos.json']);
+// Simple Manager (local change): Simple Manager's own folder once Desktop Studio's data was moved there, Desktop
+// Studio's while that holds the data. Chosen again each time the desktop parts start, so the app can move the data
+// while they are paused, without a login.
+function folder(base) {
+    const own = GLib.build_filenamev([base, 'simple-manager-desktop']);
+    const shared = GLib.build_filenamev([base, 'desktop-studio']);
+    return GLib.file_test(own, GLib.FileTest.IS_DIR) || !GLib.file_test(shared, GLib.FileTest.IS_DIR) ? own : shared;
+}
+
+export let CONFIG_PATH, DESKTOP_PATH, STATE_DIR, REMINDERS_PATH, TODOS_PATH;
+
+export function resolvePaths() {
+    const config = folder(GLib.get_user_config_dir());
+    const data = folder(GLib.get_user_data_dir());
+    CONFIG_PATH = GLib.build_filenamev([config, 'config.json']);
+    DESKTOP_PATH = GLib.build_filenamev([config, 'desktop.json']);
+    STATE_DIR = GLib.build_filenamev([data, 'state']);
+    REMINDERS_PATH = GLib.build_filenamev([data, 'reminders.json']);
+    TODOS_PATH = GLib.build_filenamev([data, 'todos.json']);
+}
+resolvePaths();
 
 export const TODO_STATUSES = ['todo', 'in_progress', 'blocked', 'done'];
 

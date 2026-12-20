@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Btn, Card, PageHeader, Segmented, Switch } from '../ui'
 import { useApp, updateSettings } from '../app/store'
+import { ReplacedCard } from './Replaced'
 
 function Row({ name, detail, children }: { name: string; detail?: ReactNode; children: ReactNode }) {
   return (
@@ -151,6 +152,8 @@ export function SettingsPage() {
             </>
           )}
         </Card>
+
+        <ReplacedCard />
 
         <Card title="About">
           <p className="text-[13px] leading-relaxed text-text-2">

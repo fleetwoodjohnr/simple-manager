@@ -279,7 +279,7 @@ test('desktop: studio keeps edits local until reviewed and applied', async () =>
 test('desktop: a setting, a preset tried, undone and kept, a saved profile', async () => {
   test.skip(!process.env.SM_PRIVATE_DESKTOP, 'changes GNOME settings: scripts/test-desktop-settings.sh runs it on a private session bus with a throwaway home')
   const gs = (...a: string[]) => execFileSync('gsettings', a, { encoding: 'utf8' }).trim()
-  const stored = () => JSON.parse(readFileSync(path.join(process.env.XDG_CONFIG_HOME!, 'desktop-studio', 'desktop.json'), 'utf8'))
+  const stored = () => JSON.parse(readFileSync(path.join(process.env.XDG_CONFIG_HOME!, 'simple-manager-desktop', 'desktop.json'), 'utf8'))
   gs('set', 'org.gnome.shell', 'enabled-extensions', "['desktop-studio@jrf.local']")
   const { app, page } = await launch()
   await nav(page, 'Desktop & Customization').click()
@@ -318,6 +318,47 @@ test('desktop: a setting, a preset tried, undone and kept, a saved profile', asy
   if (shots) await page.screenshot({ path: path.join(shots, 'desktop-animations.png') })
   const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag22aa']).setLegacyMode().analyze()
   expect(axe.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([])
+  await quit(app)
+})
+
+test('desktop: icons for an app put on the desktop and taken off; a profile copied, renamed and compared', async () => {
+  test.skip(!process.env.SM_PRIVATE_DESKTOP, 'changes GNOME settings: scripts/test-desktop-settings.sh runs it on a private session bus with a throwaway home')
+  const apps = path.join(process.env.XDG_DATA_HOME!, 'applications')
+  mkdirSync(apps, { recursive: true })
+  writeFileSync(path.join(apps, 'sm-e2e-app.desktop'), '[Desktop Entry]\nType=Application\nName=Pebble Notes\nExec=/usr/bin/true\n')
+  const desk = path.join(process.env.HOME!, 'Desktop')
+  const { app, page } = await launch()
+  await nav(page, 'Desktop & Customization').click()
+  await page.getByLabel('Show settings for').selectOption({ label: 'Desktop icons' })
+  await expect(page.getByRole('region', { name: 'Icons don’t show on the desktop yet' })).toContainText('Desktop Icons NG')
+  await page.getByLabel('Find an app').fill('pebble')
+  await page.getByRole('button', { name: 'Add Pebble Notes to the desktop' }).click()
+  await expect(page.getByRole('status', { name: 'Result' })).toHaveText('Pebble Notes is on the desktop.')
+  expect(readFileSync(path.join(desk, 'sm-e2e-app.desktop'), 'utf8')).toContain('Exec=/usr/bin/true')
+  const there = page.getByRole('region', { name: 'On your desktop' })
+  await expect(there).toContainText('Pebble Notes')
+  await expect(page.getByRole('button', { name: 'Add Pebble Notes to the desktop' })).toBeDisabled()
+  if (shots) await page.screenshot({ path: path.join(shots, 'desktop-icons.png') })
+  const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag22aa']).setLegacyMode().analyze()
+  expect(axe.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([])
+  await there.getByRole('button', { name: 'Remove Pebble Notes from the desktop' }).click()
+  await expect(page.getByRole('status', { name: 'Result' })).toHaveText('Pebble Notes is in the Trash.')
+  expect(existsSync(path.join(desk, 'sm-e2e-app.desktop'))).toBe(false)
+
+  await page.getByLabel('Show settings for').selectOption({ label: 'Presets and your profiles' })
+  const presets = page.getByRole('region', { name: 'Presets and your profiles' })
+  await presets.getByRole('button', { name: 'Copy Minimal' }).click()
+  await page.getByLabel('New name').fill('Calm')
+  await page.getByRole('button', { name: 'Copy', exact: true }).click()
+  await presets.getByRole('button', { name: 'Rename Calm' }).click()
+  await page.getByLabel('New name').fill('Calmer')
+  await page.getByRole('button', { name: 'Rename', exact: true }).click()
+  await expect(presets.getByRole('button', { name: 'Compare Calmer' })).toBeVisible()
+  await presets.getByRole('button', { name: 'Compare Calmer' }).click()
+  await expect(page.getByRole('dialog')).toContainText('compared with your desktop now')
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).last().click()
+  await presets.getByRole('button', { name: 'Delete Calmer' }).click()
+  await expect(presets.getByRole('button', { name: 'Delete Calmer' })).toHaveCount(0)
   await quit(app)
 })
 
@@ -383,7 +424,7 @@ test('desktop: keyboard shortcuts set, in clash with another, reset; a command o
 
 test('desktop: window rules added, refused when wrong, switched off, reordered and removed', async () => {
   test.skip(!process.env.SM_PRIVATE_DESKTOP, 'changes GNOME settings: scripts/test-desktop-settings.sh runs it on a private session bus with a throwaway home')
-  const stored = () => JSON.parse(readFileSync(path.join(process.env.XDG_CONFIG_HOME!, 'desktop-studio', 'desktop.json'), 'utf8')).rules.list
+  const stored = () => JSON.parse(readFileSync(path.join(process.env.XDG_CONFIG_HOME!, 'simple-manager-desktop', 'desktop.json'), 'utf8')).rules.list
   const { app, page } = await launch()
   await nav(page, 'Desktop & Customization').click()
   await page.getByLabel('Show settings for').selectOption({ label: 'Window rules' })
@@ -429,7 +470,7 @@ test('desktop: window rules added, refused when wrong, switched off, reordered a
 
 test('desktop: widgets added, set up, given a place, restyled, arranged and removed', async () => {
   test.skip(!process.env.SM_PRIVATE_DESKTOP, 'changes GNOME settings: scripts/test-desktop-settings.sh runs it on a private session bus with a throwaway home')
-  const stored = () => JSON.parse(readFileSync(path.join(process.env.XDG_CONFIG_HOME!, 'desktop-studio', 'config.json'), 'utf8'))
+  const stored = () => JSON.parse(readFileSync(path.join(process.env.XDG_CONFIG_HOME!, 'simple-manager-desktop', 'config.json'), 'utf8'))
   const { app, page } = await launch()
   // the place search never reaches the web in a test
   await app.evaluate(({ ipcMain }) => {

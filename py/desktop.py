@@ -4,6 +4,7 @@ read and written where Desktop Studio keeps them, so both apps see the same desk
 A preset or profile is applied as a preview: it goes back by itself unless kept in time. The timer and the old values
 live here, so closing the page changes nothing, and quitting the app puts them back.
 """
+import os
 import re
 
 from gi.repository import Gio, GLib
@@ -200,6 +201,44 @@ def delete_profile(profile_id):
     if store.get(profile_id).builtin:
         raise ValueError("Built-in presets cannot be deleted.")
     store.delete(profile_id)
+
+
+def duplicate_profile(profile_id, name):
+    customizer, store, session = _get()
+    _no_preview(session)
+    copy = store.duplicate(profile_id, str(name).strip() or None, customizer.default)
+    return {"label": f"Copied {store.get(profile_id).name} as {copy.name}"}
+
+
+def rename_profile(profile_id, name):
+    _customizer, store, session = _get()
+    _no_preview(session)
+    if store.get(profile_id).builtin:
+        raise ValueError("Built-in presets keep their names. Copy one to name your own.")
+    if not str(name).strip():
+        raise ValueError("Give the profile a name.")
+    return {"label": f"Renamed a profile to {store.rename(profile_id, name).name}"}
+
+
+def export_profile(profile_id, path):
+    """Writes a profile to the file the person chose (main asked for it in the system's save dialog)."""
+    customizer, store, _session = _get()
+    if not (isinstance(path, str) and os.path.isabs(path) and path.endswith(".json")):
+        raise ValueError("Choose a .json file to save it in.")
+    store.export(profile_id, path, customizer.default)
+    return {"label": f"Exported {store.get(profile_id).name}"}
+
+
+def import_profile(text):
+    """A profile file someone shared: only registry settings that desktop profiles may hold, each checked against its
+    type and range, become a new profile. Nothing is applied: Try shows it first. Nothing in a file is ever run."""
+    _customizer, store, session = _get()
+    _no_preview(session)
+    if not isinstance(text, str):
+        raise ValueError("That file could not be read")
+    report = store.import_text(text)
+    return {"label": f"Imported {report.profile.name}", "id": report.profile.id, "name": report.profile.name,
+            "dropped": report.dropped[:40], "clamped": report.clamped[:40], "machine": report.machine[:40]}
 
 
 def prepare():

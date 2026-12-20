@@ -644,6 +644,11 @@ export type DesktopChange =
   | { op: 'revert' }
   | { op: 'save'; name: string }
   | { op: 'delete'; profile: string }
+  | { op: 'duplicate'; profile: string; name: string }
+  | { op: 'rename'; profile: string; name: string }
+  | { op: 'icon-add-app'; app: string }
+  | { op: 'icon-add-own'; name: string; program: string; icon: string; terminal: boolean }
+  | { op: 'icon-remove'; file: string }
   /** accelerator '' clears it; with replace false a clash comes back in `clashes` and nothing changes. */
   | { op: 'shortcut'; schema: string; key: string; accelerator: string; replace?: boolean }
   | { op: 'shortcut-reset'; schema: string; key: string }
@@ -661,6 +666,28 @@ export type DesktopChange =
   | { op: 'widget-geometry'; changes: { id:string; before:WidgetRect; after:WidgetRect }[] }
 
 export type DesktopOutcome = { ok: true; problems: string[]; clashes?: string[] } | { ok: false; message: string }
+
+/** Fedora Firewall GUI and Desktop Studio, while anything of theirs is left on this computer (null otherwise). */
+export interface ReplacedApps {
+  firewallGui: {
+    /** Its DNS, local-names, crypto and SSH settings are still its own (Security Center can take them over) */
+    systemSettings: boolean
+    files: string[]
+    /** Its package, to remove through Applications' review */
+    package: { id: string; name: string } | null
+    helperInstalled: boolean
+  } | null
+  desktopStudio: { files: string[]; services: string[]; package: { id: string; name: string } | null } | null
+}
+
+/** Desktop icons: apps that can go on the desktop, and the launchers already there. `picture` is a data: URL or null. */
+export interface DesktopIcons {
+  desktop: string
+  apps: { id: string; name: string; about: string; picture: string | null }[]
+  icons: { file: string; name: string; picture: string | null; trusted: boolean }[]
+  /** Desktop Icons NG, which shows them on GNOME: running, installed but off, or missing */
+  ding: 'on' | 'off' | 'missing'
+}
 
 export interface WidgetField {
   scope: 'widget' | 'provider'
@@ -1359,6 +1386,15 @@ export interface SimpleManagerApi {
   changesList(): Promise<SecurityChange[]>
   desktopServiceAct(id: string, action: 'start' | 'stop' | 'restart' | 'adopt' | 'restore'): Promise<{ ok: true } | { ok: false; message: string }>
   desktopPlaces(query: string): Promise<Checked<PlaceResult[]>>
+  desktopIcons(): Promise<Checked<DesktopIcons>>
+  replacedStatus(): Promise<ReplacedApps>
+  replacedRemoveStudio(): Promise<Checked<string>>
+  replacedRemoveFirewallFiles(): Promise<Checked<string>>
+  /** The system's file dialog: a program for a launcher, or its picture. Null when cancelled. */
+  desktopPick(kind: 'program' | 'picture'): Promise<string | null>
+  desktopDingOn(): Promise<DesktopOutcome>
+  desktopProfileExport(profile: string): Promise<DesktopOutcome>
+  desktopProfileImport(): Promise<DesktopOutcome & { name?: string; dropped?: string[]; clamped?: string[] }>
   firewallNetworkZone(change: NetworkZone): Promise<SecurityOutcome>
   firewallDefaultZone(zone: string): Promise<SecurityOutcome>
   dnsStatus(): Promise<Checked<DnsStatus>>

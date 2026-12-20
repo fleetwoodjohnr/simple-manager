@@ -1,7 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, session, shell, type IpcMainInvokeEvent, type MenuItemConstructorOptions } from 'electron'
 import path from 'node:path'
 import { nativeImage } from 'electron'
-import { lstat } from 'node:fs/promises'
+import { lstat, readFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 import { isSafeExternalUrl } from '../shared/urls'
 import { toCsv } from '../shared/csv'
@@ -17,6 +17,7 @@ import * as checkup from './checkup'
 import * as troubleshoot from './troubleshoot'
 import * as changes from './changes'
 import * as desktop from './desktop'
+import * as replaced from './replaced'
 import * as services from './desktop-services'
 import * as dns from './dns'
 import * as vpn from './vpn'
@@ -200,6 +201,33 @@ function registerIpc() {
   handle('changes:list', () => changes.list())
   handle('desktop:service-act', (_e, id: unknown, action: unknown) => services.act(id, action))
   handle('desktop:places', (_e, q: unknown) => desktop.places(q))
+  handle('desktop:icons', () => desktop.icons())
+  handle('replaced:status', () => replaced.status())
+  handle('replaced:remove-studio', () => replaced.removeDesktopStudio())
+  handle('replaced:remove-firewall-files', () => replaced.removeFirewallGuiFiles())
+  handle('desktop:ding-on', () => desktop.dingOn())
+  handle('desktop:pick', async (_e, kind: unknown) => {
+    if (kind !== 'program' && kind !== 'picture') throw new Error('Invalid request')
+    const choice = await dialog.showOpenDialog(mainWindow!, kind === 'program'
+      ? { title: 'Choose the program, script or AppImage the icon opens', properties: ['openFile'] }
+      : { title: 'Choose a picture for the icon', properties: ['openFile'], filters: [{ name: 'Pictures', extensions: ['png', 'svg', 'jpg', 'jpeg', 'xpm'] }] })
+    return choice.canceled ? null : choice.filePaths[0] ?? null
+  })
+  handle('desktop:profile-export', async (_e, profile: unknown) => {
+    if (typeof profile !== 'string' || !/^[a-z0-9-]{1,40}$/.test(profile)) throw new Error('Invalid request')
+    const res = await dialog.showSaveDialog(mainWindow!, { title: 'Export the desktop profile', defaultPath: 'desktop-profile.json', filters: [{ name: 'Desktop profile', extensions: ['json'] }] })
+    if (res.canceled || !res.filePath) return { ok: false, message: 'Not exported.' }
+    const file = res.filePath.endsWith('.json') ? res.filePath : res.filePath + '.json'
+    return desktop.profileFile('desktop.export', { profile, path: file }, 'Exported a desktop profile')
+  })
+  handle('desktop:profile-import', async () => {
+    const res = await dialog.showOpenDialog(mainWindow!, { title: 'Import a desktop profile', properties: ['openFile'], filters: [{ name: 'Desktop profile', extensions: ['json'] }] })
+    const file = res.canceled ? null : res.filePaths[0]
+    if (!file) return { ok: false, message: 'Nothing imported.' }
+    const st = await lstat(file)
+    if (!st.isFile() || st.size > 256 * 1024) return { ok: false, message: 'Choose a profile file (a small .json file).' }
+    return desktop.profileFile('desktop.import', { text: await readFile(file, 'utf8') }, 'Imported a desktop profile')
+  })
   handle('firewall:networkZone', (_e, c: unknown) => firewall.networkZone(c))
   handle('firewall:defaultZone', (_e, z: unknown) => firewall.defaultZone(z))
   handle('dns:status', () => dns.status())

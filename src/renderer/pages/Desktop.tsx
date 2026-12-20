@@ -8,12 +8,14 @@ import { Control } from './DesktopControl'
 import { Studio } from './Studio'
 import { ShortcutsPage } from './Shortcuts'
 import { WidgetsPage } from './Widgets'
+import { DesktopIconsPage } from './DesktopIcons'
 import { WindowRulesPage } from './WindowRules'
 
 const PRESETS = 'presets'
 const SHORTCUTS = 'shortcuts'
 const RULES = 'window-rules'
 const WIDGETS = 'widgets'
+const ICONS = 'desktop-icons'
 
 export function DesktopPage() {
   const [data, setData] = useState<Data | { error: string } | null>(null)
@@ -31,11 +33,12 @@ export function DesktopPage() {
   }
   useEffect(() => void load(), [])
 
-  async function run(action: () => Promise<DesktopOutcome>, done = '') {
+  async function run(action: () => Promise<DesktopOutcome>, then: string | ((r: DesktopOutcome) => string) = '') {
     setBusy(true)
     try {
       const r = await action()
       const success = r.ok && !r.problems.length
+      const done = typeof then === 'function' ? then(r) : then
       setResult(!r.ok ? { ok: false, text: r.message } : r.problems.length ? { ok: false, text: `Not changed: ${r.problems.join('; ')}` } : done ? { ok: true, text: done } : null)
       return success
     } catch (e) {
@@ -87,6 +90,7 @@ export function DesktopPage() {
             <select className={inputCls} aria-label="Show settings for" value={words ? '' : section} onChange={(e) => (setSection(e.target.value), setSearch(''))}>
               {words && <option value="">Search results</option>}
               <option value={PRESETS}>Presets and your profiles</option>
+              <option value={ICONS}>Desktop icons</option>
               <option value={WIDGETS}>Widgets</option>
               <option value={SHORTCUTS}>Keyboard shortcuts</option>
               <option value={RULES}>Window rules</option>
@@ -105,12 +109,14 @@ export function DesktopPage() {
             <Settings title="Search results" all={s} shown={found} busy={busy} change={change} />
           ) : section === WIDGETS ? (
             <WidgetsPage grid={Number(s.settings.find(x=>x.id==='desktop.grid')?.value??8)} snap={Number(s.settings.find(x=>x.id==='desktop.snap_distance')?.value??12)} />
+          ) : section === ICONS ? (
+            <DesktopIconsPage />
           ) : section === RULES ? (
             <WindowRulesPage />
           ) : section === SHORTCUTS ? (
             <ShortcutsPage />
           ) : section === PRESETS ? (
-            <Profiles settings={s} busy={busy} change={change} />
+            <Profiles settings={s} busy={busy} change={change} run={run} />
           ) : (
             <Settings title={s.sections.find((x) => x.id === section)?.label ?? ''} section={section} all={s} shown={s.settings.filter((x) => x.section === section)} busy={busy} change={change} />
           )}
@@ -184,6 +190,7 @@ function Owner({ owner, busy, adopt }: { owner: DesktopOwner | null; busy: boole
 }
 
 type ChangeFn = (c: DesktopChange, done?: string) => void
+type RunFn = (action: () => Promise<DesktopOutcome>, then?: string | ((r: DesktopOutcome) => string)) => void
 
 /** A preset being tried: keep it, undo it, or let the time run out. */
 function Trying({ settings, busy, change, reload }: { settings: DesktopSettings; busy: boolean; change: ChangeFn; reload: () => Promise<void> }) {
@@ -218,10 +225,48 @@ function Trying({ settings, busy, change, reload }: { settings: DesktopSettings;
   )
 }
 
-function Profiles({ settings, busy, change }: { settings: DesktopSettings; busy: boolean; change: ChangeFn }) {
+function Profiles({ settings, busy, change, run }: { settings: DesktopSettings; busy: boolean; change: ChangeFn; run: RunFn }) {
   const [name, setName] = useState('')
+  const [naming, setNaming] = useState<{ op: 'duplicate' | 'rename'; id: string; name: string } | null>(null)
+  const [comparing, setComparing] = useState<string | null>(null)
+  const compared = settings.profiles.find((p) => p.id === comparing)
+  const label = (v: unknown) => (typeof v === 'boolean' ? (v ? 'On' : 'Off') : Array.isArray(v) ? v.join(', ') || 'None' : String(v))
+  const differs = compared
+    ? settings.settings.filter((x) => x.id in compared.values && JSON.stringify(compared.values[x.id]) !== JSON.stringify(x.value))
+    : []
   return (
     <>
+      <Modal
+        open={!!naming}
+        onOpenChange={(o) => !o && setNaming(null)}
+        title={naming?.op === 'rename' ? 'Rename the profile' : 'Copy the profile'}
+        footer={
+          <>
+            <Btn onClick={() => setNaming(null)}>Cancel</Btn>
+            <Btn variant="primary" disabled={!naming?.name.trim()} onClick={() => naming && (change({ op: naming.op, profile: naming.id, name: naming.name.trim() }, naming.op === 'rename' ? 'Renamed.' : 'Copied.'), setNaming(null))}>
+              {naming?.op === 'rename' ? 'Rename' : 'Copy'}
+            </Btn>
+          </>
+        }
+      >
+        <input className={inputCls} aria-label="New name" maxLength={80} value={naming?.name ?? ''} onChange={(e) => naming && setNaming({ ...naming, name: e.target.value })} />
+      </Modal>
+      <Modal open={!!compared} onOpenChange={(o) => !o && setComparing(null)} title={`${compared?.name ?? ''} compared with your desktop now`} footer={<Btn onClick={() => setComparing(null)}>Close</Btn>}>
+        {differs.length ? (
+          <table className="w-full text-left text-[12.5px]">
+            <thead className="text-text-2">
+              <tr><th className="py-1 font-medium">Setting</th><th className="py-1 font-medium">Now</th><th className="py-1 font-medium">{compared?.name}</th></tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {differs.map((x) => (
+                <tr key={x.id}><td className="py-1 pr-2">{x.label}</td><td className="py-1 pr-2">{label(x.value)}</td><td className="py-1">{label(compared?.values[x.id])}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <p className="text-[13px] text-text-2">Trying it would change nothing: your desktop already matches it.</p>
+        )}
+      </Modal>
       <Card title="Presets and your profiles">
         <ul className="divide-y divide-border">
           {settings.profiles.map((p) => (
@@ -233,6 +278,20 @@ function Profiles({ settings, busy, change }: { settings: DesktopSettings; busy:
                 <p className="text-[12px] leading-relaxed text-text-2">{p.description || 'Saved by you.'}</p>
               </div>
               <div className="flex shrink-0 gap-2">
+                <Btn size="sm" disabled={busy} aria-label={`Compare ${p.name}`} onClick={() => setComparing(p.id)}>
+                  Compare
+                </Btn>
+                <Btn size="sm" disabled={busy || !!settings.pending} aria-label={`Copy ${p.name}`} onClick={() => setNaming({ op: 'duplicate', id: p.id, name: `${p.name} (copy)` })}>
+                  Copy
+                </Btn>
+                {!p.builtin && (
+                  <Btn size="sm" disabled={busy || !!settings.pending} aria-label={`Rename ${p.name}`} onClick={() => setNaming({ op: 'rename', id: p.id, name: p.name })}>
+                    Rename
+                  </Btn>
+                )}
+                <Btn size="sm" disabled={busy} aria-label={`Export ${p.name}`} onClick={() => run(() => window.simpleManager.desktopProfileExport(p.id), `${p.name} exported.`)}>
+                  Export…
+                </Btn>
                 {!p.builtin && (
                   <Btn size="sm" disabled={busy || !!settings.pending} aria-label={`Delete ${p.name}`} onClick={() => change({ op: 'delete', profile: p.id }, `${p.name} deleted.`)}>
                     Delete
@@ -261,7 +320,20 @@ function Profiles({ settings, busy, change }: { settings: DesktopSettings; busy:
           <Btn type="submit" disabled={busy || !name.trim() || !!settings.pending}>
             Save
           </Btn>
+          <Btn type="button" disabled={busy || !!settings.pending} onClick={() => {
+            let note = ''
+            run(async () => {
+              const r = await window.simpleManager.desktopProfileImport()
+              const left = r.ok ? (r.dropped?.length ?? 0) : 0
+              const fitted = r.ok ? (r.clamped?.length ?? 0) : 0
+              note = `Imported ${r.ok ? r.name : ''}.${left ? ` ${left} setting${left === 1 ? '' : 's'} Simple Manager doesn’t know ${left === 1 ? 'was' : 'were'} left out.` : ''}${fitted ? ` ${fitted} ${fitted === 1 ? 'was' : 'were'} brought into the allowed range.` : ''} Try it to see it.`
+              return r
+            }, () => note)
+          }}>
+            Import…
+          </Btn>
         </form>
+        <p className="mt-2 text-[12px] leading-relaxed text-text-2">An imported profile is only a list of desktop settings, each checked against what it may be. Nothing in it runs, and nothing changes until you try it.</p>
       </Card>
     </>
   )

@@ -121,6 +121,20 @@ JSON
   parts_are "Desktop Studio runs as before" "false,0,0,true,false"
   extensions "$ours"
   expect "shield still there" "true"
+  # The folder Simple Manager owns once the data was moved there (Settings, Apps Simple Manager replaced): chosen
+  # again each time the desktop parts start, so a pause and resume is enough, without a login
+  as_tester touch $asked/desktop
+  parts_are "adopted again: one widget from the Desktop Studio folder" "true,1,0,false,false"
+  as_tester rm $asked/desktop
+  parts_are "paused for the move" "false,0,0,false,false"
+  as_tester mkdir -p /home/tester/.config/simple-manager-desktop
+  as_tester sh -c "cat > /home/tester/.config/simple-manager-desktop/config.json" <<JSON
+{"version": 5, "widgets": [{"id": "c1", "type": "clock", "enabled": true, "monitor": 0, "x": 40, "y": 40, "width": 320, "height": 200}, {"id": "c2", "type": "clock", "enabled": true, "monitor": 0, "x": 400, "y": 40, "width": 320, "height": 200}]}
+JSON
+  as_tester touch $asked/desktop
+  parts_are "resumed: its own folder, with two widgets" "true,2,0,false,false"
+  as_tester rm $asked/desktop
+  parts_are "given back again" "false,0,0,false,false"
 
   as_tester gsettings set org.gnome.shell enabled-extensions "[\"sm-test-unsafe@test\"]"
   expect "turned off: the indicator is removed" ""

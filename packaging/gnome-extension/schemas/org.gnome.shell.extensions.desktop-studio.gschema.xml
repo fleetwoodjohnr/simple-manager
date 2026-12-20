@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Keyboard shortcuts for Desktop Studio. Everything else the extension
-     reads comes from ~/.config/desktop-studio; Shell's keybinding API only
+     reads comes from ~/.config/simple-manager-desktop (desktop-studio before the move); Shell's keybinding API only
      takes GSettings keys, so these live here. All start unassigned. -->
 <schemalist gettext-domain="desktop-studio">
   <schema id="org.gnome.shell.extensions.desktop-studio" path="/org/gnome/shell/extensions/desktop-forge/">

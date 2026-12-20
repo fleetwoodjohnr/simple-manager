@@ -15,7 +15,7 @@ NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
 ProtectHome=read-only
-ReadWritePaths=%h/.local/share/desktop-studio
+ReadWritePaths=-%h/.local/share/desktop-studio -%h/.local/share/simple-manager-desktop
 
 [Install]
 WantedBy=graphical-session.target

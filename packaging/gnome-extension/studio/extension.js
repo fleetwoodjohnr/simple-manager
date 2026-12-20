@@ -27,7 +27,7 @@ import {
     workAreaForEntry,
 } from './geometry.js';
 import {avoidOverlap, displayPlacement} from './layoutLogic.js';
-import {CONFIG_PATH, STATE_DIR, isOwnWrite, readJson, watchJson, writeJson} from './store.js';
+import {CONFIG_PATH, STATE_DIR, isOwnWrite, readJson, resolvePaths, watchJson, writeJson} from './store.js';
 import {TerminalHost} from './terminalHost.js';
 import {systemIsDark} from './themeLogic.js';
 import {newsOptions, rectanglesOverlap, widgetLayer} from './widgetLogic.js';
@@ -111,6 +111,7 @@ const SAVE_DELAY_MS = 300;
 
 export default class DesktopStudioExtension extends Extension {
     enable() {
+        resolvePaths();
         this._sessionActive = false;
         this._sessionStartId = 0;
         this._wasLocked = false;

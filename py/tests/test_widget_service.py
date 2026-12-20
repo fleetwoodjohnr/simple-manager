@@ -20,7 +20,7 @@ class WidgetService(unittest.TestCase):
         background = source and source.lookup("org.gnome.desktop.background", True)
         with tempfile.TemporaryDirectory() as tmp, socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as notify:
             home = Path(tmp)
-            directory = home / ".config/desktop-studio"
+            directory = home / ".config/simple-manager-desktop"
             directory.mkdir(parents=True)
             picture = home / "example.png"
             picture.touch()
@@ -38,7 +38,7 @@ class WidgetService(unittest.TestCase):
                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as worker:
                 try:
                     self.assertEqual(notify.recv(256), b"READY=1")
-                    state = home / ".local/share/desktop-studio/state"
+                    state = home / ".local/share/simple-manager-desktop/state"
                     system = state / "system.json"
                     slide = state / "slideshow.json"
                     for _ in range(60):

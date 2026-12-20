@@ -1,9 +1,6 @@
 import GLib from 'gi://GLib';
 
-import {readJson, watchJson} from './store.js';
-
-export const DESKTOP_PATH = GLib.build_filenamev(
-    [GLib.get_user_config_dir(), 'desktop-studio', 'desktop.json']);
+import {DESKTOP_PATH, readJson, watchJson} from './store.js';
 
 const RELOAD_DELAY_MS = 80;
 

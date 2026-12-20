@@ -61,7 +61,7 @@ class DesktopTests(unittest.TestCase):
         return next(s["value"] for s in self.ask("state")["result"]["settings"] if s["id"] == setting_id)
 
     def stored(self):
-        with open(self.home + "/config/desktop-studio/desktop.json") as handle:
+        with open(self.home + "/config/simple-manager-desktop/desktop.json") as handle:
             return json.load(handle)
 
     def test_a_setting_is_written_where_desktop_studio_reads_it(self):
@@ -116,6 +116,49 @@ class DesktopTests(unittest.TestCase):
         self.assertEqual((mine["builtin"], mine["active"], mine["changed"]), (False, True, 0))
         self.ask("delete", profile=mine["id"])
         self.assertNotIn("Mine", [p["name"] for p in self.ask("state")["result"]["profiles"]])
+
+    def test_desktop_studios_folder_is_used_while_it_holds_the_data(self):
+        os.makedirs(self.home + "/config/desktop-studio")
+        with open(self.home + "/config/desktop-studio/desktop.json", "w") as handle:
+            json.dump({"version": 1, "windows": {"corner_radius": 7}}, handle)
+        self.assertEqual(self.value("windows.corner_radius"), 7)
+        self.ask("set", id="windows.corner_radius", value=9)
+        with open(self.home + "/config/desktop-studio/desktop.json") as handle:
+            self.assertEqual(json.load(handle)["windows"]["corner_radius"], 9)
+        self.assertFalse(os.path.exists(self.home + "/config/simple-manager-desktop"))
+
+    def test_profiles_are_copied_renamed_exported_and_imported_with_checks(self):
+        self.ask("set", id="windows.corner_radius", value=18)
+        self.ask("save", name="Mine")
+        profiles = lambda: {p["name"]: p for p in self.ask("state")["result"]["profiles"]}
+        mine = profiles()["Mine"]
+        self.assertNotIn("error", self.ask("duplicate", profile=mine["id"], name="Mine again"))
+        self.assertEqual(profiles()["Mine again"]["values"]["windows.corner_radius"], 18)
+        builtin = next(p for p in profiles().values() if p["builtin"])
+        self.assertIn("error", self.ask("rename", profile=builtin["id"], name="x"))
+        self.assertIn("error", self.ask("rename", profile=mine["id"], name="  "))
+        self.assertNotIn("error", self.ask("rename", profile=mine["id"], name="Work"))
+        self.assertIn("Work", profiles())
+        for bad in ("relative.json", self.home + "/x.txt", 5):
+            self.assertIn("error", self.ask("export", profile=mine["id"], path=bad))
+        out = self.home + "/work.json"
+        self.assertNotIn("error", self.ask("export", profile=mine["id"], path=out))
+        with open(out) as handle:
+            text = handle.read()
+        self.assertIn("18", text)
+        # a shared file: unknown keys are left out, values out of range brought into it, nothing run
+        shared = json.loads(text)
+        shared["name"] = "Shared"
+        shared["values"]["windows.corner_radius"] = 10_000
+        shared["values"]["evil.command"] = "rm -rf ~"
+        r = self.ask("import", text=json.dumps(shared))["result"]
+        self.assertEqual(r["name"], "Shared")
+        self.assertIn("evil.command", " ".join(r["dropped"]))
+        self.assertTrue(r["clamped"])
+        self.assertLessEqual(profiles()["Shared"]["values"]["windows.corner_radius"], 100)
+        self.assertEqual(self.value("windows.corner_radius"), 18, "importing applies nothing")
+        for bad in ("not json", "[]", json.dumps({"values": "x"})):
+            self.assertIn("error", self.ask("import", text=bad))
 
     def test_quitting_undoes_a_preview(self):
         # the signal path needs a PyGObject with GLibUnix.signal_add; the closed input always works
@@ -200,7 +243,7 @@ class DesktopTests(unittest.TestCase):
         self.assertEqual(len(saved), 1)
         self.assertEqual(saved[0]["actions"]["workspace"], 2)
         self.assertEqual(saved[0]["summary"], "org.example.Chat · floating, workspace 2, centered, 90% opaque")
-        with open(self.home + "/config/desktop-studio/desktop.json") as handle:
+        with open(self.home + "/config/simple-manager-desktop/desktop.json") as handle:
             self.assertEqual(json.load(handle)["rules"]["list"][0]["match"]["app"], "org.example.Chat.desktop")
 
     def test_a_bad_rule_stops_the_save_and_leaves_the_old_rules(self):
@@ -228,14 +271,14 @@ class DesktopTests(unittest.TestCase):
         return self.raw("widgets.change", op=op, params=params)
 
     def stored_widgets(self):
-        with open(self.home + "/config/desktop-studio/config.json") as handle:
+        with open(self.home + "/config/simple-manager-desktop/config.json") as handle:
             return json.load(handle)
 
     def test_widgets_start_with_a_clock_and_a_system_monitor_and_can_be_added_and_removed(self):
         state = self.widgets()
         self.assertEqual([w["type"] for w in state["widgets"]], ["clock", "system"])
         self.assertEqual(self.widgets()["widgets"][0]["id"], state["widgets"][0]["id"])  # the same on every read
-        self.assertFalse(os.path.exists(self.home + "/config/desktop-studio/config.json"), "reading must not write")
+        self.assertFalse(os.path.exists(self.home + "/config/simple-manager-desktop/config.json"), "reading must not write")
         self.assertNotIn("error", self.change("add", type="weather"))
         weather = self.widgets()["widgets"][-1]
         self.assertEqual(weather["type"], "weather")

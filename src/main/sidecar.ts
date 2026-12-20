@@ -20,16 +20,17 @@ export class SidecarError extends Error {
 let child: ChildProcessWithoutNullStreams | null = null
 let ready: Promise<void> | null = null
 let nextId = 1
-const waiting = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>()
+const waiting = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout; proc: ChildProcessWithoutNullStreams | null }>()
 
 const script = () => path.join(app.isPackaged ? process.resourcesPath : app.getAppPath(), 'py', 'sm_py.py')
 
-function stopAll(error: SidecarError) {
-  for (const w of waiting.values()) {
+function stopAll(error: SidecarError, proc: ChildProcessWithoutNullStreams) {
+  for (const [id, w] of waiting) {
+    if (w.proc !== proc) continue // a call to the one started after it
     clearTimeout(w.timer)
     w.reject(error)
+    waiting.delete(id)
   }
-  waiting.clear()
 }
 
 function start() {
@@ -62,7 +63,7 @@ function start() {
   proc.on('error', (e) => console.error('sm-py:', e))
   proc.on('exit', () => {
     if (child === proc) child = ready = null
-    stopAll(new SidecarError('stopped', 'The background helper stopped unexpectedly.'))
+    stopAll(new SidecarError('stopped', 'The background helper stopped unexpectedly.'), proc)
   })
 }
 
@@ -74,7 +75,7 @@ function send<T>(method: string, params: Record<string, unknown>, timeoutMs: num
       waiting.delete(id)
       reject(new SidecarError('timeout', `No answer within ${Math.round(timeoutMs / 1000)} seconds.`))
     }, timeoutMs)
-    waiting.set(id, { resolve: resolve as (v: unknown) => void, reject, timer })
+    waiting.set(id, { resolve: resolve as (v: unknown) => void, reject, timer, proc: child })
     child!.stdin.write(JSON.stringify({ id, method, params }) + '\n')
   })
 }
@@ -83,6 +84,18 @@ async function handshake() {
   const h = await send<{ protocol: number; gi: boolean }>('hello', {}, 10_000)
   if (h.protocol !== PROTOCOL) throw new SidecarError('protocol', 'The background helper is from another version of Simple Manager. Reinstall Simple Manager.')
   if (!h.gi) throw new SidecarError('missing-dependency', 'Python’s GObject bindings (python3-gobject or python3-gi) are not installed.')
+}
+
+/** Starts the sidecar afresh at its next call (it reads where the desktop data lives when it starts). Waits for the old
+ * one to exit, so its exit can't reject the new one's calls. */
+export async function restart(): Promise<void> {
+  const proc = child
+  if (!proc) return
+  child = ready = null
+  await new Promise<void>((resolve) => {
+    proc.once('exit', () => resolve())
+    proc.kill()
+  })
 }
 
 export async function call<T>(method: string, params: Record<string, unknown> = {}, timeoutMs = 10_000): Promise<T> {

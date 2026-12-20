@@ -76,6 +76,8 @@ interface Stored extends SecurityChange {
 // The name from 0.4.0, when only the Security Center made changes: its records have no module
 const file = () => userFile('security-changes.json')
 const timers = new Map<string, NodeJS.Timeout>()
+/** A change waits to be kept or undone by itself (its timer lives here, with the sidecar's authorization). */
+export const awaitingKeep = () => timers.size > 0
 
 function validUndo(u: Undo | undefined): boolean {
   switch (u?.kind) {

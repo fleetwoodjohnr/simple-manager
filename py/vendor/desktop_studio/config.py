@@ -20,12 +20,17 @@ from typing import Any
 
 SCHEMA_VERSION = 5
 
-CONFIG_DIR = os.path.join(
-    os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "desktop-studio"
-)
-DATA_DIR = os.path.join(
-    os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "desktop-studio"
-)
+
+def _folder(variable: str, fallback: str) -> str:
+    """Simple Manager (local change): its own folder once Desktop Studio's data was moved there (Settings, Apps Simple
+    Manager replaced), Desktop Studio's while that holds the data, so both apps see the same desktop until then."""
+    base = os.environ.get(variable) or os.path.expanduser(fallback)
+    own, shared = os.path.join(base, "simple-manager-desktop"), os.path.join(base, "desktop-studio")
+    return own if os.path.isdir(own) or not os.path.isdir(shared) else shared
+
+
+CONFIG_DIR = _folder("XDG_CONFIG_HOME", "~/.config")
+DATA_DIR = _folder("XDG_DATA_HOME", "~/.local/share")
 CONFIG_PATH = os.path.join(CONFIG_DIR, "config.json")
 STATE_DIR = os.path.join(DATA_DIR, "state")
 

@@ -391,7 +391,7 @@ const GROUPS: { role: PlanPackage['role']; title: string }[] = [
   { role: 'unused', title: 'Nothing else needs these any more' }
 ]
 
-function RemovalDialog({ plan, onClose, onRemoved, onReplan }: { plan: RemovalPlan; onClose: () => void; onRemoved: () => void; onReplan: (p: RemovalPlan) => void }) {
+export function RemovalDialog({ plan, onClose, onRemoved, onReplan }: { plan: RemovalPlan; onClose: () => void; onRemoved: () => void; onReplan: (p: RemovalPlan) => void }) {
   const [running, setRunning] = useState(false)
   const [result, setResult] = useState<RemovalResult | null>(null)
   const blocked = plan.blocked.length > 0

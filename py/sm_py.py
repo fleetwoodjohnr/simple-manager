@@ -1380,6 +1380,8 @@ def _customize(params, done, name, *keys):
 for _name, _fn, _keys in (("draft", "draft", ("changes", "mode", "name")), ("state", "state", ()), ("set", "set_value", ("id", "value")), ("reset", "reset", ("section",)),
                           ("preview", "preview", ("profile",)), ("keep", "keep", ()), ("revert", "revert", ()),
                           ("save", "save_profile", ("name",)), ("delete", "delete_profile", ("profile",)),
+                          ("duplicate", "duplicate_profile", ("profile", "name")), ("rename", "rename_profile", ("profile", "name")),
+                          ("export", "export_profile", ("profile", "path")), ("import", "import_profile", ("text",)),
                           ("prepare", "prepare", ()), ("shortcuts", "shortcuts_state", ()),
                           ("shortcut.set", "set_shortcut", ("schema", "key", "accelerator", "replace")),
                           ("shortcut.reset", "reset_shortcut", ("schema", "key")),
@@ -1387,6 +1389,20 @@ for _name, _fn, _keys in (("draft", "draft", ("changes", "mode", "name")), ("sta
                           ("command.remove", "remove_command", ("path",)), ("rules", "rules_state", ()),
                           ("rules.save", "save_rules", ("rules",))):
     method("desktop." + _name)(lambda params, done, fn=_fn, keys=_keys: _customize(params, done, fn, *keys))
+
+
+def _launchers(params, done, name, *keys):
+    """launchers.py's functions (desktop icons); what they refuse is said in words."""
+    import launchers
+
+    try:
+        done(getattr(launchers, name)(*[params[k] for k in keys]))
+    except (ValueError, KeyError, OSError, GLib.Error) as exc:
+        done(error=Error("refused", str(exc) or "That could not be done."))
+
+
+for _name, _keys in (("state", ()), ("add_app", ("app",)), ("add_launcher", ("name", "program", "icon", "terminal")), ("remove", ("file",))):
+    method("icons." + _name)(lambda params, done, fn=_name, keys=_keys: _launchers(params, done, fn, *keys))
 
 
 def _widgets(params, done, name, *keys):
