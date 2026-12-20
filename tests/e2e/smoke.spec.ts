@@ -1320,14 +1320,20 @@ test('troubleshooting: the problems listed, a read-only check run on this system
   const found = page.getByRole('status', { name: 'What was found' })
   await expect(found).toBeVisible({ timeout: 60_000 })
   expect((await found.innerText()).length).toBeGreaterThan(20)
-  await page.getByRole('button', { name: 'Check: No sound' }).click()
-  await expect(page.getByRole('list', { name: 'Steps' })).toContainText('The sound system is running', { timeout: 30_000 })
-  // The newer read-only flows on this system (systemd, coredumpctl, the drives)
   await expect(list.getByRole('listitem').filter({ hasText: 'Websites won’t load by name' })).toContainText('Reaches outside')
-  await page.getByRole('button', { name: 'Check: Something failed to start' }).click()
-  await expect(page.getByRole('list', { name: 'Steps' })).toContainText('System services', { timeout: 30_000 })
-  await page.getByRole('button', { name: 'Check: Running out of space' }).click()
-  await expect(page.getByRole('list', { name: 'Steps' })).toContainText('Caches and leftovers that can go', { timeout: 30_000 })
+  if (process.platform === 'linux') {
+    await page.getByRole('button', { name: 'Check: No sound' }).click()
+    await expect(page.getByRole('list', { name: 'Steps' })).toContainText('The sound system is running', { timeout: 30_000 })
+    // The newer read-only flows on this system (systemd, coredumpctl, the drives)
+    await page.getByRole('button', { name: 'Check: Something failed to start' }).click()
+    await expect(page.getByRole('list', { name: 'Steps' })).toContainText('System services', { timeout: 30_000 })
+    await page.getByRole('button', { name: 'Check: Running out of space' }).click()
+    await expect(page.getByRole('list', { name: 'Steps' })).toContainText('Caches and leftovers that can go', { timeout: 30_000 })
+  } else {
+    // PipeWire and systemd are Linux only: said so, never a check that looks as if it ran
+    await page.getByRole('button', { name: 'Check: Something failed to start' }).click()
+    await expect(found).toContainText('Linux only', { timeout: 30_000 })
+  }
   await page.getByRole('button', { name: 'Check: An app keeps crashing' }).click()
   await expect(found).toBeVisible({ timeout: 30_000 })
   const axe = await new AxeBuilder({ page }).setLegacyMode(true).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
