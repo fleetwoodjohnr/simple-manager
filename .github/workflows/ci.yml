@@ -221,6 +221,23 @@ jobs:
           test -f /usr/lib/systemd/user/simple-manager-widgets.service
           test -f "$py/home_trash.py"
           python3 -I -B -c 'import sys; sys.path.insert(0, sys.argv[1]); import widget_service; from desktop_studio.daemon import service; from desktop_studio.customize.slideshow import Slideshow' "$py"
+      - name: Every module the sidecar's files import is installed (most are imported only when a feature is used)
+        run: |
+          python3 -I -B - "/opt/Simple Manager/resources/py" <<'PY'
+          import ast, glob, importlib.util, os, sys
+          py = sys.argv[1]
+          sys.path[:0] = [py, os.path.join(py, "vendor")]
+          names = set()
+          for f in glob.glob(os.path.join(py, "*.py")):
+              for n in ast.walk(ast.parse(open(f).read())):
+                  if isinstance(n, ast.Import):
+                      names |= {a.name.split(".")[0] for a in n.names}
+                  elif isinstance(n, ast.ImportFrom) and n.level == 0 and n.module:
+                      names.add(n.module.split(".")[0])
+          missing = sorted(x for x in names if importlib.util.find_spec(x) is None)
+          assert not missing, missing
+          print(len(names), "modules found")
+          PY
       - name: The app inventory runs here (a static binary, whatever the C library)
         run: |
           "/opt/Simple Manager/resources/native/sm-native" version

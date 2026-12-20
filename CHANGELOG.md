@@ -1,9 +1,5 @@
 # Changelog
 
-## 0.9.1 — unreleased (beta)
-
-- **Packages nothing needs** (Applications; dnf5 and apt): what autoremove would take, with sizes on dnf, and the kernels installed with the one running now. Shown only, with the command that removes them and the one that keeps a package.
-
 ## 0.9.0 — 2026-12-20 (beta)
 
 - **Desktop icons** (Desktop & Customization → Desktop icons): put any installed app on the desktop, or make an icon for a program, script or AppImage you choose, with your own name and picture; it can open in a terminal. Take icons off again (they go to the Trash). If GNOME's desktop icons are off, one switch turns them on. Nothing is run when you add an icon, and a program's permissions are never changed.
@@ -18,6 +14,7 @@
 - **Performance** shows how much memory and processor time the widget service uses, with advice when it's a lot. The desktop extension runs inside GNOME Shell and can't be measured on its own; the page says so.
 - **Malware Scanner**: choose the largest file to scan (25 MB to 2 GB). Folders are now scanned 64 levels deep; ClamAV's default of 15 left deeper ones out without saying.
 - **Restore points** (Backup & Recovery, Linux with snapper): list snapper's snapshots of the system and make one, each with your password; **Fix recommended** offers to make one before changing the system, and changes nothing if it can't. Going back to one stays with the boot menu or snapper. The administrator helper is protocol 4: install 0.9.0's rpm or deb for it.
+- **Packages nothing needs** (Applications; dnf5 and apt): what autoremove would take, with sizes on dnf, and the kernels installed with the one running now. Shown only, with the command that removes them and the one that keeps a package.
 - **Storage**: the 200 largest files of the last scan, narrowed by size or by how long since they changed. On Linux, **What uses the space** can also scan another drive (choose it in the list); cleanup suggestions still come only from your home folder.
 
 ## 0.8.0 — 2026-12-15 (beta)

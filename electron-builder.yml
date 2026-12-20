@@ -31,11 +31,12 @@ linux:
   category: System
   # Files' "Open With": a package file or AppImage opens in the install review (another app stays the default)
   mimeTypes: [application/x-rpm, application/vnd.debian.binary-package, application/vnd.appimage, application/x-iso9660-appimage]
-  # The Linux sidecar and the firewall backends it reuses (Python, run with the system's python3).
+  # The Linux sidecar and the firewall backends it reuses (Python, run with the system's python3). Every top-level
+  # module, not a list: 0.9.0's first build left out two new ones (CI's clean installs now check every import resolves).
   extraResources:
     - from: py
       to: py
-      filter: ['sm_py.py', 'widget_service.py', 'home_trash.py', 'packagekit.py', 'flatpak_perms.py', 'desktop.py', 'widgets.py', 'vendor/**/*.py']
+      filter: ['*.py', 'vendor/**/*.py']
 deb:
   # electron-builder's default list plus ALSA and GBM, which Electron links against (absent on minimal installs);
   # then the sidecar (python3, GObject) and the administrator helper (pkexec)
