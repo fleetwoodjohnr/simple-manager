@@ -1445,6 +1445,8 @@ export interface SimpleManagerApi {
   desktopWidgetsExport(): Promise<DesktopOutcome>
   appsUnusedRuntimes(): Promise<Checked<UnusedRuntime[]>>
   appsLeftovers(): Promise<Checked<Leftovers | null>>
+  /** The desktop entries an app brings that GNOME shows, or an AppImage's file, to put it on the desktop. */
+  desktopEntriesFor(appId: string): Promise<{ apps: string[]; program: string | null }>
   appsRemoveUnusedRuntimes(refs: Pick<UnusedRuntime, 'ref' | 'scope'>[]): Promise<Checked<{ removed: string[]; skipped: string[] }>>
   desktopWidgetsImport(): Promise<DesktopOutcome & { added?: number; dropped?: string[] }>
   firewallNetworkZone(change: NetworkZone): Promise<SecurityOutcome>

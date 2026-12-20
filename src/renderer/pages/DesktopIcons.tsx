@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import { Loader2, Plus, Trash2 } from 'lucide-react'
 import type { DesktopChange, DesktopIcons, DesktopOutcome } from '../../shared/ipc-types'
-import { Btn, Card, Field, Modal, Switch, cx, inputCls } from '../ui'
+import { Btn, Card, Field, Modal, PageHeader, Switch, cx, inputCls } from '../ui'
 
 function Picture({ src, name, size = 'size-10' }: { src: string | null; name: string; size?: string }) {
   return src ? (
@@ -81,8 +81,36 @@ export function DesktopIconsPage() {
           )}
         </Card>
       )}
+      <Card title="Add an app">
+        <span className="mb-3 block w-64">
+          <input className={inputCls} type="search" placeholder="Find an app" aria-label="Find an app" value={search} onChange={(e) => setSearch(e.target.value)} />
+        </span>
+        <ul className="grid max-h-[460px] grid-cols-[repeat(auto-fill,minmax(112px,1fr))] gap-2 overflow-y-auto p-0.5">
+          {apps.map((a) => {
+            const there = onDesktop.has(a.id)
+            return (
+              <li key={a.id}>
+                <button
+                  type="button"
+                  aria-label={`Add ${a.name} to the desktop`}
+                  title={a.about || a.name}
+                  disabled={busy || there}
+                  onClick={() => change({ op: 'icon-add-app', app: a.id }, `${a.name} is on the desktop.`)}
+                  className="flex w-full flex-col items-center gap-1.5 rounded-lg border border-border p-3 text-center transition-colors hover:bg-hover disabled:cursor-default disabled:hover:bg-transparent"
+                >
+                  <Picture src={a.picture} name={a.name} size="size-12" />
+                  <span className="line-clamp-2 w-full text-[12.5px] leading-tight">{a.name}</span>
+                  <span className={cx('text-[11.5px]', there ? 'text-text-2' : 'text-accent')}>{there ? 'On the desktop' : 'Add'}</span>
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+        {!apps.length && <p className="text-[13px] text-text-2">No app matches.</p>}
+      </Card>
       <Card
         title="On your desktop"
+        className="mt-3"
         actions={
           <Btn size="sm" disabled={busy} onClick={() => setOwn({ name: '', program: '', icon: '', terminal: false })}>
             <Plus className="size-3.5" aria-hidden="true" /> Add your own…
@@ -105,31 +133,9 @@ export function DesktopIconsPage() {
             ))}
           </ul>
         ) : (
-          <p className="text-[13px] text-text-2">No app icons on the desktop yet. Add an app below.</p>
+          <p className="text-[13px] text-text-2">No app icons on the desktop yet. Click an app above to add it.</p>
         )}
         <p className="mt-2 text-[12px] text-text-2">Saved in {data.desktop}. Removing one moves it to the Trash; the app itself stays installed.</p>
-      </Card>
-      <Card title="Add an app" className="mt-3">
-        <span className="mb-3 block w-64">
-          <input className={inputCls} type="search" placeholder="Find an app" aria-label="Find an app" value={search} onChange={(e) => setSearch(e.target.value)} />
-        </span>
-        <ul className="grid max-h-[420px] grid-cols-[repeat(auto-fill,minmax(210px,1fr))] gap-2 overflow-y-auto">
-          {apps.map((a) => {
-            const there = onDesktop.has(a.id)
-            return (
-              <li key={a.id} className="flex items-center gap-2 rounded-lg border border-border p-2">
-                <Picture src={a.picture} name={a.name} />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[13px]" title={a.about || a.name}>{a.name}</span>
-                </span>
-                <Btn size="sm" aria-label={`Add ${a.name} to the desktop`} disabled={busy || there} onClick={() => change({ op: 'icon-add-app', app: a.id }, `${a.name} is on the desktop.`)}>
-                  {there ? 'Added' : 'Add'}
-                </Btn>
-              </li>
-            )
-          })}
-        </ul>
-        {!apps.length && <p className="text-[13px] text-text-2">No app matches.</p>}
       </Card>
       <Modal
         open={!!own}
@@ -172,5 +178,15 @@ export function DesktopIconsPage() {
         )}
       </Modal>
     </>
+  )
+}
+
+/** The Desktop Icons section: the page above, under its own heading. */
+export function DesktopIconsSection() {
+  return (
+    <div className="mx-auto max-w-[1050px]">
+      <PageHeader title="Desktop Icons" description="Put an app, or a program of your own, on the desktop. Click an app to add it; nothing is run when you do." />
+      {window.simpleManager.platform === 'linux' ? <DesktopIconsPage /> : <Card title="Not available here">Desktop icons are made for GNOME on Linux for now.</Card>}
+    </div>
   )
 }

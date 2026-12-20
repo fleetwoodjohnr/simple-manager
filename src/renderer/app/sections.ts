@@ -1,4 +1,4 @@
-import { Activity, AppWindow, Bot, Cpu, DownloadCloud, Gauge, HardDrive, Home, LifeBuoy, Lock, Network, Palette, PlayCircle, Settings, Shield, ScanLine, ShieldCheck, Stethoscope, Wrench, type LucideIcon } from 'lucide-react'
+import { Activity, AppWindow, Bot, Cpu, DownloadCloud, Gauge, HardDrive, Home, LayoutGrid, LifeBuoy, Lock, Network, Palette, PlayCircle, Settings, Shield, ScanLine, ShieldCheck, Stethoscope, Wrench, type LucideIcon } from 'lucide-react'
 
 export interface Section {
   id: string
@@ -28,6 +28,7 @@ export const SECTIONS: Section[] = [
   { id: 'hardware', label: 'Hardware', icon: Cpu, available: true, summary: 'Drive and battery health, sensors and non-destructive diagnostics.', keywords: ['check my battery', 'battery health', 'drive health', 'smart', 'temperature'] },
   { id: 'startup', label: 'Startup & Services', icon: PlayCircle, available: true, summary: 'Startup apps, services and scheduled tasks, with critical items protected.', keywords: ['startup apps', 'services', 'boot time', 'login items'] },
   { id: 'desktop', label: 'Desktop & Customization', icon: Palette, available: true, summary: 'Desktop presets, settings, widgets, keyboard shortcuts and window rules.', keywords: ['wallpaper', 'theme', 'widgets', 'tiling', 'dock', 'top bar', 'animations', 'transparency', 'touchpad', 'presets', 'keyboard shortcuts', 'window rules', 'weather', 'clock'] },
+  { id: 'icons', label: 'Desktop Icons', icon: LayoutGrid, available: true, summary: 'Put apps, and programs of your own, on the desktop.', keywords: ['add to desktop', 'desktop icons', 'desktop shortcut', 'shortcut on the desktop', 'launcher', 'app icon', 'put an app on the desktop', 'appimage on desktop'] },
   { id: 'backup', label: 'Backup & Recovery', icon: LifeBuoy, available: true, summary: 'Snapshots and backups that are set up, and the changes made here that can be undone.', keywords: ['backup', 'restore', 'snapshot', 'undo', 'timeshift', 'snapper', 'time machine', 'system restore', 'recover'] },
   { id: 'troubleshooting', label: 'Troubleshooting', icon: Wrench, available: true, summary: 'Guided, read-only checks for no internet, Wi-Fi, no sound, a slow or hot computer.', keywords: ['no internet', 'wifi not working', 'no sound', 'slow computer', 'overheating', 'hot', 'fix', 'wifi problems', 'troubleshoot'] },
   { id: 'automation', label: 'Automation', icon: Bot, available: true, summary: 'Checks that run by themselves and tell you when something new needs attention.', keywords: ['schedule', 'automatic', 'maintenance'] },

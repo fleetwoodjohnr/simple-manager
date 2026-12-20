@@ -328,8 +328,10 @@ test('desktop: icons for an app put on the desktop and taken off; a profile copi
   writeFileSync(path.join(apps, 'sm-e2e-app.desktop'), '[Desktop Entry]\nType=Application\nName=Pebble Notes\nExec=/usr/bin/true\n')
   const desk = path.join(process.env.HOME!, 'Desktop')
   const { app, page } = await launch()
+  // Desktop & Customization's list leads to the page of its own
   await nav(page, 'Desktop & Customization').click()
-  await page.getByLabel('Show settings for').selectOption({ label: 'Desktop icons' })
+  await page.getByLabel('Show settings for').selectOption({ label: 'Desktop icons (own page)' })
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Desktop Icons')
   await expect(page.getByRole('region', { name: 'Icons don’t show on the desktop yet' })).toContainText('Desktop Icons NG')
   await page.getByLabel('Find an app').fill('pebble')
   await page.getByRole('button', { name: 'Add Pebble Notes to the desktop' }).click()
@@ -345,6 +347,17 @@ test('desktop: icons for an app put on the desktop and taken off; a profile copi
   await expect(page.getByRole('status', { name: 'Result' })).toHaveText('Pebble Notes is in the Trash.')
   expect(existsSync(path.join(desk, 'sm-e2e-app.desktop'))).toBe(false)
 
+  // Applications: an installed package with a desktop entry (GNOME Calculator here) offers Add to desktop
+  if (existsSync('/usr/share/applications/org.gnome.Calculator.desktop')) {
+    await nav(page, 'Applications').click()
+    await page.getByLabel('Search apps').fill('Calculator', { timeout: 120_000 })
+    await page.getByRole('list', { name: 'Installed apps' }).getByRole('button', { name: /^Calculator/ }).first().click({ timeout: 120_000 })
+    await page.getByRole('button', { name: 'Add to desktop' }).click({ timeout: 60_000 })
+    await expect(page.getByRole('status', { name: 'Desktop icon' })).toHaveText('Calculator is on the desktop.')
+    expect(readFileSync(path.join(desk, 'org.gnome.Calculator.desktop'), 'utf8')).toContain('[Desktop Entry]')
+  }
+
+  await nav(page, 'Desktop & Customization').click()
   await page.getByLabel('Show settings for').selectOption({ label: 'Presets and your profiles' })
   const presets = page.getByRole('region', { name: 'Presets and your profiles' })
   await presets.getByRole('button', { name: 'Copy Minimal' }).click()

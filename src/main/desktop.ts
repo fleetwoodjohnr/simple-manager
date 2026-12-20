@@ -241,6 +241,31 @@ async function picture(file: string | null): Promise<string | null> {
   return pictures.get(file) ?? null
 }
 
+/** What Applications needs to put an app on the desktop: the desktop entries it brings that GNOME shows (a Flatpak's is
+ * its ID; a package lists its own), or, for an AppImage, the file. Nothing when the desktop isn't GNOME on Linux. */
+export async function entriesFor(appId: unknown): Promise<{ apps: string[]; program: string | null }> {
+  const none = { apps: [], program: null }
+  if (typeof appId !== 'string' || (await supported())) return none
+  const { inventory } = await import('./apps')
+  const inv = await inventory()
+  const a = inv.ok ? inv.value.apps.find((x) => x.id === appId) : undefined
+  if (!a) return none
+  if (a.source === 'app_image') return { apps: [], program: a.path }
+  const listed =
+    a.source === 'flatpak' ? [`${a.nativeId}.desktop`]
+    : a.source === 'rpm' ? (await runTool('rpm', ['-ql', '--', a.nativeId]))?.stdout.split('\n') ?? []
+    : a.source === 'dpkg' ? (await runTool('dpkg-query', ['-L', '--', a.nativeId]))?.stdout.split('\n') ?? []
+    : []
+  const ids = listed.map((f) => (/^\/usr\/share\/applications\/([^/]+\.desktop)$/.exec(f)?.[1] ?? (f.endsWith('.desktop') && !f.includes('/') ? f : null))).filter((x): x is string => !!x)
+  if (!ids.length) return none
+  try {
+    const shown = new Set((await call<{ apps: { id: string }[] }>('icons.state', {}, 30_000)).apps.map((x) => x.id))
+    return { apps: ids.filter((id) => shown.has(id)), program: null }
+  } catch {
+    return none
+  }
+}
+
 export async function icons(): Promise<Checked<DesktopIcons>> {
   const reason = await supported()
   if (reason) return { ok: false, message: reason }

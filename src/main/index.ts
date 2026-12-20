@@ -206,6 +206,7 @@ function registerIpc() {
   handle('desktop:service-act', (_e, id: unknown, action: unknown) => services.act(id, action))
   handle('desktop:places', (_e, q: unknown) => desktop.places(q))
   handle('desktop:icons', () => desktop.icons())
+  handle('desktop:entries-for', (_e, appId: unknown) => desktop.entriesFor(appId))
   handle('replaced:status', () => replaced.status())
   handle('replaced:remove-studio', () => replaced.removeDesktopStudio())
   handle('replaced:remove-firewall-files', () => replaced.removeFirewallGuiFiles())

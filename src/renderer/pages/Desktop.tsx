@@ -8,7 +8,7 @@ import { Control } from './DesktopControl'
 import { Studio } from './Studio'
 import { ShortcutsPage } from './Shortcuts'
 import { WidgetsPage } from './Widgets'
-import { DesktopIconsPage } from './DesktopIcons'
+import { go } from '../app/store'
 import { WindowRulesPage } from './WindowRules'
 
 const PRESETS = 'presets'
@@ -87,10 +87,10 @@ export function DesktopPage() {
           {s.pending && <Trying settings={s} busy={busy} change={change} reload={load} />}
           <div id="desktop-editors" className="my-4 flex flex-wrap items-center gap-2">
             <span className="w-64">
-            <select className={inputCls} aria-label="Show settings for" value={words ? '' : section} onChange={(e) => (setSection(e.target.value), setSearch(''))}>
+            <select className={inputCls} aria-label="Show settings for" value={words ? '' : section} onChange={(e) => (e.target.value === ICONS ? go('icons') : (setSection(e.target.value), setSearch('')))}>
               {words && <option value="">Search results</option>}
               <option value={PRESETS}>Presets and your profiles</option>
-              <option value={ICONS}>Desktop icons</option>
+              <option value={ICONS}>Desktop icons (own page)</option>
               <option value={WIDGETS}>Widgets</option>
               <option value={SHORTCUTS}>Keyboard shortcuts</option>
               <option value={RULES}>Window rules</option>
@@ -109,8 +109,6 @@ export function DesktopPage() {
             <Settings title="Search results" all={s} shown={found} busy={busy} change={change} />
           ) : section === WIDGETS ? (
             <WidgetsPage grid={Number(s.settings.find(x=>x.id==='desktop.grid')?.value??8)} snap={Number(s.settings.find(x=>x.id==='desktop.snap_distance')?.value??12)} />
-          ) : section === ICONS ? (
-            <DesktopIconsPage />
           ) : section === RULES ? (
             <WindowRulesPage />
           ) : section === SHORTCUTS ? (

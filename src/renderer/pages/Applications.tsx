@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Leftovers, UnusedRuntimes } from './UnusedRuntimes'
-import { FlaskConical, Loader2, Plus, RefreshCw, Trash2 } from 'lucide-react'
+import { FlaskConical, LayoutGrid, Loader2, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import type { FlatpakPermissions, InstalledApp, Inventory, PermCategory, PermChange, PlanPackage, RemovalPlan, RemovalResult } from '../../shared/ipc-types'
 import { Btn, Card, Modal, PageHeader, Segmented, cx, inputCls } from '../ui'
 import { useApp } from '../app/store'
@@ -175,8 +175,24 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
 function AppDetails({ app: a, advanced, onReview }: { app: InstalledApp; advanced: boolean; onReview: (p: RemovalPlan) => void }) {
   const [planError, setPlanError] = useState<string | null>(null)
   const [checking, setChecking] = useState(false)
+  const [entries, setEntries] = useState<{ apps: string[]; program: string | null } | null>(null)
+  const [placed, setPlaced] = useState<{ ok: boolean; text: string } | null>(null)
 
-  useEffect(() => setPlanError(null), [a.id])
+  useEffect(() => {
+    setPlanError(null)
+    setPlaced(null)
+    setEntries(null)
+    let live = true
+    void window.simpleManager.desktopEntriesFor(a.id).then((e) => live && setEntries(e))
+    return () => void (live = false)
+  }, [a.id])
+
+  const toDesktop = async () => {
+    const r = entries!.apps.length
+      ? await window.simpleManager.desktopChange({ op: 'icon-add-app', app: entries!.apps[0] })
+      : await window.simpleManager.desktopChange({ op: 'icon-add-own', name: a.name, program: entries!.program!, icon: '', terminal: false })
+    setPlaced(r.ok ? { ok: true, text: `${a.name} is on the desktop.` } : { ok: false, text: r.message })
+  }
 
   const review = async () => {
     setChecking(true)
@@ -220,6 +236,18 @@ function AppDetails({ app: a, advanced, onReview }: { app: InstalledApp; advance
         </ul>
       </details>
       {a.source === 'flatpak' && <FlatpakPermissionsPanel key={a.id} appId={a.id} advanced={advanced} />}
+      {entries && (entries.apps.length > 0 || entries.program) && (
+        <div className="mt-4 border-t border-border pt-3">
+          <Btn variant="secondary" onClick={() => void toDesktop()}>
+            <LayoutGrid className="size-3.5" aria-hidden="true" /> Add to desktop
+          </Btn>
+          {placed && (
+            <p role="status" aria-label="Desktop icon" className={cx('mt-2 text-[12.5px]', !placed.ok && 'text-[var(--st-bad)]')}>
+              {placed.text}
+            </p>
+          )}
+        </div>
+      )}
       <div className="mt-4 border-t border-border pt-3">
         {a.removal.how === 'none' ? (
           <p className="text-[12.5px] text-text-2">{a.removal.reason}</p>

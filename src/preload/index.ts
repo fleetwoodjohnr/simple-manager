@@ -46,6 +46,7 @@ const api: SimpleManagerApi = {
   desktopWidgetsExport: () => ipcRenderer.invoke('desktop:widgets-export'),
   appsUnusedRuntimes: () => ipcRenderer.invoke('apps:unused-runtimes'),
   appsLeftovers: () => ipcRenderer.invoke('apps:leftovers'),
+  desktopEntriesFor: (appId: string) => ipcRenderer.invoke('desktop:entries-for', appId),
   appsRemoveUnusedRuntimes: (refs: unknown) => ipcRenderer.invoke('apps:remove-unused-runtimes', refs),
   desktopWidgetsImport: () => ipcRenderer.invoke('desktop:widgets-import'),
   firewallNetworkZone: (change: NetworkZone) => ipcRenderer.invoke('firewall:networkZone', change),

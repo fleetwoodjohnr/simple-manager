@@ -22,6 +22,7 @@ import { BackupPage } from '../pages/Backup'
 import { TroubleshootingPage } from '../pages/Troubleshooting'
 import { CheckupPage } from '../pages/Checkup'
 import { DesktopPage } from '../pages/Desktop'
+import { DesktopIconsSection } from '../pages/DesktopIcons'
 import { SettingsPage } from '../pages/Settings'
 import { NotAvailable } from '../pages/NotAvailable'
 
@@ -121,6 +122,7 @@ function Page({ id }: { id: string }) {
   if (id === 'network') return <NetworkPage />
   if (id === 'privacy') return <PrivacyPage />
   if (id === 'desktop') return <DesktopPage />
+  if (id === 'icons') return <DesktopIconsSection />
   if (id === 'backup') return <BackupPage />
   if (id === 'checkup') return <CheckupPage />
   if (id === 'automation') return <AutomationPage />
