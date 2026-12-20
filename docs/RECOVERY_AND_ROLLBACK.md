@@ -15,7 +15,7 @@ Every change made from the Security Center, Firewall, Network, Privacy and Start
 
 | Tool | Read | Not done |
 |---|---|---|
-| snapper (btrfs) | configurations, snapshot count and age, whether the timeline timer is on | creating, rolling back or deleting snapshots |
+| snapper (btrfs) | configurations, snapshot count and age, whether the timeline timer is on; with the rpm or deb, its snapshots of the system listed and a restore point made (0.9.0, asks for your password) | rolling back or deleting snapshots: use the boot menu or snapper |
 | Timeshift | schedules and whether a device is chosen | listing snapshots needs an administrator; creating or restoring |
 | Déjà Dup | last backup time, whether automatic backups are on | running or restoring a backup |
 | Time Machine (macOS, experimental) | destination, latest backup | everything else |
@@ -30,6 +30,10 @@ Files you delete outside Simple Manager, or a failed disk. Cleanup moves files t
 ## Widget service recovery
 
 [Restore previous service](MIGRATION.md) reverses the widget data service handover. It keeps later desktop edits and does not restore or replace configuration files. Use the extension ownership control separately. Before removing the package, reverse the service switch and verify the previous provider is running if you rely on it.
+
+## Removing Desktop Studio
+
+Settings → Apps Simple Manager replaced moves Desktop Studio's files to the Trash, not away for good: until the Trash is emptied, restoring them from the file manager and switching its services back on (`systemctl --user enable --now desktop-studiod`) brings it back. Your desktop data was copied, not moved, so Desktop Studio's copy is in the Trash too. Simple Manager uses its own copy from then on, and restoring Desktop Studio's doesn't change that. The widget service handover can't be reversed after this: the journal that knew Desktop Studio's service is removed with it.
 
 ## Permanent Trash operations
 
