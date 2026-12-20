@@ -109,6 +109,8 @@ Anything that changes the firewall, DNS, packages, encryption, boot settings or 
 | 2026-12-20 | v0.8.0 tag CI (second run): Linux x64 and ARM64 passed; Windows and macOS failed one e2e (troubleshooting expected the Linux-only sound and services checks to run) | fixed: off Linux the test checks that those flows say "Linux only"; the tag moved to that commit |
 | 2026-12-20 | v0.8.0 release: CI (all five systems, clean installs on Fedora 44/45, Ubuntu 22.04/24.04, Debian 13), then `sign-release.sh` | pass: provenance verified for 21 files, published as a pre-release |
 | 2026-12-20 | Real update: published 0.7.2 AppImage (hash checked against its signed `release-meta.json`) → 0.8.0 from GitHub | pass |
+| 2026-12-20 | v0.9.0 checks: typecheck, unit 243, Python 195, full e2e 50 passed and 18 skipped, private-session desktop tests 12 passed on the dev build and on the packaged build, containers (helper protocol 4 with a stand-in snapper, hardening, ClamAV, headless GNOME Shell), update rehearsal 4/4, `npm audit --omit=dev` 0, `scripts/audit-native.sh` (the two allowed advisories only) | pass. The first tag run was cancelled: the packages left out two new sidecar modules (desktop icons, unused runtimes). The desktop tests had run on the dev build only; the packaging filter is now `*.py` and CI's clean installs check every import |
+| 2026-12-20 | Idle cost of the open window, packaged build under Xvfb (`SM_MEASURE=60`): Overview 0.5% of one core, Performance 3.7%, Applications 0.0%, Storage 0.0%; 334–360 MB PSS, 7 processes | measured once; processes started during a sample aren't counted |
 
 ## Desktop service and package checks
 
