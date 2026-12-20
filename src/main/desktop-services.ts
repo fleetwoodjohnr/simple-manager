@@ -40,7 +40,7 @@ export async function status(): Promise<DesktopService[]> {
     shown.get(unit(manager))?.LoadState === 'loaded'
       ? await import('./widget-migration').then(async (m) => (await m.previous())?.state ?? ('available' as const)).catch(() => 'invalid' as const)
       : undefined
-  return SERVICES.filter((s) => s.id !== manager || migration).map((s) => {
+  const list = SERVICES.filter((s) => s.id !== manager || migration).map((s) => {
     const f = shown.get(unit(s.id))
     const installed = !!f && f.LoadState === 'loaded'
     return {
@@ -62,8 +62,14 @@ export async function status(): Promise<DesktopService[]> {
                 ? 'failed'
                 : 'stopped',
       enabled: f?.UnitFileState === 'enabled'
-    }
+    } as DesktopService
   })
+  // Stopped with an error (systemd gave up restarting it): the last lines it logged, so the page can say why
+  for (const s of list.filter((x) => x.state === 'failed')) {
+    const j = await runTool('journalctl', ['--user', '--no-pager', '-o', 'cat', '-n', '6', '-u', unit(s.id)], { timeoutMs: 8000 })
+    s.log = j?.code === 0 ? j.stdout.split('\n').map((l) => l.trim().slice(0, 300)).filter(Boolean) : []
+  }
+  return list
 }
 
 let changing = false
@@ -83,6 +89,8 @@ export async function act(id: unknown, action: unknown): Promise<{ ok: true } | 
         return { ok: false, message }
       }
     }
+    // Restart after it stopped with an error, whoever started it
+    if (id === manager && action === 'restart' && (await status()).find((s) => s.id === manager)?.state === 'failed') return await simpleAction(id, action)
     if (id === manager) throw new Error('Invalid request')
     if (id === 'desktop-studiod' && (action === 'start' || action === 'restart')) {
       const current = (await status()).find((s) => s.id === manager)

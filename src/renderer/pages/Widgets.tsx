@@ -450,8 +450,18 @@ export function Services() {
                 {x.name} <span className="text-[12px] text-text-2">{STATE_WORDS[x.state]}</span>
               </p>
               <p className="text-[12px] leading-relaxed text-text-2">{x.about}</p>
+              {x.state === 'failed' && (
+                <div role="alert" className="mt-1 text-[12px] text-text-2">
+                  It stopped with an error and systemd stopped trying to restart it, so widgets don’t update and slideshows don’t change. What it logged last:
+                  <pre aria-label={`What ${x.name} logged last`} className="mt-1 max-h-28 overflow-auto whitespace-pre-wrap rounded border border-border bg-panel p-1.5 text-[11.5px]">{x.log?.length ? x.log.join('\n') : 'Nothing could be read.'}</pre>
+                </div>
+              )}
             </div>
-            {x.migration ? (
+            {x.state === 'failed' && x.installed ? (
+              <Btn size="sm" disabled={busy} aria-label={`Restart ${x.name}`} onClick={() => void act(x.id, 'restart')}>
+                Restart
+              </Btn>
+            ) : x.migration ? (
               x.migration==='invalid' ? <p role="alert">Recovery record damaged. Check the user services manually.</p> :
               x.migration==='available' ? (switching ? <p>Managed outside this app</p> :
                 <Btn size="sm" disabled={busy || x.state==='unknown' || !legacy || legacy.state==='unknown'} onClick={()=>setReview('adopt')}>Use Simple Manager…</Btn>) :

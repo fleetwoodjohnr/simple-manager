@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { launch, quit, stubSaveDialog, tempDir } from './helpers'
@@ -548,6 +548,64 @@ test('desktop: Desktop Studio removed from Settings; the desktop data kept in Si
   await expect(card.getByRole('button', { name: 'Remove Desktop Studio’s files…' })).toHaveCount(0)
   const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag22aa']).setLegacyMode().analyze()
   expect(axe.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([])
+  await quit(app)
+})
+
+test('desktop: a profile switched to by its daily timer, started the way systemd starts it (--task profile:<id>)', async () => {
+  test.skip(!process.env.SM_PRIVATE_DESKTOP, 'changes GNOME settings: scripts/test-desktop-settings.sh runs it on a private session bus with a throwaway home')
+  const userData = tempDir('sm-profile-')
+  const profiles = async () => {
+    const { app, page } = await launch({ userData })
+    const d = await page.evaluate(() => window.simpleManager.desktopPage())
+    await quit(app)
+    if (!d.supported || !d.settings.ok) throw new Error('the private desktop should be supported')
+    return d.settings.value.profiles
+  }
+  const target = (await profiles()).find((p) => p.builtin && !p.active)!
+  const task = (arg: string) =>
+    spawnSync(process.env.SM_PACKAGED ?? path.join('node_modules', 'electron', 'dist', 'electron'), [...(process.env.SM_PACKAGED ? [] : ['.']), '--task', arg], {
+      env: { ...process.env, SM_UPDATE_URL: 'http://127.0.0.1:9', SIMPLE_MANAGER_USER_DATA: userData },
+      timeout: 120_000
+    }).status
+  expect(task(`profile:${target.id}`)).toBe(0)
+  expect((await profiles()).find((p) => p.id === target.id)!.active).toBe(true)
+  expect(task('profile:not-a-profile')).toBe(1)
+  expect(task('profile:../x')).toBe(2) // refused before anything runs
+  // The page: a development build has no installed program for a timer to start, so it says so and writes nothing
+  if (process.env.SM_PACKAGED) return
+  const { app, page } = await launch({ userData })
+  await nav(page, 'Desktop & Customization').click()
+  await page.getByLabel('Show settings for').selectOption({ label: 'Presets and your profiles' }, { timeout: 60_000 })
+  await page.getByRole('button', { name: `Schedule ${target.name}` }).click()
+  const dialog = page.getByRole('dialog', { name: `Switch to ${target.name} every day?` })
+  await dialog.getByLabel('At').fill('07:30')
+  await dialog.getByRole('button', { name: 'Switch every day' }).click()
+  await expect(dialog.getByRole('alert')).toContainText('development build')
+  expect(existsSync(path.join(process.env.XDG_CONFIG_HOME!, 'systemd', 'user', `simple-manager-profile-${target.id}.timer`))).toBe(false)
+  await quit(app)
+})
+
+test('desktop: the widget service stopped with an error is noticed, with what it logged, and restarted (stand-in handlers)', async () => {
+  test.skip(!process.env.SM_PRIVATE_DESKTOP, 'needs the throwaway desktop')
+  const { app, page } = await launch()
+  await app.evaluate(({ ipcMain }) => {
+    const g = globalThis as unknown as { sm: { acts: unknown[] } }
+    g.sm = { acts: [] }
+    const service = () => ({ id: 'simple-manager-widgets', name: 'Simple Manager widget data', about: 'Runs widgets.', installed: true, enabled: true, migration: 'available',
+      ...(g.sm.acts.length ? { state: 'running' } : { state: 'failed', log: ['Traceback (most recent call last):', 'OSError: [Errno 28] No space left on device'] }) })
+    for (const c of ['desktop:services', 'desktop:service-act']) ipcMain.removeHandler(c)
+    ipcMain.handle('desktop:services', () => [service()])
+    ipcMain.handle('desktop:service-act', (_e, id: string, action: string) => (g.sm.acts.push([id, action]), { ok: true }))
+  })
+  await nav(page, 'Desktop & Customization').click()
+  await page.getByLabel('Show settings for').selectOption({ label: 'Widgets' }, { timeout: 60_000 })
+  const card = page.getByRole('region', { name: 'Background services' })
+  await expect(card.getByRole('alert')).toContainText('It stopped with an error')
+  await expect(card.getByLabel('What Simple Manager widget data logged last')).toContainText('No space left on device')
+  await card.getByRole('button', { name: 'Restart Simple Manager widget data' }).click()
+  await expect(card.getByRole('alert')).toHaveCount(0)
+  await expect(card).toContainText('Running')
+  expect(await app.evaluate(() => (globalThis as unknown as { sm: { acts: unknown[] } }).sm.acts)).toEqual([['simple-manager-widgets', 'restart']])
   await quit(app)
 })
 

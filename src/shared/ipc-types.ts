@@ -918,6 +918,8 @@ export interface DesktopService {
   installed: boolean
   state: 'running' | 'stopped' | 'failed' | 'not-installed' | 'unknown'
   enabled: boolean
+  /** When it stopped with an error: the last lines it logged (journald). */
+  log?: string[]
 }
 export interface PlaceResult {
   name: string
@@ -1466,9 +1468,15 @@ export interface SimpleManagerApi {
   desktopDingOn(): Promise<DesktopOutcome>
   desktopProfileExport(profile: string): Promise<DesktopOutcome>
   desktopProfileImport(): Promise<DesktopOutcome & { name?: string; dropped?: string[]; clamped?: string[] }>
+  /** Profile id → the time it's switched to every day ("HH:MM"). */
+  desktopProfileSchedules(): Promise<Record<string, string>>
+  /** Switch to a profile every day at a time ("HH:MM"), or stop (null). Throws when it can't be scheduled. */
+  desktopProfileSchedule(profile: string, time: string | null): Promise<Record<string, string>>
   desktopWidgetsExport(): Promise<DesktopOutcome>
   appsUnusedRuntimes(): Promise<Checked<UnusedRuntime[]>>
   appsLeftovers(): Promise<Checked<Leftovers | null>>
+  /** Reviews removing the chosen Packages nothing needs, in one transaction: remove with appsRemove(token). */
+  appsPlanLeftovers(names: string[]): Promise<Checked<RemovalPlan>>
   /** The desktop entries an app brings that GNOME shows, or an AppImage's file, to put it on the desktop. */
   desktopEntriesFor(appId: string): Promise<{ apps: string[]; program: string | null }>
   appsRemoveUnusedRuntimes(refs: Pick<UnusedRuntime, 'ref' | 'scope'>[]): Promise<Checked<{ removed: string[]; skipped: string[] }>>

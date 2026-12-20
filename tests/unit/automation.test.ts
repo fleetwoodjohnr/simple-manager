@@ -23,7 +23,7 @@ const tmp = (prefix: string) => (temps.push(mkdtempSync(path.join(os.tmpdir(), p
 afterAll(async () => {
   for (const d of temps) (await import('node:fs')).rmSync(d, { recursive: true, force: true })
 })
-import { runTask, exeOf, isTask, repoint, safeExe, scheduleOf, serviceUnit, setSchedule, taskArg, timerUnit } from '../../src/main/automation'
+import { runTask, exeOf, isTask, profileSchedules, profileService, profileTimeOf, profileTimer, repoint, safeExe, scheduleOf, serviceUnit, setProfileSchedule, setSchedule, taskArg, timerUnit } from '../../src/main/automation'
 
 describe('scheduled tasks', () => {
   it('writes a unit that starts the task, and reads back what it wrote', () => {
@@ -73,6 +73,8 @@ describe('scheduled tasks', () => {
     expect(taskArg(['x', '--task', 'checkup'])).toEqual({ id: 'checkup' })
     expect(taskArg(['x', '--task', 'rm'])).toBe('invalid')
     expect(taskArg(['x', '--task'])).toBe('invalid')
+    expect(taskArg(['x', '--task', 'profile:work-2'])).toEqual({ profile: 'work-2' })
+    for (const bad of ['profile:', 'profile:../x', 'profile:Work', 'profile:a b']) expect(taskArg(['x', '--task', bad])).toBe('invalid')
     expect(isTask('updates')).toBe(true)
     expect(isTask('../x')).toBe(false)
   })
@@ -100,6 +102,30 @@ describe('scheduled tasks', () => {
       delete process.env.APPIMAGE
     }
   })
+  it('a desktop profile switched to every day at a time: units written and read back', async () => {
+    const svc = profileService('work', '/opt/Simple Manager/simple-manager')
+    expect(svc).toContain('ExecStart="/opt/Simple Manager/simple-manager" --task profile:work\n')
+    expect(exeOf(svc)).toBe('/opt/Simple Manager/simple-manager')
+    const t = profileTimer('07:30')
+    expect(t).toContain('OnCalendar=*-*-* 07:30:00\n')
+    expect(t).not.toContain('Persistent') // a missed switch isn't caught up at login
+    expect(profileTimeOf(t)).toBe('07:30')
+    expect(profileTimeOf('[Timer]\nOnCalendar=daily\n')).toBeNull()
+    const home = tmp('sm-prof-')
+    mkdirSync(path.join(home, 'systemd', 'user'), { recursive: true })
+    writeFileSync(path.join(home, 'systemd', 'user', 'simple-manager-profile-work.timer'), t)
+    writeFileSync(path.join(home, 'systemd', 'user', 'simple-manager-profile-Bad.timer'), t)
+    writeFileSync(path.join(home, 'systemd', 'user', 'simple-manager-checkup.timer'), timerUnit('checkup', 'daily'))
+    process.env.TEST_CONFIG = home
+    try {
+      expect(await profileSchedules()).toEqual({ work: '07:30' })
+    } finally {
+      delete process.env.TEST_CONFIG
+    }
+    for (const [p, time] of [['../x', '07:30'], ['work', '7:30'], ['work', '24:00'], ['work', '07:30\nExecStart=/bin/evil'], [3, '07:30']])
+      await expect(setProfileSchedule(p, time)).rejects.toThrow('Invalid request')
+    await expect(setProfileSchedule('work', '07:30')).rejects.toThrow(process.platform === 'linux' ? 'development build' : 'requires Linux')
+  })
   it('refuses a bad request, and a development build', async () => {
     await expect(setSchedule('../../x', 'daily')).rejects.toThrow('Invalid request')
     await expect(setSchedule('checkup', 'hourly')).rejects.toThrow('Invalid request')
@@ -113,6 +139,8 @@ it.skipIf(!process.env.SM_UNITS_DIR)('writes its units for the container test', 
     writeFileSync(`${process.env.SM_UNITS_DIR}/simple-manager-${id}.service`, serviceUnit(id, process.env.SM_UNITS_EXE ?? '/usr/bin/true'))
     writeFileSync(`${process.env.SM_UNITS_DIR}/simple-manager-${id}.timer`, timerUnit(id, id === 'checkup' ? 'daily' : 'weekly'))
   }
+  writeFileSync(`${process.env.SM_UNITS_DIR}/simple-manager-profile-work.service`, profileService('work', process.env.SM_UNITS_EXE ?? '/usr/bin/true'))
+  writeFileSync(`${process.env.SM_UNITS_DIR}/simple-manager-profile-work.timer`, profileTimer('07:30'))
 })
 
 describe('the security audit and cleanup tasks', () => {

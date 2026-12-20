@@ -228,6 +228,12 @@ function Profiles({ settings, busy, change, run }: { settings: DesktopSettings; 
   const [naming, setNaming] = useState<{ op: 'duplicate' | 'rename'; id: string; name: string } | null>(null)
   const [comparing, setComparing] = useState<string | null>(null)
   const compared = settings.profiles.find((p) => p.id === comparing)
+  // Daily switches (systemd user timers, written by main)
+  const [times, setTimes] = useState<Record<string, string>>({})
+  const [timing, setTiming] = useState<{ id: string; name: string; time: string; error: string } | null>(null)
+  useEffect(() => void window.simpleManager.desktopProfileSchedules().then(setTimes, () => undefined), [settings.profiles.length])
+  const schedule = (time: string | null) =>
+    timing && void window.simpleManager.desktopProfileSchedule(timing.id, time).then((t) => (setTimes(t), setTiming(null)), (e: Error) => setTiming({ ...timing, error: e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') }))
   const label = (v: unknown) => (typeof v === 'boolean' ? (v ? 'On' : 'Off') : Array.isArray(v) ? v.join(', ') || 'None' : String(v))
   const differs = compared
     ? settings.settings.filter((x) => x.id in compared.values && JSON.stringify(compared.values[x.id]) !== JSON.stringify(x.value))
@@ -265,6 +271,27 @@ function Profiles({ settings, busy, change, run }: { settings: DesktopSettings; 
           <p className="text-[13px] text-text-2">Trying it would change nothing: your desktop already matches it.</p>
         )}
       </Modal>
+      <Modal
+        open={!!timing}
+        onOpenChange={(o) => !o && setTiming(null)}
+        title={`Switch to ${timing?.name ?? ''} every day?`}
+        description="At that time each day your desktop switches to this profile, as Try and then Keep would. If the computer is off or you’re logged out then, that day’s switch is skipped."
+        footer={
+          <>
+            {timing && times[timing.id] && <Btn onClick={() => schedule(null)}>Stop switching</Btn>}
+            <Btn onClick={() => setTiming(null)}>Cancel</Btn>
+            <Btn variant="primary" disabled={!timing?.time} onClick={() => schedule(timing!.time)}>
+              Switch every day
+            </Btn>
+          </>
+        }
+      >
+        <label className="flex items-center gap-2 text-[13px]">
+          At
+          <input type="time" className={inputCls + ' w-32'} value={timing?.time ?? ''} onChange={(e) => timing && setTiming({ ...timing, time: e.target.value, error: '' })} />
+        </label>
+        {timing?.error && <p role="alert" className="mt-2 text-[13px] text-danger">{timing.error}</p>}
+      </Modal>
       <Card title="Presets and your profiles">
         <ul className="divide-y divide-border">
           {settings.profiles.map((p) => (
@@ -274,6 +301,7 @@ function Profiles({ settings, busy, change, run }: { settings: DesktopSettings; 
                   {p.name} {p.active && <span className="ml-1 text-[12px] font-normal text-text-2">{p.changed ? `In use, ${p.changed} settings changed since` : 'In use'}</span>}
                 </p>
                 <p className="text-[12px] leading-relaxed text-text-2">{p.description || 'Saved by you.'}</p>
+                {times[p.id] && <p className="text-[12px] text-text-2">Switches to it every day at {times[p.id]}.</p>}
               </div>
               <div className="flex shrink-0 gap-2">
                 <Btn size="sm" disabled={busy} aria-label={`Compare ${p.name}`} onClick={() => setComparing(p.id)}>
@@ -295,6 +323,9 @@ function Profiles({ settings, busy, change, run }: { settings: DesktopSettings; 
                     Delete
                   </Btn>
                 )}
+                <Btn size="sm" disabled={busy} aria-label={`Schedule ${p.name}`} onClick={() => setTiming({ id: p.id, name: p.name, time: times[p.id] ?? '09:00', error: '' })}>
+                  Schedule…
+                </Btn>
                 <Btn size="sm" disabled={busy} aria-label={`Try ${p.name}`} onClick={() => change({ op: 'preview', profile: p.id })}>
                   Try
                 </Btn>

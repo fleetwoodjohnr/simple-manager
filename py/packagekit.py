@@ -318,6 +318,17 @@ def check_name(params):
     return name
 
 
+def check_names(params):
+    """`name` (one package), or `names` (up to 200, as Packages nothing needs removes them together)."""
+    if "names" not in params:
+        return [check_name(params)]
+    names = params.get("names")
+    if not isinstance(names, list) or not 1 <= len(names) <= 200 or len(set(map(str, names))) != len(names) or \
+            not all(isinstance(n, str) and NAME_RE.fullmatch(n) for n in names):
+        raise Error("bad-request", "not a list of package names")
+    return sorted(names)
+
+
 def _within_plan(method, start, names, exclude):
     """Names in the plan reached from `start` through RequiredBy or DependsOn, one level at a time; None if the
     backend can't say. Never the backends' own recursive mode: dnf5's spins forever on RequiredBy for some packages
@@ -335,18 +346,21 @@ def _within_plan(method, start, names, exclude):
 
 
 def _plan(name):
-    r = yield ("Resolve", "(tas)", (FILTER_INSTALLED, [name]), False)
-    selected = sorted({pid for _info, pid, _s in r["packages"] if split_id(pid)["name"] == name})
-    if not selected:
-        raise Error("not-installed", f"{name} is not installed.")
+    """The plan for removing a package, or several (a list of names) in one transaction."""
+    wanted = [name] if isinstance(name, str) else list(name)
+    r = yield ("Resolve", "(tas)", (FILTER_INSTALLED, wanted), False)
+    selected = sorted({pid for _info, pid, _s in r["packages"] if split_id(pid)["name"] in wanted})
+    missing = sorted(set(wanted) - {split_id(pid)["name"] for pid in selected})
+    if missing:
+        raise Error("not-installed", f"{', '.join(missing)} {'is' if len(missing) == 1 else 'are'} not installed.")
     sim = yield ("RemovePackages", "(tasbb)", (FLAG_SIMULATE, selected, True, False), False)
-    names = {split_id(pid)["name"] for _i, pid, _s in sim["packages"]} | {name}
+    names = {split_id(pid)["name"] for _i, pid, _s in sim["packages"]} | set(wanted)
     # How the others relate to the selection, for grouping the plan: what needs it (and goes with it) and what it
     # needed (and nothing else does now). Anything neither walk reaches is shown without a reason.
     required_by, uses = set(), set()
     if not sim["error"] and len(names) > 1:
-        required_by = yield from _within_plan("RequiredBy", selected, names, {name})
-        uses = yield from _within_plan("DependsOn", selected, names, {name})
+        required_by = yield from _within_plan("RequiredBy", selected, names, set(wanted))
+        uses = yield from _within_plan("DependsOn", selected, names, set(wanted))
     needed_by = ()
     if not sim["error"] and not set(selected) & {pid for _i, pid, _s in sim["packages"]}:
         req = yield ("RequiredBy", "(tasb)", (FILTER_INSTALLED, selected, False), False)
@@ -369,7 +383,8 @@ def _plan(name):
 
 
 def plan_remove(params, done):
-    drive(_plan(check_name(params)), done)
+    names = check_names(params)
+    drive(_plan(names[0] if "names" not in params else names), done)
 
 
 # dnf5 refuses a change outright, rather than waiting, while another process reads its database: "Failed to acquire
@@ -438,8 +453,9 @@ def _remove(name, expect):
                                 lambda plan: ("RemovePackages", "(tasbb)", (0, plan["selected"], True, False), True))
     if r["error"] and r["error"][0] == ERROR_NOT_AUTHORIZED:
         raise Error("not-authorized", "Not removed: the administrator password was not given.")
-    after = yield ("Resolve", "(tas)", (FILTER_INSTALLED, [name]), False)
-    still = sorted(pid for _i, pid, _s in after["packages"] if split_id(pid)["name"] == name)
+    wanted = [name] if isinstance(name, str) else list(name)
+    after = yield ("Resolve", "(tas)", (FILTER_INSTALLED, wanted), False)
+    still = sorted(pid for _i, pid, _s in after["packages"] if split_id(pid)["name"] in wanted)
     return {
         "error": r["error"][1].strip() if r["error"] else None,
         "success": r["exit"] == EXIT_SUCCESS and not r["error"],
@@ -451,7 +467,8 @@ def remove(params, done):
     expect = params.get("expect")
     if not isinstance(expect, list) or not expect or not all(isinstance(x, str) for x in expect):
         raise Error("bad-request", "expect must list the package-ids of the reviewed plan")
-    drive(_remove(check_name(params), expect), done)
+    names = check_names(params)
+    drive(_remove(names[0] if "names" not in params else names, expect), done)
 
 
 # Updates

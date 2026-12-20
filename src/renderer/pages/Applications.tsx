@@ -47,6 +47,7 @@ export function ApplicationsPage() {
   const [selected, setSelected] = useState<string | null>(null)
   // Kept here, not in the app's details: a list refresh that drops the app mustn't close this dialog mid-removal
   const [removal, setRemoval] = useState<RemovalPlan | null>(null)
+  const [leftoversKey, setLeftoversKey] = useState(0)
 
   const load = async (refresh: boolean) => {
     setBusy(true)
@@ -92,7 +93,7 @@ export function ApplicationsPage() {
         }
       />
       <InstallDialog open={installing} onOpenChange={setInstalling} onInstalled={() => void load(true)} />
-      {removal && <RemovalDialog plan={removal} onClose={() => setRemoval(null)} onRemoved={() => void load(false)} onReplan={setRemoval} />}
+      {removal && <RemovalDialog plan={removal} onClose={() => setRemoval(null)} onRemoved={() => (void load(false), setLeftoversKey((k) => k + 1))} onReplan={setRemoval} />}
       {error && (
         <p role="alert" className="mb-3 rounded-lg border border-border bg-panel p-3 text-[13px] text-[var(--st-bad)]">
           {error}
@@ -153,7 +154,7 @@ export function ApplicationsPage() {
             </ul>
             <div className="lg:sticky lg:top-0 lg:self-start">
               <UnusedRuntimes />
-              <Leftovers />
+              <Leftovers key={leftoversKey} onReview={setRemoval} />
               {current ? <AppDetails app={current} advanced={advanced} onReview={setRemoval} /> : <Card><p className="text-[13px] text-text-3">Choose an app to see where it came from and what removing it would do.</p></Card>}
             </div>
           </div>

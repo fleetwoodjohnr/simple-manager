@@ -303,6 +303,23 @@ class FilesTogetherTests(unittest.TestCase):
     def sim(self, *ids):
         return {"packages": [(11, i, "") for i in ids], "error": None}
 
+    def test_several_packages_in_one_removal(self):
+        self.assertEqual(packagekit.check_names({"names": ["sm-b", "sm-a"]}), ["sm-a", "sm-b"])
+        self.assertEqual(packagekit.check_names({"name": "sm-a"}), ["sm-a"])
+        for bad in ({"names": []}, {"names": ["a", "a"]}, {"names": ["a", "-rf"]}, {"names": "a"}, {"names": ["x"] * 201}, {"names": [1]}):
+            with self.assertRaises(packagekit.Error, msg=repr(bad)):
+                packagekit.check_names(bad)
+        pid = lambda n: f"{n};1-1;x86_64;installed:fedora"
+        pk = lambda *ns: {"packages": [(1, pid(n), "") for n in ns], "error": None}
+        gone = lambda *ns: {"packages": [(packagekit.INFO_REMOVING, pid(n), "") for n in ns], "error": None}
+        plan, seen = self.drive(packagekit._plan(["sm-a", "sm-b"]), [pk("sm-a", "sm-b"), gone("sm-a", "sm-b"), pk(), pk(), gone("sm-a", "sm-b"), pk(), pk("glibc")])
+        self.assertEqual(seen[1][2][1], sorted(plan["selected"]))  # one simulated transaction for both
+        self.assertEqual(sorted(plan["selected"]), [pid("sm-a"), pid("sm-b")])
+        self.assertEqual((plan["blocked"], plan["stays"]), ([], ["glibc"]))
+        # one of them gone since the list was read: refused, nothing planned
+        with self.assertRaises(packagekit.Error):
+            self.drive(packagekit._plan(["sm-a", "sm-b"]), [pk("sm-a")])
+
     def test_a_removal_names_what_it_leaves_unused_and_what_stays(self):
         # sm-app needs sm-lib (which needs sm-deep) and glibc; old-junk was unneeded before, and dnf5's autoremove
         # takes it too: not this removal's doing

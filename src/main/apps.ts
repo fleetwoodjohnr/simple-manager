@@ -143,7 +143,9 @@ export function inventory(refresh = false): Promise<Checked<Inventory>> {
 
 interface Pending {
   plan: RemovalPlan
-  app: InstalledApp
+  /** null for Packages nothing needs: `names` instead. */
+  app: InstalledApp | null
+  names?: string[]
   argv?: { tool: string; args: string[] }
   expect?: string[]
   expires: number
@@ -338,11 +340,13 @@ export async function planRemoval(appId: string): Promise<Checked<RemovalPlan>> 
 }
 
 async function execute(p: Pending): Promise<RemovalResult | null> {
-  const { plan, app: a } = p
+  const { plan } = p
+  const a = p.app!
   if (plan.how === 'packagekit') {
     try {
-      const r = await packageDb(() => call<{ success: boolean; error: string | null; still_installed: boolean }>('packages.remove', { name: a.nativeId, expect: p.expect ?? [] }, 60 * 60_000))
-      if (!r.success && r.still_installed) return { outcome: 'failed', message: r.error ?? 'The package manager did not remove it.' }
+      const what = p.names ? { names: p.names } : { name: a.nativeId }
+      const r = await packageDb(() => call<{ success: boolean; error: string | null; still_installed: boolean }>('packages.remove', { ...what, expect: p.expect ?? [] }, 60 * 60_000))
+      if (r.still_installed && (p.names || !r.success)) return { outcome: 'failed', message: r.error ?? `The package manager did not remove ${p.names ? 'all of them' : 'it'}.` }
       return null
     } catch (e) {
       const err = e as Error
@@ -373,15 +377,20 @@ export async function remove(token: unknown): Promise<RemovalResult> {
   if (typeof token === 'string') pending.delete(token)
   if (!p || p.expires < Date.now()) return { outcome: 'not-removed', message: 'That review has expired. Review the removal again.' }
   if (p.plan.blocked.length) return { outcome: 'not-removed', message: p.plan.blocked.join(' ') }
-  const name = p.app.name
+  const name = p.app?.name ?? p.plan.appName
   const failed = await execute(p)
   if (failed) {
     activity.record('applications', `Remove ${name}`, failed.outcome === 'cancelled' ? 'cancelled' : 'failed', failed.message)
     if (failed.outcome === 'not-removed') {
-      const again = await planRemoval(p.app.id)
+      const again = p.app ? await planRemoval(p.app.id) : await planLeftovers(p.names)
       if (again.ok) failed.plan = again.value
     }
     return failed
+  }
+  if (!p.app) {
+    // the sidecar checked afterwards that none of them is installed
+    activity.record('applications', `Removed ${p.plan.packages.length} packages nothing needed`, 'ok', p.plan.packages.map((x) => x.name).join(', ').slice(0, 900))
+    return { outcome: 'removed', message: `${p.plan.packages.length} package${p.plan.packages.length === 1 ? ' was' : 's were'} removed.` }
   }
   // Removed only if a fresh scan agrees
   const inv = await inventory(true)
@@ -389,7 +398,7 @@ export async function remove(token: unknown): Promise<RemovalResult> {
     activity.record('applications', `Remove ${name}`, 'info', `The package manager finished, but the check afterwards failed: ${inv.message}`)
     return { outcome: 'failed', message: `The removal finished, but Simple Manager could not check the result: ${inv.message}` }
   }
-  if (inv.value.apps.some((x) => x.id === p.app.id)) {
+  if (inv.value.apps.some((x) => x.id === p.app!.id)) {
     activity.record('applications', `Remove ${name}`, 'failed', 'Finished, but it is still installed')
     return { outcome: 'failed', message: `The removal finished, but ${name} is still installed.` }
   }
@@ -474,6 +483,40 @@ export function parseDnfUnneeded(out: string): Leftovers['packages'] {
 
 export function parseAptAutoremove(out: string): Leftovers['packages'] {
   return [...out.matchAll(/^Remv ([a-z0-9][a-z0-9.+:-]*) \[([^\]]+)\]/gm)].map((m) => ({ name: m[1], version: m[2], bytes: null }))
+}
+
+/** Packages nothing needs, chosen on the page: one reviewed PackageKit removal (one password). Only names still on
+ * the list now; refused if it would remove anything that isn't (the sidecar's own checks apply too: protected,
+ * essential, the running kernel). */
+export async function planLeftovers(chosen: unknown): Promise<Checked<RemovalPlan>> {
+  const now = await leftovers()
+  if (!now.ok) return now
+  const listed = new Set(now.value?.packages.map((p) => p.name) ?? [])
+  const names = Array.isArray(chosen) ? [...new Set(chosen.filter((n): n is string => typeof n === 'string' && listed.has(n)))] : []
+  if (!names.length || names.length > 200) return { ok: false, message: 'None of those is on the list now. Look again.' }
+  try {
+    const r = await call<{ plan: unknown; blocked: unknown }>('packages.plan_remove', { names }, 6 * 60_000)
+    const packages = toPlanPackages(r.plan)
+    const plan: RemovalPlan = {
+      token: randomUUID(),
+      appId: '',
+      appName: `${names.length} package${names.length === 1 ? '' : 's'} nothing needs`,
+      how: 'packagekit',
+      packages,
+      impact: { freed: now.value!.packages.filter((p) => names.includes(p.name)).reduce<number | null>((n, p) => (n === null || p.bytes === null ? null : n + p.bytes), 0), apps: [], stays: [], unused: [], running: [], services: [], login: [], data: [] },
+      blocked: strs(r.blocked),
+      notes: ['Nothing installed needs them. A program you use yourself can be among them, if you never installed it by name: untick it to keep it.'],
+      needsPassword: true,
+      experimental: false
+    }
+    const more = [...new Set(packages.map((x) => x.name).filter((n) => !listed.has(n)))]
+    if (more.length) plan.blocked.push(`It would also remove ${more.slice(0, 8).join(', ')}${more.length > 8 ? ` and ${more.length - 8} more` : ''}, which ${more.length === 1 ? 'isn’t' : 'aren’t'} on the list.`)
+    for (const [k, p] of pending) if (p.expires < Date.now()) pending.delete(k)
+    pending.set(plan.token, { plan, app: null, names, expect: (Array.isArray(r.plan) ? (r.plan as { id?: unknown }[]) : []).map((x) => String(x.id)), expires: Date.now() + PLAN_LIFETIME })
+    return { ok: true, value: plan }
+  } catch (e) {
+    return { ok: false, message: (e as Error).message }
+  }
 }
 
 export const installonlyLimit = (conf: string): number => Number(/^\s*installonly_limit\s*=\s*(\d+)\s*$/m.exec(conf)?.[1] ?? 3)

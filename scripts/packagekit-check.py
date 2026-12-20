@@ -104,6 +104,26 @@ check("right password: removed and verified", res.get("success") is True and res
 r = ask("packages.plan_remove", name="cowsay")
 check("cowsay is gone", r.get("error", {}).get("code") == "not-installed", r)
 
+# Packages nothing needs (what the page lists: dnf's --unneeded, apt's autoremove), removed together: one password
+import re  # noqa: E402
+if dnf:
+    unneeded = subprocess.run(["dnf", "-C", "-q", "repoquery", "--unneeded", "--queryformat", "%{name}\n"], capture_output=True, text=True).stdout.split()
+else:
+    unneeded = re.findall(r"^Remv (\S+)", subprocess.run(["apt-get", "-s", "autoremove"], capture_output=True, text=True).stdout, re.M)
+left = ["sm-left-a", "sm-left-b"]
+check("the two packages marked as dependencies are listed as nothing needs them", set(left) <= set(unneeded), unneeded)
+r = ask("packages.plan_remove", names=left + ["not-a-package-anywhere"])
+check("several at once: one that isn't installed refuses the lot", r.get("error", {}).get("code") == "not-installed", r)
+r = ask("packages.plan_remove", names=left)
+plan = r.get("result", {})
+check("plan for both: not blocked, both selected, nothing else", plan.get("blocked") == [] and sorted(p["name"] for p in plan.get("plan", [])) == left
+      and all(p["role"] == "selected" and p["action"] == "remove" for p in plan["plan"]), r)
+prompts = answer["prompts"]
+r = ask("packages.remove", names=left, expect=[p["id"] for p in plan["plan"]])
+res = r.get("result", {})
+check("both removed, with one password prompt", res.get("success") is True and res.get("still_installed") is False
+      and not installed("sm-left-a") and not installed("sm-left-b") and answer["prompts"] == prompts + 1, r)
+
 # Updates
 prompts = answer["prompts"]
 r = ask("packages.updates")

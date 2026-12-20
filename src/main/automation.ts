@@ -47,7 +47,19 @@ export const timerUnit = (id: TaskId, schedule: 'daily' | 'weekly') =>
   `# Made by Simple Manager (Automation).\n[Unit]\nDescription=Simple Manager: ${TASKS.find((t) => t.id === id)!.title} (${schedule})\n\n[Timer]\nOnCalendar=${schedule}\nRandomizedDelaySec=30min\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n`
 
 export const scheduleOf = (timer: string): 'daily' | 'weekly' | null => /^OnCalendar=(daily|weekly)\s*$/m.exec(timer)?.[1] as 'daily' | 'weekly' | null ?? null
-export const exeOf = (service: string): string | null => /^ExecStart="([^"]+)" --task [a-z]+\s*$/m.exec(service)?.[1] ?? null
+export const exeOf = (service: string): string | null => /^ExecStart="([^"]+)" --task (?:[a-z]+|profile:[a-z0-9-]{1,40})\s*$/m.exec(service)?.[1] ?? null
+
+// Desktop profiles on a schedule: a timer per profile switches to it every day at a time you chose, through the same
+// sidecar steps as Try and Keep. No catching up: a switch missed while the computer was off doesn't run at the next
+// login, where two missed ones would run in no particular order.
+export const PROFILE_ID = /^[a-z0-9-]{1,40}$/
+const TIME = /^(?:[01]\d|2[0-3]):[0-5]\d$/
+const profileUnit = (p: string) => `simple-manager-profile-${p}`
+export const profileService = (p: string, exe: string) =>
+  `# Made by Simple Manager (Desktop profiles). Turn it off there, or run: systemctl --user disable --now ${profileUnit(p)}.timer\n[Unit]\nDescription=Simple Manager: switch to a desktop profile\n\n[Service]\nType=oneshot\nExecStart="${exe}" --task profile:${p}\n`
+export const profileTimer = (time: string) =>
+  `# Made by Simple Manager (Desktop profiles).\n[Unit]\nDescription=Simple Manager: switch to a desktop profile at ${time}\n\n[Timer]\nOnCalendar=*-*-* ${time}:00\n\n[Install]\nWantedBy=timers.target\n`
+export const profileTimeOf = (timer: string): string | null => /^OnCalendar=\*-\*-\* ((?:[01]\d|2[0-3]):[0-5]\d):00\s*$/m.exec(timer)?.[1] ?? null
 
 /** The program a timer should start: an installed copy, or the AppImage file. null for a development build. */
 export function currentExe(): string | null {
@@ -100,12 +112,13 @@ export async function repoint(): Promise<string[]> {
   const exe = currentExe()
   const done: string[] = []
   if (!exe || process.platform !== 'linux') return done
-  for (const t of TASKS) {
-    const file = path.join(unitDir(), `${unitName(t.id)}.service`)
+  const units = [...TASKS.map((t) => [unitName(t.id), serviceUnit(t.id, exe)]), ...Object.keys(await profileSchedules()).map((p) => [profileUnit(p), profileService(p, exe)])]
+  for (const [name, text] of units) {
+    const file = path.join(unitDir(), `${name}.service`)
     const was = await fs.readFile(file, 'utf8').then(exeOf, () => null)
     if (!was || was === exe || (await fs.access(was).then(() => true, () => false))) continue
-    await atomicWrite(file, serviceUnit(t.id, exe), 0o644)
-    done.push(t.id)
+    await atomicWrite(file, text, 0o644)
+    done.push(name.replace(/^simple-manager-/, ''))
   }
   if (done.length) {
     await systemctl(['daemon-reload'])
@@ -144,6 +157,56 @@ export async function setSchedule(id: unknown, schedule: unknown): Promise<Autom
   }
   activity.record('automation', `Scheduled “${TASKS.find((t) => t.id === id)!.title}” ${schedule}`, 'ok', exe)
   return status()
+}
+
+/** Profile id → the time it's switched to every day ("HH:MM"), from the timers Simple Manager wrote. */
+export async function profileSchedules(): Promise<Record<string, string>> {
+  const out: Record<string, string> = {}
+  for (const f of await fs.readdir(unitDir()).catch(() => [] as string[])) {
+    const p = /^simple-manager-profile-([a-z0-9-]{1,40})\.timer$/.exec(f)?.[1]
+    const time = p ? profileTimeOf(await fs.readFile(path.join(unitDir(), f), 'utf8').catch(() => '')) : null
+    if (p && time) out[p] = time
+  }
+  return out
+}
+
+/** Switch to a profile every day at `time` ("HH:MM"), or stop (null). */
+export async function setProfileSchedule(profile: unknown, time: unknown): Promise<Record<string, string>> {
+  if (typeof profile !== 'string' || !PROFILE_ID.test(profile) || !(time === null || (typeof time === 'string' && TIME.test(time)))) throw new Error('Invalid request')
+  if (process.platform !== 'linux') throw new Error('Scheduling requires Linux and systemd.')
+  const timer = `${profileUnit(profile)}.timer`
+  if (time === null) {
+    await systemctl(['disable', '--now', timer])
+    for (const ext of ['timer', 'service']) await fs.rm(path.join(unitDir(), `${profileUnit(profile)}.${ext}`), { force: true })
+    await systemctl(['daemon-reload'])
+    activity.record('desktop', 'Stopped switching to a desktop profile on a schedule', 'ok', profile)
+    return profileSchedules()
+  }
+  const exe = currentExe()
+  if (!exe) throw new Error('This is a development build, or its path can’t be put in a timer, so nothing was scheduled.')
+  await fs.mkdir(unitDir(), { recursive: true })
+  await atomicWrite(path.join(unitDir(), `${profileUnit(profile)}.service`), profileService(profile, exe), 0o644)
+  await atomicWrite(path.join(unitDir(), timer), profileTimer(time), 0o644)
+  await systemctl(['daemon-reload'])
+  const r = await systemctl(['enable', '--now', timer])
+  await systemctl(['restart', timer])
+  if (!r || r.code !== 0) {
+    activity.record('desktop', 'Switch to a desktop profile on a schedule', 'failed', r?.stderr.trim() || 'systemctl isn’t available')
+    throw new Error(`systemd refused: ${r?.stderr.trim() || 'systemctl isn’t available'}`)
+  }
+  activity.record('desktop', `Switch to a desktop profile every day at ${time}`, 'ok', profile)
+  return profileSchedules()
+}
+
+/** A scheduled switch: Try, then Keep, as from the page (each setting checked by the sidecar). */
+export async function runProfile(profile: string): Promise<{ ok: boolean; summary: string }> {
+  const desktop = await import('./desktop')
+  const tried = await desktop.change({ op: 'preview', profile }).catch((e: Error) => ({ ok: false as const, message: e.message }))
+  const kept = tried.ok ? await desktop.change({ op: 'keep' }).catch((e: Error) => ({ ok: false as const, message: e.message })) : tried
+  const summary = kept.ok ? `Switched to the desktop profile ${profile}${tried.ok && tried.problems.length ? `; not changed: ${tried.problems.join('; ')}` : ''}` : `Couldn’t switch to the desktop profile ${profile}: ${kept.message}`
+  activity.record('desktop', 'Scheduled desktop profile', kept.ok ? 'ok' : 'failed', summary)
+  if (!kept.ok) notify('Simple Manager: desktop profile', summary)
+  return { ok: kept.ok, summary }
 }
 
 // ---------- Running a task ----------
@@ -222,8 +285,9 @@ export async function runTask(id: unknown, quiet = false): Promise<{ ok: boolean
 }
 
 /** `--task <id>` on the command line: run it with no window, then quit. null when the arguments name no task. */
-export function taskArg(argv: string[]): { id: TaskId } | 'invalid' | null {
+export function taskArg(argv: string[]): { id: TaskId } | { profile: string } | 'invalid' | null {
   const i = argv.indexOf('--task')
   if (i < 0) return null
-  return isTask(argv[i + 1]) ? { id: argv[i + 1] as TaskId } : 'invalid'
+  const p = /^profile:([a-z0-9-]{1,40})$/.exec(argv[i + 1] ?? '')?.[1]
+  return p ? { profile: p } : isTask(argv[i + 1]) ? { id: argv[i + 1] as TaskId } : 'invalid'
 }

@@ -17,15 +17,49 @@ test('applications lists what is installed, on every system', async () => {
   await expect(page.getByRole('alert')).toHaveCount(0)
   await page.getByRole('list', { name: 'Installed apps' }).getByRole('button').first().click()
   await expect(page.getByText('Installed by', { exact: true })).toBeVisible()
-  // Fedora: the kernels are always listed, read without a password; nothing is offered to remove
+  // Fedora: the kernels are always listed, read without a password; removing packages needs a review first
   if (existsSync('/usr/bin/dnf5') && existsSync('/usr/bin/rpm')) {
     const card = page.getByRole('region', { name: 'Packages nothing needs' })
     await expect(card).toContainText('(running now)', { timeout: 60_000 })
-    await expect(card.getByRole('button')).toHaveCount(0)
+    await expect(card.getByRole('button')).toHaveCount((await card.getByText('Show them').count()) ? 1 : 0)
   }
   const axe = await new AxeBuilder({ page }).setLegacyMode(true).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
   expect(axe.violations.map((v) => `${v.id} — ${v.help} (${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(' | ')})`)).toEqual([])
   if (shots) await page.screenshot({ path: path.join(shots, 'applications.png') })
+  await quit(app)
+})
+
+test('packages nothing needs: the ones ticked are reviewed, then removed together (stand-in handlers)', async () => {
+  test.skip(process.platform !== 'linux', 'Linux only')
+  const { app, page } = await launch()
+  await app.evaluate(({ ipcMain }) => {
+    const g = globalThis as unknown as { sm: { asked: unknown[]; removed: boolean } }
+    g.sm = { asked: [], removed: false }
+    const pkgs = [{ name: 'dbus-x11', version: '1.16-1', bytes: 36_604 }, { name: 'evince-djvu', version: '48.1-11', bytes: 1_200_000 }, { name: 'flashrom', version: '1.4-2', bytes: 2_000_000 }]
+    for (const c of ['apps:leftovers', 'apps:plan-leftovers', 'apps:remove']) ipcMain.removeHandler(c)
+    ipcMain.handle('apps:leftovers', () => ({ ok: true, value: { command: 'sudo dnf autoremove', mark: 'sudo dnf mark user', packages: g.sm.removed ? pkgs.slice(1, 2) : pkgs, kernels: [], keep: 3 } }))
+    ipcMain.handle('apps:plan-leftovers', (_e, names: string[]) => {
+      g.sm.asked.push(names)
+      return { ok: true, value: { token: 't1', appId: '', appName: `${names.length} packages nothing needs`, how: 'packagekit', packages: names.map((name) => ({ name, version: '1', arch: 'noarch', repo: '', summary: '', role: 'selected' })), impact: { freed: 2_036_604, apps: [], stays: [], unused: [], running: [], services: [], login: [], data: [] }, blocked: [], notes: [], needsPassword: true, experimental: false } }
+    })
+    ipcMain.handle('apps:remove', () => ((g.sm.removed = true), { outcome: 'removed', message: '2 packages were removed.' }))
+  })
+  await page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: /^Applications/ }).click()
+  const card = page.getByRole('region', { name: 'Packages nothing needs' })
+  await card.getByText('Show them').click({ timeout: 120_000 })
+  await card.getByRole('checkbox', { name: 'evince-djvu' }).uncheck()
+  await card.getByRole('button', { name: 'Review removing 2…' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Remove 2 packages nothing needs?' })
+  await expect(dialog.getByRole('region', { name: 'What this changes' })).toContainText('Frees about 2')
+  expect(await app.evaluate(() => (globalThis as unknown as { sm: { asked: unknown[] } }).sm.asked)).toEqual([['dbus-x11', 'flashrom']])
+  await dialog.getByRole('button', { name: 'Remove 2 packages' }).click()
+  await expect(dialog.getByRole('status')).toHaveText('2 packages were removed.')
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  // the card reads the list again: only the one kept is left
+  await card.getByText('Show them').click()
+  await expect(card.getByRole('checkbox')).toHaveCount(1)
+  await expect(card.getByRole('checkbox', { name: 'evince-djvu' })).toBeChecked()
   await quit(app)
 })
 

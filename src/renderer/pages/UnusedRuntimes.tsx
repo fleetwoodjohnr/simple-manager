@@ -1,7 +1,7 @@
 // Flatpak runtimes no installed app uses, as Flatpak itself decides: shown only when there are some, removed after
 // you choose them. Those installed for everyone ask for your password (Flatpak's own system helper).
 import { useEffect, useState } from 'react'
-import type { Leftovers as LeftoversData, UnusedRuntime } from '../../shared/ipc-types'
+import type { Leftovers as LeftoversData, RemovalPlan, UnusedRuntime } from '../../shared/ipc-types'
 import { Btn, Card, Modal, cx } from '../ui'
 import { bytes } from './format'
 
@@ -95,10 +95,20 @@ export function UnusedRuntimes() {
 }
 
 // Packages the package manager would autoremove, and the kernels installed: shown only, with the command that does it.
-export function Leftovers() {
+export function Leftovers({ onReview }: { onReview: (plan: RemovalPlan) => void }) {
   const [data, setData] = useState<LeftoversData | null>(null)
   const [error, setError] = useState('')
+  const [off, setOff] = useState<Set<string>>(new Set())
+  const [busy, setBusy] = useState(false)
   useEffect(() => void window.simpleManager.appsLeftovers().then((r) => (r.ok ? setData(r.value) : setError(r.message))), [])
+  const review = async () => {
+    setBusy(true)
+    const r = await window.simpleManager.appsPlanLeftovers(data!.packages.map((p) => p.name).filter((n) => !off.has(n)))
+    setBusy(false)
+    if (r.ok) onReview(r.value)
+    else setError(r.message)
+  }
+  const chosen = (data?.packages.length ?? 0) - off.size
   if (error) return <Card title="Packages nothing needs" className="mb-3"><p className="text-[12.5px] text-text-2">{error}</p></Card>
   if (!data || (!data.packages.length && !data.kernels.length)) return null
   const known = data.packages.filter((p) => p.bytes !== null)
@@ -109,16 +119,25 @@ export function Leftovers() {
       {data.packages.length > 0 ? (
         <>
           <p className="text-[12.5px] leading-relaxed text-text-2">
-            {data.packages.length} package{data.packages.length === 1 ? '' : 's'}{size} came in only for something that has since been removed. Simple Manager only shows them: {code(data.command)} in a terminal removes them, after listing them and asking once. A package you use yourself can be among them, if you never installed it by name; {code(`${data.mark} NAME`)} keeps it.
+            {data.packages.length} package{data.packages.length === 1 ? '' : 's'}{size} came in only for something that has since been removed. A package you use yourself can be among them, if you never installed it by name: untick it, or {code(`${data.mark} NAME`)} in a terminal keeps it for good.
           </p>
           <details className="mt-2 text-[13px]">
             <summary className="cursor-pointer">Show them</summary>
-            <ul className="mt-1 columns-2 text-[12.5px] text-text-2">
+            <ul aria-label="Packages nothing needs" className="mt-1 columns-2 text-[12.5px] text-text-2">
               {data.packages.map((p) => (
-                <li key={p.name} className="truncate" title={`${p.name} ${p.version}`}>{p.name}{p.bytes !== null && <span className="text-text-3"> · {bytes(p.bytes)}</span>}</li>
+                <li key={p.name} className="truncate" title={`${p.name} ${p.version}`}>
+                  <label className="cursor-pointer">
+                    <input type="checkbox" className="mr-1.5 align-middle" checked={!off.has(p.name)} onChange={(e) => setOff((s) => { const n = new Set(s); if (e.target.checked) n.delete(p.name); else n.add(p.name); return n })} />
+                    {p.name}
+                  </label>
+                  {p.bytes !== null && <span className="text-text-3"> · {bytes(p.bytes)}</span>}
+                </li>
               ))}
             </ul>
           </details>
+          <Btn size="sm" className="mt-2" onClick={() => void review()} disabled={busy || chosen === 0}>
+            {busy ? 'Checking…' : `Review removing ${chosen === data.packages.length ? 'them' : chosen}…`}
+          </Btn>
         </>
       ) : (
         <p className="text-[12.5px] text-text-2">None: every package is one you installed or one something needs.</p>

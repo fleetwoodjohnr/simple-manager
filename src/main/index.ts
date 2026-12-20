@@ -186,7 +186,13 @@ function registerIpc() {
   })
   handle('desktop:page', () => desktop.page())
   handle('desktop:adopt', (_e, on: unknown) => desktop.adopt(on))
-  handle('desktop:change', (_e, c: unknown) => desktop.change(c))
+  handle('desktop:change', async (_e, c: unknown) => {
+    const r = await desktop.change(c)
+    // a deleted profile's daily switch goes with it
+    const p = (c as { op?: unknown; profile?: unknown } | null)?.profile
+    if (r.ok && (c as { op?: unknown }).op === 'delete' && typeof p === 'string' && (await automation.profileSchedules())[p]) await automation.setProfileSchedule(p, null).catch(() => undefined)
+    return r
+  })
   handle('desktop:shortcuts', () => desktop.shortcuts())
   handle('desktop:rules', () => desktop.rules())
   handle('desktop:widgets', () => desktop.widgets())
@@ -198,6 +204,8 @@ function registerIpc() {
   handle('automation:status', () => automation.status())
   handle('automation:set', (_e, id: unknown, schedule: unknown) => automation.setSchedule(id, schedule))
   handle('automation:run', (_e, id: unknown) => automation.runTask(id, true))
+  handle('desktop:profile-schedules', () => automation.profileSchedules())
+  handle('desktop:profile-schedule', (_e, profile: unknown, time: unknown) => automation.setProfileSchedule(profile, time))
   handle('troubleshoot:flows', () => troubleshoot.FLOWS)
   handle('troubleshoot:run', (_e, id: unknown) => troubleshoot.run(id))
   handle('checkup:run', () => checkup.run())
@@ -227,6 +235,7 @@ function registerIpc() {
   })
   handle('apps:unused-runtimes', () => apps.unusedRuntimes())
   handle('apps:leftovers', () => apps.leftovers())
+  handle('apps:plan-leftovers', (_e, names: unknown) => apps.planLeftovers(names))
   handle('apps:remove-unused-runtimes', (_e, refs: unknown) => apps.removeUnusedRuntimes(refs))
   handle('desktop:widgets-export', async () => {
     const res = await dialog.showSaveDialog(mainWindow!, { title: 'Export your widgets', defaultPath: 'widgets.json', filters: [{ name: 'Widgets', extensions: ['json'] }] })
@@ -383,7 +392,7 @@ if (task) {
     let code = 2
     if (task !== 'invalid') {
       hardenSessions()
-      const r = await automation.runTask(task.id).catch(() => ({ ok: false }))
+      const r = await ('profile' in task ? automation.runProfile(task.profile) : automation.runTask(task.id)).catch(() => ({ ok: false }))
       code = r.ok ? 0 : 1
       await new Promise((done) => setTimeout(done, 1500)) // the notification is handed to the desktop
     }
