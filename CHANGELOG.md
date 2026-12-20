@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.9.1 — unreleased (beta)
+## 0.9.1 — 2026-12-20 (beta)
 
 - **Desktop Icons has its own place in the sidebar**, and opens on a grid of your apps: click one to put it on the desktop. Your own program, and the icons on the desktop now, are below. **Applications** has **Add to desktop** for an app with a menu entry, or an AppImage. In the command palette: “add to desktop”, “desktop shortcut”.
 - **Removing an app says what it changes**: your apps that go with it, its programs running now, its services and login items, about how much space it frees, what it uses that stays and what nothing needs afterwards (for a Flatpak, its runtime and whether another app uses it), and your settings and data folders it leaves behind, with their size.

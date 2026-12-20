@@ -12,7 +12,7 @@ const nav = (page: Page, label: string) => page.getByRole('navigation', { name: 
 test('overview shows detected facts and every section is listed', async () => {
   const { app, page } = await launch()
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Overview')
-  await expect(page.getByRole('navigation', { name: 'Sections' }).getByRole('button')).toHaveCount(19)
+  await expect(page.getByRole('navigation', { name: 'Sections' }).getByRole('button')).toHaveCount(20)
   // The system's own name for itself (Ubuntu's doesn't contain "Linux").
   const osName = process.platform === 'linux' ? /^PRETTY_NAME="?([^"\n]+)/m.exec(readFileSync('/etc/os-release', 'utf8'))![1] : process.platform === 'win32' ? 'Windows' : 'macOS'
   await expect(page.getByRole('region', { name: 'This computer' })).toContainText(osName)
@@ -637,7 +637,7 @@ test('desktop: widgets added, set up, given a place, restyled, arranged and remo
 
 test('every section of the spec is built: none says it is not available yet', async () => {
   const { app, page } = await launch()
-  await expect(page.getByRole('navigation', { name: 'Sections' }).getByRole('button')).toHaveCount(19)
+  await expect(page.getByRole('navigation', { name: 'Sections' }).getByRole('button')).toHaveCount(20)
   await expect(page.getByText('(not available yet)')).toHaveCount(0)
   await quit(app)
 })
