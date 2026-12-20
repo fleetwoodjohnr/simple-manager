@@ -3,8 +3,8 @@ import { promises as fs } from 'node:fs'
 import { run, systemTool } from './exec'
 import { HELPER_PATH } from './platform/detect'
 
-export const HELPER_PROTOCOL = 3
-export type HelperVerb = 'nft-state' | 'dns-level' | 'local-names' | 'crypto-level' | 'adopt-firewall-gui' | 'ssh-server'
+export const HELPER_PROTOCOL = 4
+export type HelperVerb = 'nft-state' | 'dns-level' | 'local-names' | 'crypto-level' | 'adopt-firewall-gui' | 'ssh-server' | 'restore-points' | 'restore-point'
 /** The only arguments each verb takes; the helper checks them again. */
 const ARGS: Record<HelperVerb, readonly string[] | null> = {
   'nft-state': null,
@@ -12,7 +12,9 @@ const ARGS: Record<HelperVerb, readonly string[] | null> = {
   'local-names': ['on', 'off'],
   'crypto-level': ['off', 'basic', 'balanced', 'strict'],
   'adopt-firewall-gui': null,
-  'ssh-server': ['on', 'off']
+  'ssh-server': ['on', 'off'],
+  'restore-points': null,
+  'restore-point': null
 }
 
 export type HelperResult = { ok: true; value: Record<string, unknown> } | { ok: false; cancelled: boolean; message: string }

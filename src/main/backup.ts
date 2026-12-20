@@ -1,10 +1,13 @@
 // Backup & Recovery (spec §25): which snapshot or backup tools are set up on this computer and how recent their last
-// snapshot is, as far as an ordinary user can read it. Nothing here makes, restores or deletes a snapshot. Linux: snapper
+// snapshot is, as far as an ordinary user can read it. Restore points: snapper snapshots of the system listed and made
+// through the administrator helper; nothing here restores or deletes one. Linux: snapper
 // (btrfs), Timeshift and Déjà Dup; macOS: Time Machine; Windows: System Restore. The last two are read the way their
 // tools document and are marked experimental until they are run on those systems.
 import { promises as fs } from 'node:fs'
-import type { BackupStatus, BackupTool } from '../shared/ipc-types'
+import type { BackupStatus, BackupTool, Checked, RestorePoint } from '../shared/ipc-types'
+import * as activity from './activity'
 import { runTool } from './exec'
+import { runHelper } from './helper'
 import { detect } from './platform/detect'
 
 const read = (f: string) => fs.readFile(f, 'utf8').catch(() => null)
@@ -131,6 +134,36 @@ async function windows(): Promise<BackupTool[]> {
   return [tool({ id: 'restore', name: 'System Restore', state: parsed ? (parsed.count ? 'configured' : 'installed') : 'unknown', detail: parsed ? (parsed.count ? `${parsed.count} restore point${parsed.count === 1 ? '' : 's'}; ${age(parsed.last)}.` : 'System Restore has no restore points, so it may be turned off.') : 'Restore points couldn’t be read (listing them needs an administrator).', last: parsed?.last ?? null, automatic: null, experimental: true })]
 }
 
+/** Why restore points can't be listed or made here, or null when they can: snapper's configuration for the system
+ * (root, of /) and the administrator helper of an installed rpm or deb. */
+export async function restorePointsUnavailable(): Promise<string | null> {
+  if (process.platform !== 'linux') return 'Restore points are snapper snapshots, on Linux.'
+  const cfgs = await runTool('snapper', ['--jsonout', 'list-configs'], { timeoutMs: 8000 })
+  if (!cfgs) return 'snapper isn’t installed, so restore points can’t be made from here.'
+  const configs = cfgs.code === 0 ? parseSnapperConfigs(cfgs.stdout) : null
+  if (configs && !configs.some((c) => c.config === 'root' && c.subvolume === '/')) return 'snapper has no configuration for the system (root, of /), so restore points can’t be made from here.'
+  const info = await detect()
+  return info.install.privileged ? null : info.install.reason
+}
+
+export async function restorePoints(): Promise<Checked<{ count: number; points: RestorePoint[] }>> {
+  const r = await runHelper('restore-points')
+  if (!r.ok) return { ok: false, message: r.message }
+  const points = Array.isArray(r.value.points) ? (r.value.points as RestorePoint[]) : []
+  return { ok: true, value: { count: Number(r.value.count) || points.length, points } }
+}
+
+export async function makeRestorePoint(): Promise<Checked<number>> {
+  const r = await runHelper('restore-point')
+  if (!r.ok) {
+    if (!r.cancelled) activity.record('backup', 'Make a restore point', 'failed', r.message)
+    return { ok: false, message: r.message }
+  }
+  const n = Number(r.value.number)
+  activity.record('backup', 'Made a restore point', 'ok', `snapper snapshot ${n} of the system`)
+  return { ok: true, value: n }
+}
+
 export async function status(): Promise<BackupStatus> {
   const info = await detect()
   const tools = info.os.family === 'linux' ? await linux() : info.os.family === 'macos' ? await macos() : await windows()
@@ -139,6 +172,7 @@ export async function status(): Promise<BackupStatus> {
   const recent = (t: BackupTool) => t.last !== null && Date.now() - t.last < 14 * DAY
   return {
     tools,
+    restorePointsUnavailable: await restorePointsUnavailable(),
     rootFilesystem: info.os.family === 'linux' ? root : null,
     protection: set.length === 0 ? (tools.some((t) => t.state === 'unknown') ? 'unknown' : 'none') : set.some(recent) ? 'recent' : set.every((t) => t.last === null) ? 'unknown' : 'old',
     notChecked: [

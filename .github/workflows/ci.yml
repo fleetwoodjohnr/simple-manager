@@ -212,7 +212,7 @@ jobs:
         run: |
           h=/usr/libexec/simple-manager/simple-manager-helper
           test "$(stat -c '%U:%G %a' "$h")" = "root:root 755"
-          "$h" version | grep -q '"protocol": 3'
+          "$h" version | grep -q '"protocol": 4'
           test -f /usr/share/polkit-1/actions/app.simplemanager.helper.policy
           echo '{"id":1,"method":"hello"}' | python3 -I "/opt/Simple Manager/resources/py/sm_py.py" | grep -q '"gi":true'
       - name: Verify installed desktop service and read-only sidecar payloads

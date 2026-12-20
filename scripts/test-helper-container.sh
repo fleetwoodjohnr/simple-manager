@@ -19,7 +19,30 @@ podman run --rm --cap-add NET_ADMIN --network private -v "$PWD/packaging/helper:
   nft add table ip t
   nft "add chain ip t in { type filter hook input priority 0; }"
   check "input chain without policy defaults to accept" "d[\"input_chains\"][0][\"policy\"] == \"accept\""
-  $h version | grep -q "\"protocol\": 3"
+  $h version | grep -q "\"protocol\": 4"
+  # restore points: a stand-in snapper that records what it was asked (real snapshots need btrfs, which a rootless
+  # container cannot mount)
+  printf "%s\n" "#!/bin/sh" "echo \"\$*\" >> /tmp/snapper.argv" \
+    "case \"\$*\" in" \
+    "  \"--jsonout list-configs\") cat /tmp/configs.json ;;" \
+    "  \"--jsonout -c root list\") echo \"{\\\"root\\\": [{\\\"number\\\": 0, \\\"type\\\": \\\"single\\\"}, {\\\"number\\\": 7, \\\"type\\\": \\\"pre\\\", \\\"date\\\": \\\"2026-12-20 10:00:00\\\", \\\"description\\\": \\\"dnf\\\"}, {\\\"number\\\": 8, \\\"type\\\": \\\"single\\\", \\\"description\\\": \\\"Simple Manager restore point\\\"}]}\" ;;" \
+    "  *create*) echo 42 ;;" \
+    "  *) exit 1 ;;" \
+    "esac" > /usr/bin/snapper
+  chmod 755 /usr/bin/snapper
+  echo "{\"configs\": [{\"config\": \"home\", \"subvolume\": \"/home\"}]}" > /tmp/configs.json
+  $h restore-point | grep -q "no configuration for the system" || exit 1
+  if grep -q create /tmp/snapper.argv; then exit 1; fi
+  echo "no root configuration: refused, nothing made"
+  echo "{\"configs\": [{\"config\": \"root\", \"subvolume\": \"/\"}]}" > /tmp/configs.json
+  out=$($h restore-points); echo "restore points: $out"
+  echo "$out" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d[\"protocol\"] == 4 and d[\"count\"] == 2 and [p[\"number\"] for p in d[\"points\"]] == [7, 8] and d[\"points\"][1][\"ours\"] and not d[\"points\"][0][\"ours\"], d"
+  out=$($h restore-point); echo "restore point: $out"
+  echo "$out" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d[\"number\"] == 42, d"
+  grep -qx -- "-c root create --type single --cleanup-algorithm number --description Simple Manager restore point --print-number" /tmp/snapper.argv || exit 1
+  echo "create: the exact argv"
+  $h restore-point extra | grep -q "unexpected arguments" || exit 1
+  echo "extra argument refused"
   if $h "../../etc/passwd" | grep -q "unknown verb"; then echo "arbitrary verb refused"; else exit 1; fi
   echo "helper container test passed"
 '

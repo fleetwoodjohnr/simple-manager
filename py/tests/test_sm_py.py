@@ -58,7 +58,7 @@ class HelperTests(unittest.TestCase):
 
     def test_cli_refuses_without_root_and_bad_arguments(self):
         h = os.path.join(ROOT, "packaging", "helper", "simple-manager-helper")
-        self.assertEqual(json.loads(subprocess.run([h, "version"], capture_output=True, text=True).stdout), {"protocol": 3})
+        self.assertEqual(json.loads(subprocess.run([h, "version"], capture_output=True, text=True).stdout), {"protocol": 4})
         if os.geteuid() != 0:
             r = subprocess.run([h, "nft-state"], capture_output=True, text=True)
             self.assertEqual(r.returncode, 2)

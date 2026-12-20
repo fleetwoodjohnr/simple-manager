@@ -1425,6 +1425,40 @@ test('system checkup: a list from every part, Fix recommended reviewed first, th
   await quit(app)
 })
 
+test('system checkup: a restore point before a system fix; when it can’t be made nothing changes (stand-in handlers)', async () => {
+  const { app, page } = await launch()
+  await app.evaluate(({ ipcMain }) => {
+    const g = globalThis as unknown as { sm: { log: string[] } }
+    g.sm = { log: [] }
+    const fix = { key: 'dns-level', label: 'Protect name lookups', does: 'Turns on DNS over TLS where the server offers it.', admin: true, unavailable: null, timed: false }
+    const items = [{ id: 'security:dns-level', area: 'security', severity: 'medium', title: 'Name lookups aren’t protected', detail: 'Turn it on.', goto: { section: 'security', label: 'Open the Security Center' }, fix }]
+    for (const c of ['checkup:run', 'checkup:fix', 'backup:restore-points-unavailable', 'backup:make-restore-point']) ipcMain.removeHandler(c)
+    ipcMain.handle('checkup:run', () => ({ items, checked: ['Security'], couldNot: [], at: Date.now() }))
+    ipcMain.handle('checkup:fix', (_e, keys: string[]) => (g.sm.log.push(`fix ${keys.join(',')}`), keys.map((key) => ({ key, label: 'Protect name lookups', ok: true, message: 'Protect name lookups: done.' }))))
+    ipcMain.handle('backup:restore-points-unavailable', () => null)
+    ipcMain.handle('backup:make-restore-point', () => {
+      g.sm.log.push('point')
+      return g.sm.log.length === 1 ? { ok: false, message: 'snapper said no' } : { ok: true, value: 5 }
+    })
+  })
+  const log = () => app.evaluate(() => (globalThis as unknown as { sm: { log: string[] } }).sm.log)
+  await nav(page, 'System Checkup').click()
+  const list = page.getByRole('list', { name: 'Recommendations' })
+  await list.getByRole('checkbox').check() // a system change is never ticked for you
+  await page.getByRole('button', { name: 'Fix recommended (1)' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Fix recommended' })
+  await expect(dialog.getByRole('switch', { name: 'Make a restore point first' })).toBeChecked()
+  await dialog.getByRole('button', { name: 'Make these changes' }).click()
+  await expect(page.getByRole('status', { name: 'Result' })).toContainText('No restore point was made, so nothing was changed: snapper said no')
+  expect(await log()).toEqual(['point'])
+  await list.getByRole('checkbox').check()
+  await page.getByRole('button', { name: 'Fix recommended (1)' }).click()
+  await dialog.getByRole('button', { name: 'Make these changes' }).click()
+  await expect(page.getByRole('status', { name: 'Result' })).toContainText('Protect name lookups: done.')
+  expect(await log()).toEqual(['point', 'point', 'fix dns-level'])
+  await quit(app)
+})
+
 test('troubleshooting: the problems listed, a read-only check run on this system, steps and a plain verdict (no internet check: it reaches outside)', async () => {
   const { app, page } = await launch()
   await nav(page, 'Troubleshooting').click()

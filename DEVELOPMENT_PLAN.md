@@ -43,7 +43,7 @@ Each row requires implementation, regression tests, integration evidence and use
 | M8.14 | Measured performance advice | Partial, widget service memory and CPU from systemd's accounting (0.9.0, unit; read on this laptop). The extension can't be measured apart from GNOME Shell. GPU beyond AMD pending |
 | M8.15 | Guided troubleshooting | Partial, nine read-only flows (adds DNS, disk space, failed services, crashes). Fixes stay on their pages |
 | M8.16 | Unified history and verified undo | Partial, day timeline, area filter, undo from history. Auto-revert timers still need the app open |
-| M8.17 | Backup coverage and restore | Partial, status only |
+| M8.17 | Backup coverage and restore | Partial, status; snapper restore points listed and made through the helper (protocol 4), and offered before system fixes in Checkup (0.9.0: helper container test with a stand-in snapper, e2e with stand-ins). Real snapper and Timeshift untested; restoring stays with snapper and the boot menu |
 | M8.18 | Graphical scheduling with scoped grants | Partial, five Linux timers (checkup, updates, malware, security, cleanup), AC-only for heavy ones, opt-in safe maintenance. No Windows/macOS scheduler |
 | M8.19 | Per-engine scope, exclusions and limits | Partial, separate cleanup and malware exclusions; the malware per-file limit is a setting and folders are scanned 64 deep (0.9.0, unit and the ClamAV container) |
 | M8.20 | Least privilege, IPC, redaction and local processing | Partial, gate every action |

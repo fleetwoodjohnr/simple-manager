@@ -1,10 +1,12 @@
 // Backup & Recovery (spec §25): which snapshot or backup tools are set up and how recent, as far as an ordinary user can
-// read it, and every change made from Simple Manager that can be undone. Nothing here makes or restores a snapshot.
+// read it, restore points (snapper, through the administrator helper), and every change made from Simple Manager that
+// can be undone. Nothing here restores a snapshot.
 import { useEffect, useState } from 'react'
 import { Loader2, RefreshCw } from 'lucide-react'
 import type { BackupStatus, SecurityChange, Status } from '../../shared/ipc-types'
 import { Btn, Card, PageHeader, StatusChip, cx } from '../ui'
 import { useChanges } from './changes'
+import { RestorePoints } from './RestorePoints'
 
 const SAYS: Record<BackupStatus['protection'], { status: Status; label: string; text: string }> = {
   recent: { status: 'protected', label: 'Protected', text: 'A snapshot or backup was made in the last two weeks.' },
@@ -80,6 +82,7 @@ export function BackupPage() {
               ))}
             </ul>
           </Card>
+          {s.rootFilesystem && <RestorePoints unavailable={s.restorePointsUnavailable} />}
           <Card title="Not checked" className="mt-3">
             <ul className="list-disc space-y-1 pl-5 text-[12px] leading-relaxed text-text-2">
               {s.notChecked.map((n) => (

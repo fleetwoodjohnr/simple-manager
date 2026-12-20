@@ -879,8 +879,18 @@ export interface BackupTool {
   /** Read as the system's own tool documents it, not yet run on that system. */
   experimental: boolean
 }
+export interface RestorePoint {
+  number: number
+  date: string
+  type: string
+  description: string
+  /** Made by Simple Manager. */
+  ours: boolean
+}
 export interface BackupStatus {
   tools: BackupTool[]
+  /** Why restore points (snapper snapshots of the system) can't be listed or made here; null when they can. */
+  restorePointsUnavailable: string | null
   rootFilesystem: string | null
   /** recent: a tool made one in the last two weeks. none: nothing set up. unknown: set up but when isn't known, or couldn't be read. */
   protection: 'recent' | 'old' | 'none' | 'unknown'
@@ -1399,6 +1409,9 @@ export interface SimpleManagerApi {
   desktopWidgets(): Promise<Checked<DesktopWidgets>>
   desktopServices(): Promise<DesktopService[]>
   backupStatus(): Promise<BackupStatus>
+  backupRestorePoints(): Promise<Checked<{ count: number; points: RestorePoint[] }>>
+  backupMakeRestorePoint(): Promise<Checked<number>>
+  backupRestorePointsUnavailable(): Promise<string | null>
   automationStatus(): Promise<AutomationStatus>
   automationSet(id: AutomationTask['id'], schedule: AutomationTask['schedule']): Promise<AutomationStatus>
   automationRun(id: AutomationTask['id']): Promise<{ ok: boolean; summary: string }>

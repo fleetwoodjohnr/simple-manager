@@ -64,7 +64,7 @@
 
 Removing apps goes through the system's own software services (PackageKit, Flatpak's system helper, snapd, an app's own uninstaller) and their own password prompts. Simple Manager's code never runs elevated for it, and those services are open to any program the user runs, so removal also works from the AppImage: it adds no ability a user program doesn't already have. The view-only rule for AppImage and portable copies is about Simple Manager's own helper, which only an installed package can provide.
 
-## Helper verbs (0.6.2, protocol 3)
+## Helper verbs (0.6.2; protocol 4 since 0.9.0)
 
 `simple-manager-helper` (`/usr/libexec/simple-manager/`, root-owned, installed only by the rpm and deb; polkit action `app.simplemanager.helper`, active local sessions only):
 
@@ -76,6 +76,8 @@ Removing apps goes through the system's own software services (PackageKit, Flatp
 | `local-names` | root (pkexec) | multicast DNS lookups only (`MulticastDNS=resolve`, never announcing this computer) in the same file, and NetworkManager's per-network default off (`/etc/NetworkManager/conf.d/90-simple-manager-mdns.conf`), so each network decides | `on`, `off` |
 | `crypto-level` | root (pkexec) | `update-crypto-policies --set` DEFAULT, DEFAULT:NO-SHA1 or FUTURE, and `/etc/ssh/sshd_config.d/49-simple-manager.conf` (mode 600; sorted before Fedora's `50-redhat.conf`, since sshd keeps the first value). `PasswordAuthentication no` only if a user has an SSH key. `sshd -t` before sshd reloads, everything put back if it fails. `off` restores the policy from before the first change | `off`, `basic`, `balanced`, `strict` |
 | `adopt-firewall-gui` | root (pkexec) | see below | none |
+| `restore-points` | root (pkexec) | `snapper --jsonout -c root list`, only when snapper has a configuration named root of `/`: each snapshot's number, date, type and description (truncated), the last 50 | none |
+| `restore-point` | root (pkexec) | `snapper -c root create --type single --cleanup-algorithm number --description "Simple Manager restore point" --print-number`, with the same configuration check. snapper's own number rule removes old ones; nothing is restored or deleted by the helper | none |
 | `ssh-server` | root (pkexec) | `off`: `systemctl disable --now` for whichever of `sshd.service`, `ssh.service`, `sshd.socket`, `ssh.socket` runs or starts with the computer, then checks none does. `on`: `systemctl enable --now` for the installed service. One password, where systemctl as the user would ask once per step | `on`, `off` |
 
 The state of these levels is `/etc/simple-manager/hardening.json` (root-owned, world-readable). Each verb snapshots the files it touches and restores them, and restarts what it restarted, if any step fails.

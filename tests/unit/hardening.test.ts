@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const etc = new Map<string, string>()
 const files = new Map<string, string>()
 const helper: string[][] = []
-const state = { privileged: true, answer: { ok: true, value: { protocol: 3, applied_now: true } } as Record<string, unknown> }
+const state = { privileged: true, answer: { ok: true, value: { protocol: 4, applied_now: true } } as Record<string, unknown> }
 vi.mock('node:fs', async (orig) => ({
   ...(await orig<typeof import('node:fs')>()),
   promises: {
@@ -37,7 +37,7 @@ beforeEach(() => {
   files.clear()
   helper.length = 0
   state.privileged = true
-  state.answer = { ok: true, value: { protocol: 3, applied_now: true } }
+  state.answer = { ok: true, value: { protocol: 4, applied_now: true } }
   etc.set('/etc/crypto-policies/state/current', 'DEFAULT:NO-SHA1\n')
 })
 

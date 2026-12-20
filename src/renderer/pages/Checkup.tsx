@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import { Loader2, RefreshCw } from 'lucide-react'
 import type { CheckupResult, Recommendation } from '../../shared/ipc-types'
 import { go } from '../app/store'
-import { Btn, Card, Modal, PageHeader, cx } from '../ui'
+import { Btn, Card, Modal, PageHeader, Switch, cx } from '../ui'
 
 const LEVEL: Record<Recommendation['severity'], string> = { critical: 'Critical', high: 'High', medium: 'Medium', low: 'Low', info: 'Informational' }
 const AREA: Record<Recommendation['area'], string> = { security: 'Security', updates: 'Updates', storage: 'Storage', hardware: 'Hardware', startup: 'Services', performance: 'Performance', backup: 'Backup' }
@@ -16,6 +16,8 @@ export function CheckupPage() {
   const [review, setReview] = useState(false)
   const [outcome, setOutcome] = useState<{ key: string; label: string; ok: boolean; message: string }[] | null>(null)
   const [working, setWorking] = useState(false)
+  /** Make a restore point before system changes: offered where snapper can make one (null: not offered). */
+  const [point, setPoint] = useState<boolean | null>(null)
 
   async function check(keepAnswer = false) {
     setBusy(true)
@@ -37,15 +39,27 @@ export function CheckupPage() {
   const r = result && !('error' in result) ? result : null
   const fixable = r?.items.filter((i) => i.fix && !i.fix.unavailable && !i.fix.timed) ?? []
   const chosen = fixable.filter((i) => picked.includes(i.fix!.key))
+  const system = chosen.some((i) => i.fix!.admin)
+  useEffect(() => {
+    if (review && system) void window.simpleManager.backupRestorePointsUnavailable().then((why) => setPoint(why === null ? true : null))
+  }, [review, system])
   async function apply() {
     setWorking(true)
     try {
+      if (point && system) {
+        const p = await window.simpleManager.backupMakeRestorePoint()
+        if (!p.ok) {
+          setOutcome([{ key: '', label: 'Restore point', ok: false, message: `No restore point was made, so nothing was changed: ${p.message}` }])
+          return
+        }
+      }
       setOutcome(await window.simpleManager.checkupFix(chosen.map((i) => i.fix!.key)))
     } catch (e) {
       setOutcome([{ key: '', label: 'Fix recommended', ok: false, message: (e as Error).message }])
+    } finally {
+      setWorking(false)
+      setReview(false)
     }
-    setWorking(false)
-    setReview(false)
     await check(true)
   }
   const noFix = (i: Recommendation) => (!i.fix ? null : i.fix.unavailable ? i.fix.unavailable : i.fix.timed ? 'This one reverts by itself unless you keep it, so it is done from the Security Center.' : null)
@@ -163,6 +177,15 @@ export function CheckupPage() {
             </li>
           ))}
         </ul>
+        {system && point !== null && (
+          <div className="mb-4">
+            <div className="flex items-center justify-between gap-3 text-[13px]">
+              <span>Make a restore point first</span>
+              <Switch label="Make a restore point first" checked={point} onChange={setPoint} />
+            </div>
+            <p className="mt-1 text-xs text-text-2">A snapshot of the system to go back to from the boot menu if something goes wrong. Asks for your password once more. If it can’t be made, nothing is changed.</p>
+          </div>
+        )}
         <div className="flex justify-end gap-2">
           <Btn onClick={() => setReview(false)} disabled={working}>
             Cancel

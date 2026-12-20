@@ -10,6 +10,9 @@ Adapted from Fedora Firewall GUI's firewall-gui-helper (5307b4d), and it keeps t
     can be undone by deleting a file. One exception, adopt-firewall-gui: it takes over Fedora Firewall GUI's four
     fixed files, and only when each starts with that app's banner and says exactly what that app's own tables say
     for the level it recorded; everything is rolled back if any step fails.
+  * restore-point asks snapper for one more snapshot of the system (its "root" configuration, of /), described as
+    Simple Manager's and cleaned up by snapper's own number rule; restore-points lists them. Nothing is restored or
+    deleted here: that stays with snapper and the boot menu.
   * sshd's configuration is checked with `sshd -t` before it takes effect, and rolled back if it doesn't pass.
   * Password logins are only turned off when a login user already has an SSH key, so nobody is locked out.
   * It prints one JSON object. Strings it returns are bounded and come from root-owned configuration.
@@ -17,6 +20,7 @@ Adapted from Fedora Firewall GUI's firewall-gui-helper (5307b4d), and it keeps t
 The app checks PROTOCOL_VERSION and asks the user to update the package on a mismatch.
 
 Verbs: version | nft-state | dns-level LEVEL | local-names on|off | crypto-level LEVEL | adopt-firewall-gui | ssh-server on|off
+       | restore-points | restore-point
 LEVEL: off | basic | balanced | strict
 """
 import json
@@ -27,7 +31,7 @@ import subprocess
 import sys
 import tempfile
 
-PROTOCOL_VERSION = 3
+PROTOCOL_VERSION = 4
 
 ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C.UTF-8"}
 NFT = next((p for p in ("/usr/sbin/nft", "/sbin/nft", "/usr/bin/nft") if os.access(p, os.X_OK)), None)
@@ -575,7 +579,50 @@ def ssh_server(on):
     return {"on": on, "units": targets}
 
 
-VERBS = {"version": None, "ssh-server": ("on", "off"), "nft-state": None, "dns-level": LEVELS, "local-names": ("on", "off"), "crypto-level": LEVELS, "adopt-firewall-gui": None}
+RESTORE_POINT = "Simple Manager restore point"
+
+
+def snapper():
+    """snapper, with a configuration for the system: named root, of /."""
+    exe = tool("snapper")
+    if not exe:
+        raise Refused("snapper isn't installed")
+    r = run([exe, "--jsonout", "list-configs"])
+    try:
+        configs = json.loads(r.stdout)["configs"] if not r.returncode else []
+    except (ValueError, KeyError, TypeError):
+        configs = []
+    if not any(isinstance(c, dict) and c.get("config") == "root" and c.get("subvolume") == "/" for c in configs):
+        raise Refused("snapper has no configuration for the system (root, of /)")
+    return exe
+
+
+def restore_points():
+    exe = snapper()
+    r = run([exe, "--jsonout", "-c", "root", "list"])
+    try:
+        listed = json.loads(r.stdout)["root"] if not r.returncode else None
+    except (ValueError, KeyError, TypeError):
+        listed = None
+    if not isinstance(listed, list):
+        raise Refused(f"snapper couldn't list the snapshots: {r.stderr.strip()[-300:]}")
+    points = [{"number": s["number"], "date": text(s.get("date", ""), 40), "type": text(s.get("type", ""), 10),
+               "description": text(s.get("description", ""), 80), "ours": s.get("description") == RESTORE_POINT}
+              for s in listed if isinstance(s, dict) and type(s.get("number")) is int and s["number"] > 0]
+    return {"tool": "snapper", "count": len(points), "points": points[-50:]}
+
+
+def restore_point():
+    exe = snapper()
+    r = run([exe, "-c", "root", "create", "--type", "single", "--cleanup-algorithm", "number",
+             "--description", RESTORE_POINT, "--print-number"])
+    number = r.stdout.strip()
+    if r.returncode or not number.isdigit():
+        raise Refused(f"snapper couldn't make the snapshot: {r.stderr.strip()[-300:]}")
+    return {"tool": "snapper", "number": int(number)}
+
+
+VERBS = {"version": None, "restore-points": None, "restore-point": None, "ssh-server": ("on", "off"), "nft-state": None, "dns-level": LEVELS, "local-names": ("on", "off"), "crypto-level": LEVELS, "adopt-firewall-gui": None}
 
 def main(argv):
     verb = argv[1] if len(argv) > 1 else None
@@ -601,6 +648,10 @@ def main(argv):
             return emit({"protocol": PROTOCOL_VERSION, **local_names(argv[2] == "on")})
         if verb == "crypto-level":
             return emit({"protocol": PROTOCOL_VERSION, **crypto_level(argv[2])})
+        if verb == "restore-points":
+            return emit({"protocol": PROTOCOL_VERSION, **restore_points()})
+        if verb == "restore-point":
+            return emit({"protocol": PROTOCOL_VERSION, **restore_point()})
         return emit({"protocol": PROTOCOL_VERSION, **adopt_firewall_gui()})
     except Refused as e:
         return fail(text(str(e), 1000))
