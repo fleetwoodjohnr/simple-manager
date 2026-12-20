@@ -208,6 +208,7 @@ function registerIpc() {
   handle('desktop:profile-schedule', (_e, profile: unknown, time: unknown) => automation.setProfileSchedule(profile, time))
   handle('troubleshoot:flows', () => troubleshoot.FLOWS)
   handle('troubleshoot:run', (_e, id: unknown) => troubleshoot.run(id))
+  handle('troubleshoot:fix', (_e, id: unknown) => troubleshoot.fix(id))
   handle('checkup:run', () => checkup.run())
   handle('checkup:fix', (_e, keys: unknown) => checkup.fix(keys))
   handle('changes:list', () => changes.list())

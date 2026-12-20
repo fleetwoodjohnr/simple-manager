@@ -30,6 +30,7 @@ const api: SimpleManagerApi = {
   automationRun: (id) => ipcRenderer.invoke('automation:run', id),
   troubleshootFlows: () => ipcRenderer.invoke('troubleshoot:flows'),
   troubleshootRun: (id) => ipcRenderer.invoke('troubleshoot:run', id),
+  troubleshootFix: (id) => ipcRenderer.invoke('troubleshoot:fix', id),
   checkupRun: () => ipcRenderer.invoke('checkup:run'),
   checkupFix: (keys: string[]) => ipcRenderer.invoke('checkup:fix', keys),
   changesList: () => ipcRenderer.invoke('changes:list'),

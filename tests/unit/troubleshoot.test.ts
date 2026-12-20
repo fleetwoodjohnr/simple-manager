@@ -5,7 +5,11 @@ vi.mock('../../src/main/performance', () => ({}))
 vi.mock('../../src/main/dns', () => ({}))
 vi.mock('../../src/main/storage', () => ({}))
 vi.mock('../../src/main/vpn', () => ({}))
-import { concludeDns, concludeInternet, concludeSound, concludeWifi, FLOWS, parseCoredumps, parseDefaultRoute, parseDevices, parseFailedUnits, parseRfkill, parseWifiSignal, parseWpctlVolume, run } from '../../src/main/troubleshoot'
+const ran: [string, string[]][] = []
+const answer = { code: 0, stdout: '', stderr: '' }
+vi.mock('../../src/main/exec', () => ({ runTool: async (tool: string, args: string[]) => (ran.push([tool, args]), answer) }))
+vi.mock('../../src/main/activity', () => ({ record: () => {} }))
+import { fix, concludeDns, concludeInternet, concludeSound, concludeWifi, FLOWS, parseCoredumps, parseDefaultRoute, parseDevices, parseFailedUnits, parseRfkill, parseWifiSignal, parseWpctlVolume, run } from '../../src/main/troubleshoot'
 
 describe('troubleshooting readings', () => {
   it('reads wpctl, rfkill, nmcli and ip output', () => {
@@ -84,6 +88,27 @@ describe('the newer flows', () => {
     const ids = FLOWS.map((f) => f.id)
     for (const id of ['dns', 'disk', 'services', 'crashes']) expect(ids).toContain(id)
     expect(FLOWS.filter((f) => ['disk', 'services', 'crashes'].includes(f.id)).every((f) => f.reaches === null)).toBe(true)
+  })
+})
+
+describe('fixes offered in place', () => {
+  it('a muted output, zero volume, a stopped sound system and Wi-Fi off each offer their one-step fix', () => {
+    const vol = (volume: number, muted: boolean) => concludeSound({ server: true, sink: true, sinkVolume: { volume, muted } }).fix?.id
+    expect([vol(0.4, true), vol(0, false), vol(0.4, false)]).toEqual(['unmute', 'volume', undefined])
+    expect(concludeSound({ server: false, sink: null, sinkVolume: null }).fix?.id).toBe('sound-restart')
+    const base = { radios: [], enabled: true, adapter: true, connected: true, signal: 70 }
+    expect(concludeWifi({ ...base, enabled: false }).fix?.id).toBe('wifi-on')
+    expect(concludeWifi({ ...base, radios: [{ name: 'Wireless LAN', soft: false, hard: true }] }).fix).toBeUndefined() // a hardware switch: software can't
+  })
+  it('runs only its fixed command, and says when it failed', async () => {
+    expect(await fix('unmute')).toEqual({ ok: true, message: 'Unmuted the sound output.' })
+    expect(ran.at(-1)).toEqual(['wpctl', ['set-mute', '@DEFAULT_AUDIO_SINK@', '0']])
+    await fix('wifi-on')
+    expect(ran.at(-1)).toEqual(['nmcli', ['radio', 'wifi', 'on']])
+    for (const bad of ['toString', '__proto__', 'rm', 3, null]) await expect(fix(bad)).rejects.toThrow('Invalid request')
+    answer.code = 1
+    answer.stderr = 'Error: No sink\nmore'
+    expect(await fix('volume')).toEqual({ ok: false, message: 'Couldn’t set the volume: Error: No sink' })
   })
 })
 

@@ -1,10 +1,13 @@
 // Troubleshooting (spec §29): guided checks for the problems people actually have, read-only. Each flow looks at one
 // thing after another, says what it found at each step, and ends with what that most likely means and where to fix it.
-// Nothing here changes anything. Two steps reach out: the internet flow looks up one name and opens one connection.
+// The checks change nothing. Two steps reach out: the internet flow looks up one name and opens one connection. Where the
+// fix is one safe step you could do yourself (unmute, a volume, the Wi-Fi radio, restarting the sound system), the
+// result offers it, from a fixed list of commands run as you (fix below).
 import dns from 'node:dns'
 import net from 'node:net'
 import os from 'node:os'
-import type { TroubleshootFlow, TroubleshootResult, TroubleshootStep, TroubleshootVerdict } from '../shared/ipc-types'
+import type { TroubleshootFix, TroubleshootFlow, TroubleshootResult, TroubleshootStep, TroubleshootVerdict } from '../shared/ipc-types'
+import * as activity from './activity'
 import { runTool } from './exec'
 import * as dnsStatus from './dns'
 import * as hardware from './hardware'
@@ -25,7 +28,25 @@ export const FLOWS: TroubleshootFlow[] = [
 ]
 
 const step = (title: string, state: TroubleshootStep['state'], detail: string): TroubleshootStep => ({ title, state, detail })
-const verdict = (state: TroubleshootVerdict['state'], title: string, text: string, goto?: TroubleshootVerdict['goto']): TroubleshootVerdict => ({ state, title, text, ...(goto ? { goto } : {}) })
+const verdict = (state: TroubleshootVerdict['state'], title: string, text: string, goto?: TroubleshootVerdict['goto'], fix?: TroubleshootVerdict['fix']): TroubleshootVerdict => ({ state, title, text, ...(goto ? { goto } : {}), ...(fix ? { fix } : {}) })
+
+const FIXES: Record<TroubleshootFix, { tool: string; args: string[]; done: string; failed: string }> = {
+  'sound-restart': { tool: 'systemctl', args: ['--user', 'restart', '--', 'pipewire.service', 'pipewire-pulse.service', 'wireplumber.service'], done: 'Restarted the sound system', failed: 'Couldn’t restart the sound system' },
+  unmute: { tool: 'wpctl', args: ['set-mute', '@DEFAULT_AUDIO_SINK@', '0'], done: 'Unmuted the sound output', failed: 'Couldn’t unmute the sound output' },
+  volume: { tool: 'wpctl', args: ['set-volume', '@DEFAULT_AUDIO_SINK@', '0.5'], done: 'Set the sound output to 50%', failed: 'Couldn’t set the volume' },
+  'wifi-on': { tool: 'nmcli', args: ['radio', 'wifi', 'on'], done: 'Turned Wi-Fi on', failed: 'Couldn’t turn Wi-Fi on' }
+}
+
+/** One of the fixes a result offers: a fixed command, run as you. */
+export async function fix(id: unknown): Promise<{ ok: boolean; message: string }> {
+  const f = typeof id === 'string' ? FIXES[id as TroubleshootFix] : undefined
+  if (!f || !Object.hasOwn(FIXES, id as string)) throw new Error('Invalid request')
+  const r = await runTool(f.tool, f.args, { timeoutMs: 20_000 })
+  const ok = r?.code === 0
+  const message = ok ? `${f.done}.` : `${f.failed}: ${(r?.stderr || r?.stdout || `${f.tool} isn’t available`).trim().split('\n')[0]}`
+  activity.record('troubleshooting', f.done, ok ? 'ok' : 'failed', ok ? undefined : message)
+  return { ok, message }
+}
 
 // ---------- Parsers ----------
 
@@ -91,7 +112,7 @@ export function concludeWifi(f: { radios: { name: string; soft: boolean; hard: b
   const wifi = f.radios?.find((r) => /wireless|wlan|wi-?fi/i.test(r.name))
   if (wifi?.hard) return verdict('found', 'A hardware switch turns Wi-Fi off', 'The laptop’s Wi-Fi key or switch is off. Slide the switch or press the Wi-Fi key (often with an aeroplane icon). Software can’t undo it.')
   if (f.adapter === false) return verdict('found', 'No Wi-Fi adapter is found', 'The system doesn’t see a Wi-Fi adapter. It may be missing a driver, be turned off in the BIOS, or be unplugged (USB adapters).', { section: 'hardware', label: 'Open Hardware' })
-  if (wifi?.soft || f.enabled === false) return verdict('found', 'Wi-Fi is switched off', 'Wi-Fi is turned off in software. Turn it on from the network menu at the top right, or with airplane mode off.', goto)
+  if (wifi?.soft || f.enabled === false) return verdict('found', 'Wi-Fi is switched off', 'Wi-Fi is turned off in software (or airplane mode is on). Turn it on here, or from the network menu at the top right.', goto, { id: 'wifi-on', label: 'Turn Wi-Fi on' })
   if (f.connected === false) return verdict('found', 'Wi-Fi is on but not connected', 'The adapter works but isn’t connected to a network. Pick your network in the network menu. If it keeps failing, the password may have changed.', goto)
   if (f.signal !== null && f.signal < 30) return verdict('found', 'The signal is weak', `The signal is ${f.signal}%. Move closer to the router, or away from walls and microwaves. A weak signal causes slowness and drops.`, goto)
   if (f.connected === true) return verdict('fine', 'Wi-Fi looks fine', f.signal !== null ? `Connected, with a ${f.signal}% signal.` : 'Connected.')
@@ -99,10 +120,10 @@ export function concludeWifi(f: { radios: { name: string; soft: boolean; hard: b
 }
 
 export function concludeSound(f: { server: Fact; sink: Fact; sinkVolume: { volume: number; muted: boolean } | null }): TroubleshootVerdict {
-  if (f.server === false) return verdict('found', 'The sound system isn’t running', 'PipeWire (the program that plays sound) isn’t answering. Restarting it, or logging out and in, usually brings it back.')
+  if (f.server === false) return verdict('found', 'The sound system isn’t running', 'PipeWire (the program that plays sound) isn’t answering. Restarting it, or logging out and in, usually brings it back.', undefined, { id: 'sound-restart', label: 'Restart the sound system' })
   if (f.sink === false) return verdict('found', 'No sound output is chosen', 'The sound system runs, but has no speakers or headphones to play on. Plug in or reconnect the device, or pick one in the system’s Sound settings.')
-  if (f.sinkVolume?.muted) return verdict('found', 'The output is muted', 'Sound is turned off (muted) on the chosen output. Unmute it with the volume key or in the Sound settings.')
-  if (f.sinkVolume && f.sinkVolume.volume < 0.02) return verdict('found', 'The volume is at zero', 'The chosen output is at zero volume. Turn it up with the volume key or in the Sound settings.')
+  if (f.sinkVolume?.muted) return verdict('found', 'The output is muted', 'Sound is turned off (muted) on the chosen output. Unmute it here, with the volume key or in the Sound settings.', undefined, { id: 'unmute', label: 'Unmute' })
+  if (f.sinkVolume && f.sinkVolume.volume < 0.02) return verdict('found', 'The volume is at zero', 'The chosen output is at zero volume. Turn it up here, with the volume key or in the Sound settings.', undefined, { id: 'volume', label: 'Set the volume to 50%' })
   if (f.sinkVolume) return verdict('fine', 'The sound settings look fine', `The output isn’t muted and the volume is ${Math.round(f.sinkVolume.volume * 100)}%. If an app is silent, check its own volume in the Sound settings, and that the right output (speakers or headphones) is chosen.`)
   return verdict('unclear', 'Couldn’t tell', 'The checks could not be completed on this system.')
 }

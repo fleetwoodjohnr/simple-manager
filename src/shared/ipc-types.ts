@@ -786,7 +786,10 @@ export interface TroubleshootVerdict {
   title: string
   text: string
   goto?: { section: string; label: string }
+  /** A fix that is one safe step, done as you, offered in place. */
+  fix?: { id: TroubleshootFix; label: string }
 }
+export type TroubleshootFix = 'sound-restart' | 'unmute' | 'volume' | 'wifi-on'
 export interface TroubleshootResult {
   flow: TroubleshootFlow['id']
   steps: TroubleshootStep[]
@@ -1454,6 +1457,8 @@ export interface SimpleManagerApi {
   automationRun(id: AutomationTask['id']): Promise<{ ok: boolean; summary: string }>
   troubleshootFlows(): Promise<TroubleshootFlow[]>
   troubleshootRun(id: TroubleshootFlow['id']): Promise<TroubleshootResult>
+  /** One of the fixes a result offers; then check again. */
+  troubleshootFix(id: TroubleshootFix): Promise<{ ok: boolean; message: string }>
   checkupRun(): Promise<CheckupResult>
   checkupFix(keys: string[]): Promise<{ key: string; label: string; ok: boolean; message: string }[]>
   changesList(): Promise<SecurityChange[]>

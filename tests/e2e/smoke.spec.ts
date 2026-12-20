@@ -1584,6 +1584,33 @@ test('troubleshooting: the problems listed, a read-only check run on this system
   await quit(app)
 })
 
+test('troubleshooting: a one-step fix offered in place, done, and the check run again (stand-in handlers)', async () => {
+  const { app, page } = await launch()
+  await app.evaluate(({ ipcMain }) => {
+    const g = globalThis as unknown as { sm: { fixes: string[] } }
+    g.sm = { fixes: [] }
+    for (const c of ['troubleshoot:run', 'troubleshoot:fix']) ipcMain.removeHandler(c)
+    ipcMain.handle('troubleshoot:run', () => ({
+      flow: 'sound',
+      steps: [{ title: 'The chosen output', state: g.sm.fixes.length ? 'ok' : 'problem', detail: g.sm.fixes.length ? '45%' : 'Muted' }],
+      verdict: g.sm.fixes.length
+        ? { state: 'fine', title: 'The sound settings look fine', text: 'The output isn’t muted and the volume is 45%.' }
+        : { state: 'found', title: 'The output is muted', text: 'Sound is turned off (muted) on the chosen output.', fix: { id: 'unmute', label: 'Unmute' } }
+    }))
+    ipcMain.handle('troubleshoot:fix', (_e, id: string) => (g.sm.fixes.push(id), { ok: true, message: 'Unmuted the sound output.' }))
+  })
+  await nav(page, 'Troubleshooting').click()
+  await page.getByRole('button', { name: 'Check: No sound' }).click()
+  const found = page.getByRole('status', { name: 'What was found' })
+  await expect(found).toContainText('The output is muted')
+  await found.getByRole('button', { name: 'Unmute' }).click()
+  await expect(page.getByRole('status', { name: 'Fix' })).toHaveText('Unmuted the sound output. Checked again below.')
+  await expect(found).toContainText('The sound settings look fine')
+  await expect(found.getByRole('button')).toHaveCount(0)
+  expect(await app.evaluate(() => (globalThis as unknown as { sm: { fixes: string[] } }).sm.fixes)).toEqual(['unmute'])
+  await quit(app)
+})
+
 test('automation: the checks listed with their schedule off, run now from the page, the answer and last run shown (a development build schedules nothing)', async () => {
   const { app, page } = await launch()
   await app.evaluate(({ ipcMain }) => {

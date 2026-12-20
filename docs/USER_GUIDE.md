@@ -127,7 +127,7 @@ Under **Fix recommended**, review the individual changes. Administrator actions 
 
 ## Troubleshooting
 
-Pick what is wrong: *No internet*, *Wi-Fi problems*, *No sound*, *Slow computer* or *Overheating*. Each check only looks, shows what it found at each step and ends with what that most likely means. *No internet* looks up one name and opens one connection to a public address (1.1.1.1), which it says before you start.
+Pick what is wrong: *No internet*, *Wi-Fi problems*, *No sound*, *Slow computer*, *Overheating*, *Websites won't load by name*, *Running out of space*, *Something failed to start* or *An app keeps crashing*. Each check only looks, shows what it found at each step and ends with what that most likely means. *No internet* and the DNS check each look up one name (and *No internet* opens one connection to 1.1.1.1), which they say before you start. When the fix is one safe step, it's offered right there and the check runs again: **Unmute**, **Set the volume to 50%**, **Restart the sound system**, **Turn Wi-Fi on**. Other fixes open the page that makes them, with its own review.
 
 ## Backup & Recovery
 

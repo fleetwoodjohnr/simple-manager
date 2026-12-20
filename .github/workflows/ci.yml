@@ -153,6 +153,13 @@ jobs:
         run: |
           if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a npx playwright test; else npx playwright test; fi
 
+      - name: Idle cost of the packaged app's window, held to its budgets (tests/e2e/measure.spec.ts)
+        if: matrix.name == 'Linux x64'
+        env:
+          SM_PACKAGED: ${{ github.workspace }}/${{ matrix.packaged }}
+          SM_MEASURE: '20'
+        run: xvfb-run -a npx playwright test measure
+
       - name: Validate platform downloads and update feed
         run: node scripts/release.ts verify release
 
