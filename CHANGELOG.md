@@ -9,6 +9,11 @@
 - **Widgets**: copy a widget, lock it in place, bring it to the front or send it to the back, and export or import your widgets as a file (checked: only kinds and options offered here; your weather place stays out).
 - **Keyboard map**: a keyboard drawn on screen for the modifier keys you choose, showing which keys are GNOME's, the desktop's, yours, kept by GNOME or apps, or used twice. Click a key in use to change it.
 - **Window rules**: size a rule's window by dragging its corner on a picture of your screen, and a warning on a rule that never applies because a rule above it already catches the same windows.
+- **System Checkup** says how sure each finding is: read from this computer just now, or an estimate to check before acting on it.
+- **Applications → Runtimes no app uses**: Flatpak runtimes left behind by apps you removed, as Flatpak itself decides, removed after you choose them (each checked again just before; ones installed for everyone ask for your password).
+- **Performance** shows how much memory and processor time the widget service uses, with advice when it's a lot. The desktop extension runs inside GNOME Shell and can't be measured on its own; the page says so.
+- **Malware Scanner**: choose the largest file to scan (25 MB to 2 GB). Folders are now scanned 64 levels deep; ClamAV's default of 15 left deeper ones out without saying.
+- **Storage**: the 200 largest files of the last scan, narrowed by size or by how long since they changed.
 
 ## 0.8.0 — 2026-12-15 (beta)
 
