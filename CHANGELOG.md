@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.9.1 — unreleased (beta)
+
+- **Desktop Icons has its own place in the sidebar**, and opens on a grid of your apps: click one to put it on the desktop. Your own program, and the icons on the desktop now, are below. **Applications** has **Add to desktop** for an app with a menu entry, or an AppImage. In the command palette: “add to desktop”, “desktop shortcut”.
+- **Removing an app says what it changes**: your apps that go with it, its programs running now, its services and login items, about how much space it frees, what it uses that stays and what nothing needs afterwards (for a Flatpak, its runtime and whether another app uses it), and your settings and data folders it leaves behind, with their size.
+- **Updates for Simple Budget, Simple Connect and Simple Share** now show. Simple Suite packages are recognized by name (their packages name no project page), and one installed with `rpm` itself counts like one installed from a file. Simple Connect and Simple Share are checked against their own update signatures, with the keys pinned from their projects; the file and version they sign must match.
+- **Flatpaks from Fedora's registry** (Thunderbird, the org.fedoraproject.Platform runtimes) are no longer offered for ever and no longer fail with “the installed version is not the one reviewed”: Flatpak gives their builds different ids on every computer, so they're compared by build date.
+- **Updates and removals wait up to ten minutes** for another program installing updates (dnf-automatic, GNOME Software), instead of one minute.
+- **ClamAV, said plainly**: the Malware Scanner says which ClamAV runs and what it is (Fedora's 1.4 is ClamAV's long-term release, fixed until August 2027), with its FreshClam settings and definitions folder. ClamAV's own build from clamav.net, in `/usr/local`, is used first when installed.
+- **Fewer SELinux alerts**: the Backup page and System Checkup no longer start snapper's service (Fedora's policy refuses it a socket each time it starts); they read `/etc/sysconfig/snapper`. Asking for restore points or making one still starts it: [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) has a bug report for Fedora.
+- The red Remove button is darker, for contrast (white text on it was 4.4:1; now 5.4:1).
+- New guides: [installation](docs/INSTALLATION.md), [troubleshooting](docs/TROUBLESHOOTING.md) and [development](docs/DEVELOPMENT.md).
+
 ## 0.9.0 — 2026-12-20 (beta)
 
 - **Desktop icons** (Desktop & Customization → Desktop icons): put any installed app on the desktop, or make an icon for a program, script or AppImage you choose, with your own name and picture; it can open in a terminal. Take icons off again (they go to the Trash). If GNOME's desktop icons are off, one switch turns them on. Nothing is run when you add an icon, and a program's permissions are never changed.

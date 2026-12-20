@@ -4,7 +4,7 @@ Manage, secure, update and maintain your computer from one place. Simple Manager
 
 It is being built to replace a drawer of single-purpose tools: a firewall manager, a package uninstaller, a desktop customizer, an update checker, a cleanup tool and a task manager. It brings together three earlier projects ([Fedora Firewall GUI](https://github.com/fleetwoodjohnr/fedora_firewall_gui), [Package Uninstaller GUI](https://github.com/fleetwoodjohnr/package-uninstaller-gui), [Desktop Studio](https://github.com/fleetwoodjohnr/desktop-studio)) into one app, for Linux, Windows and macOS.
 
-> **Status — 0.8.0 in development.** Includes desktop settings, widgets, security checks, applications, storage, performance, System Checkup and scheduled checks. See the [development tracker](DEVELOPMENT_PLAN.md) for remaining work and [platform compatibility](docs/PLATFORM_COMPATIBILITY.md) for test coverage.
+> **Status — 0.9 beta.** Includes desktop settings, widgets, security checks, applications, storage, performance, System Checkup and scheduled checks. See the [development tracker](DEVELOPMENT_PLAN.md) for remaining work and [platform compatibility](docs/PLATFORM_COMPATIBILITY.md) for test coverage.
 
 ## What it does today
 
@@ -25,7 +25,7 @@ It is being built to replace a drawer of single-purpose tools: a firewall manage
 
 ## Install
 
-Download the file for your system from the [releases page](https://github.com/fleetwoodjohnr/simple-manager/releases). Until 1.0 these are beta pre-releases.
+Download the file for your system from the [releases page](https://github.com/fleetwoodjohnr/simple-manager/releases). Until 1.0 these are beta pre-releases. [docs/INSTALLATION.md](docs/INSTALLATION.md) covers what each file can change, first start, upgrading, repairing and uninstalling.
 
 | System | File | How to install |
 |---|---|---|
@@ -41,13 +41,15 @@ Check a download against the release's `SHA256SUMS` (`sha256sum -c SHA256SUMS --
 
 | | |
 |---|---|
+| [Installation](docs/INSTALLATION.md) | Installing, upgrading, repairing, uninstalling |
 | [User guide](docs/USER_GUIDE.md) | Using the app |
+| [Troubleshooting](docs/TROUBLESHOOTING.md) | When something about Simple Manager itself goes wrong |
 | [Architecture](docs/ARCHITECTURE.md) | Processes, modules, data |
 | [Implementation status](docs/IMPLEMENTATION_STATUS.md) | The milestone checklist and what is verified |
 | [Feature matrix](docs/FEATURE_MATRIX.md) · [Platform compatibility](docs/PLATFORM_COMPATIBILITY.md) | What works where |
 | [Security](SECURITY.md) · [Threat model](docs/THREAT_MODEL.md) · [Privilege model](docs/PRIVILEGE_MODEL.md) · [Update security](docs/UPDATE_SECURITY.md) | How it stays safe |
 | [Repository migration](docs/REPOSITORY_MIGRATION.md) · [Code reuse](docs/CODE_REUSE.md) | What came from which project |
-| [Testing](docs/TESTING.md) · [Build and release](docs/BUILD_AND_RELEASE.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) | For developers |
+| [Development](docs/DEVELOPMENT.md) · [Testing](docs/TESTING.md) · [Build and release](docs/BUILD_AND_RELEASE.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) | For developers |
 
 ## License
 

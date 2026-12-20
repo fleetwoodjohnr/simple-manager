@@ -35,18 +35,18 @@ Legend: **✅ Implemented** (tested on that platform) · **🧪 Implemented, CI-
 | Security Center: updates fixing exploited vulnerabilities (CISA KEV) | ✅ dnf5 systems; ⬜ apt | ⬜ | ⬜ |
 | Privacy | ✅ GNOME: camera, microphone, location, recent files and app usage (changed after review, restorable); what the desktop portal let each app use; ABRT problem reporting; Avahi and GNOME Sharing (read-only) | ⬜ listed as not checked | ⬜ listed as not checked |
 | Applications: inventory | ✅ (Fedora 45 host; Ubuntu, Debian, Fedora in CI) | 🧪 | 🧪 |
-| Applications: remove system packages | ✅ PackageKit (Fedora/dnf5 and Debian/apt in containers) | — | — |
+| Applications: remove system packages | ✅ PackageKit (Fedora/dnf5 and Debian/apt in containers), with what it changes: apps, running programs, services, login items, space, what stays or is left unused, data kept (0.9.1; review e2e on this laptop, containers for what stays and is left unused; apt's backend leaves out dependencies such as `perl:any`) | — | — |
 | Applications: remove Flatpak, cargo, pipx, npm (home) | ✅ cargo (e2e, stand-in tool) · Flatpak, pipx, npm: 🧪 | 🧪 cargo, pipx, npm | 🧪 cargo, pipx, npm |
 | Applications: Flatpak sandbox permissions (your overrides) | ✅ | — | — |
 | Applications: Flatpak runtimes no app uses | 🧪 libflatpak's list, removed after review (0.9.0; unit-tested, none unused on the test laptop) | — | — |
-| Desktop icons | ✅ GNOME with Desktop Icons NG: installed apps and your own programs (0.9.0; Python, private-session e2e) | — | — |
+| Desktop icons | ✅ GNOME with Desktop Icons NG: installed apps and your own programs, a sidebar page of its own and Add to desktop in Applications (0.9.0, 0.9.1; Python, private-session e2e) | — | — |
 | Removing Fedora Firewall GUI and Desktop Studio | ✅ settings taken over and leftovers to the Trash (0.9.0; stand-in install in a throwaway home, GNOME Shell container for the data move); packages through Applications' review | — | — |
 | Applications: other removals | 🧪 Snap · AppImage to Trash | 🧪 winget | 🧪 Homebrew · app bundles to Trash |
 | Updates: system packages (PackageKit) | ✅ (Fedora/dnf5 and Debian/apt in containers) · other package managers (RHEL 9 dnf4, zypper, pacman): listed, but every update is blocked because Simple Manager can't confirm their repositories check signatures | — | — |
 | Updates: Flatpak | ✅ user installs (e2e) · system installs 🧪 | — | — |
 | Updates: Homebrew | — | — | 🧪 |
 | Updates: winget | — | 🧪 | — |
-| Updates: GitHub and Simple Suite apps | ✅ AppImage (e2e) · rpm/deb through PackageKit (containers) | 🧪 listed only | 🧪 listed only |
+| Updates: GitHub and Simple Suite apps | ✅ AppImage (e2e) · rpm/deb through PackageKit (containers) · Simple Connect and Simple Share's Tauri signatures (0.9.1; unit tests with their real signatures, and their real releases downloaded and checked here without installing) | 🧪 listed only | 🧪 listed only |
 | Updates: developer tools (cargo from crates.io, pipx, npm in your home folder) | ✅ cargo (e2e with a stand-in cargo) · pipx, npm (parsers unit-tested) | 🧪 | 🧪 |
 | Updates: winget, automatic | ⬜ M4 | ⬜ M4 | ⬜ M4 |
 | Storage & Cleanup | ✅ drives with daily history; home scan in a worker (no links followed, no other filesystems, hard links once) with treemap, types, the 200 largest files filtered by size and age; another mounted drive scanned apart (0.9.0); cleanup in classes, each item reviewed, moved to the Trash after checks, manifest; empty the Trash; duplicates moved only after a byte check | 🧪 drives, scan, treemap; no cleanup list or duplicates | 🧪 drives, scan, treemap; no cleanup list or duplicates |

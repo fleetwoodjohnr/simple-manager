@@ -53,7 +53,7 @@ Each row requires implementation, regression tests, integration evidence and use
 | M9.4 | Performance budgets and regression checks | Partial, preliminary baseline above; idle cost of the open window measured 2026-12-20 (`SM_MEASURE=60`, `tests/e2e/measure.spec.ts`, packaged, Xvfb, Ryzen 3 3200U): 0.5% of one core on Overview, 3.7% on Performance's live figures, 0.0% on Applications and Storage; 334–360 MB PSS over 7 processes. Closing the window quits the app; the widget service is measured on the Performance page. No budgets set yet, no real-GPU or battery figures |
 | M9.5 | Adversarial safety tests | Partial, block release on critical issues |
 | M9.6 | Compatibility evidence | Partial, record exact versions and coverage |
-| M9.7 | Guides, screenshots, release notes | Partial, refresh as features land |
+| M9.7 | Guides, screenshots, release notes | Partial: INSTALLATION, TROUBLESHOOTING and DEVELOPMENT guides written (0.9.1), the user guide kept with each release. Screenshots only from throwaway homes (none of a real computer's apps); refresh as features land |
 
 ## Release gate
 
