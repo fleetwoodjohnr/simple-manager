@@ -663,6 +663,9 @@ export type DesktopChange =
   | { op: 'widget-style'; key: string; value: string | number | boolean }
   | { op: 'widget-layout'; action: 'save' | 'use' | 'delete'; name: string }
   | { op: 'widget-edit' }
+  | { op: 'widget-duplicate'; id: string }
+  | { op: 'widget-lock'; id: string; on: boolean }
+  | { op: 'widget-order'; id: string; where: 'front' | 'back' }
   | { op: 'widget-geometry'; changes: { id:string; before:WidgetRect; after:WidgetRect }[] }
 
 export type DesktopOutcome = { ok: true; problems: string[]; clashes?: string[] } | { ok: false; message: string }
@@ -709,6 +712,7 @@ export interface DesktopWidget extends WidgetRect {
   type: string
   title: string
   enabled: boolean
+  locked: boolean
   fields: WidgetField[]
 }
 export interface DesktopWidgets {
@@ -1395,6 +1399,8 @@ export interface SimpleManagerApi {
   desktopDingOn(): Promise<DesktopOutcome>
   desktopProfileExport(profile: string): Promise<DesktopOutcome>
   desktopProfileImport(): Promise<DesktopOutcome & { name?: string; dropped?: string[]; clamped?: string[] }>
+  desktopWidgetsExport(): Promise<DesktopOutcome>
+  desktopWidgetsImport(): Promise<DesktopOutcome & { added?: number; dropped?: string[] }>
   firewallNetworkZone(change: NetworkZone): Promise<SecurityOutcome>
   firewallDefaultZone(zone: string): Promise<SecurityOutcome>
   dnsStatus(): Promise<Checked<DnsStatus>>

@@ -1,13 +1,14 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, session, shell, type IpcMainInvokeEvent, type MenuItemConstructorOptions } from 'electron'
 import path from 'node:path'
 import { nativeImage } from 'electron'
-import { lstat, readFile } from 'node:fs/promises'
+import { lstat, readFile, writeFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 import { isSafeExternalUrl } from '../shared/urls'
 import { toCsv } from '../shared/csv'
 import type { Settings } from '../shared/ipc-types'
 import * as store from './store'
 import * as activity from './activity'
+import { call } from './sidecar'
 import { detect } from './platform/detect'
 import { liveStats } from './platform/stats'
 import { checkForUpdates, installIfRequested, scheduleUpdateCheck } from './updater'
@@ -219,6 +220,31 @@ function registerIpc() {
     if (res.canceled || !res.filePath) return { ok: false, message: 'Not exported.' }
     const file = res.filePath.endsWith('.json') ? res.filePath : res.filePath + '.json'
     return desktop.profileFile('desktop.export', { profile, path: file }, 'Exported a desktop profile')
+  })
+  handle('desktop:widgets-export', async () => {
+    const res = await dialog.showSaveDialog(mainWindow!, { title: 'Export your widgets', defaultPath: 'widgets.json', filters: [{ name: 'Widgets', extensions: ['json'] }] })
+    if (res.canceled || !res.filePath) return { ok: false, message: 'Not exported.' }
+    try {
+      const { text } = await call<{ text: string }>('widgets.export')
+      await writeFile(res.filePath.endsWith('.json') ? res.filePath : res.filePath + '.json', text)
+      return { ok: true, problems: [] }
+    } catch (e) {
+      return { ok: false, message: (e as Error).message }
+    }
+  })
+  handle('desktop:widgets-import', async () => {
+    const res = await dialog.showOpenDialog(mainWindow!, { title: 'Import widgets', properties: ['openFile'], filters: [{ name: 'Widgets', extensions: ['json'] }] })
+    const file = res.canceled ? null : res.filePaths[0]
+    if (!file) return { ok: false, message: 'Nothing imported.' }
+    const st = await lstat(file)
+    if (!st.isFile() || st.size > 256 * 1024) return { ok: false, message: 'Choose a widget file (a small .json file).' }
+    try {
+      const r = await call<{ added: number; dropped: string[] }>('widgets.change', { op: 'import', params: { text: await readFile(file, 'utf8') } })
+      activity.record('desktop', `Imported ${r.added} widgets`, 'ok', r.dropped.length ? `Left out: ${r.dropped.join('; ')}` : undefined)
+      return { ok: true, problems: [], added: r.added, dropped: r.dropped }
+    } catch (e) {
+      return { ok: false, message: (e as Error).message }
+    }
   })
   handle('desktop:profile-import', async () => {
     const res = await dialog.showOpenDialog(mainWindow!, { title: 'Import a desktop profile', properties: ['openFile'], filters: [{ name: 'Desktop profile', extensions: ['json'] }] })

@@ -1419,6 +1419,7 @@ def _widgets(params, done, name, *keys):
 method("widgets.state")(lambda params, done: _widgets(params, done, "state"))
 method("widgets.change")(lambda params, done: _widgets(params, done, "change", "op", "params"))
 method("widgets.edit")(lambda params, done: _widgets(params, done, "edit_on_desktop"))
+method("widgets.export")(lambda params, done: _widgets(params, done, "export"))
 
 
 def _end_preview():

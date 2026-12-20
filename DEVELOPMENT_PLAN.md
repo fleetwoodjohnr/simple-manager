@@ -18,13 +18,14 @@ Each row requires implementation, regression tests, integration evidence and use
 |---|---|---|
 | M7.1 | Interactive desktop canvas over registry | Partial, draft review and readback passed private desktop test, multi-monitor and crash recovery pending |
 | M7.2 | Reusable graphical setting previews over M7.1 | Partial, scene and preset thumbnails, physical display tests pending |
-| M7.3 | Widget editor and background providers | Partial, placement and resize passed keyboard UI and stale batch tests. Verify physical monitors and closed UI |
+| M7.3 | Widget editor and background providers | Partial, placement and resize passed keyboard UI and stale batch tests. Copy, lock in place, front/back and checked import/export in 0.9.0 (Python tests). Verify physical monitors and closed UI |
 | M7.4 | Wallpaper gallery and slideshow | Partial, native picture and folder selection, slideshow tested with isolated GSettings. Needs monitor tests |
-| M7.5 | Native panels and docks | Partial, verify supported interfaces |
-| M7.6 | Window rules and workspaces | Partial, graphical editing and conflicts |
-| M7.7 | Keyboard shortcut map | Partial, reserved keys and real compositor tests |
-| M7.8 | Complete versioned desktop profiles | Partial, import/export and scheduling |
-| M7.9 | Owned daemon, migration journal and recovery | Partial, optional systemd service and restoration. Startup, conflict and output tested in a Fedora 45 container with a stand-in legacy unit. Real login unverified |
+| M7.5 | Native panels and docks | Partial, a dock or panel setting the system can't take says why (extension missing, locked by the administrator) and is disabled. Verify on a real Dash to Dock |
+| M7.6 | Window rules and workspaces | Partial, size drawn on a picture of the screen and rules that never apply flagged in 0.9.0 (unit test). Real compositor test pending |
+| M7.7 | Keyboard shortcut map | Partial, keyboard map with GNOME's reserved keys and clashes in 0.9.0 (private-session e2e). Real compositor test pending |
+| M7.8 | Complete versioned desktop profiles | Partial, copy, rename, compare and checked import/export in 0.9.0 (Python and private-session e2e). Scheduling pending |
+| M7.9 | Owned daemon, migration journal and recovery | Partial, optional systemd service and restoration. Startup, conflict and output tested in a Fedora 45 container with a stand-in legacy unit. Removing Desktop Studio (0.9.0) moves the desktop data into Simple Manager's folders while the extension is paused (headless GNOME Shell container). Real login unverified |
+| M7.11 | Desktop icons and removing the replaced apps | Partial, desktop icons for apps and your own programs (Python and private-session e2e); Firewall GUI and Desktop Studio leftovers removed from Settings (unit tests, headless GNOME Shell container for the data move). The removal itself is untested on a real install |
 | M7.10 | CLIVE | Dropped by the owner (2026-12-15): CLIVE stays in Desktop Studio; removed from Simple Manager in 0.8.0 |
 | M8.1 | Evidence, severity, confidence and risk | Partial, security, malware and cleanup feed one list with evidence, action risk and savings. Confidence field pending |
 | M8.2 | Scan coordination and reviewed fixes | Partial, coverage, duration, readback for security fixes; cleanup fix verified by recheck. Malware scan result included, scan started separately |

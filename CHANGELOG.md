@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.0 — unreleased (beta)
+
+- **Desktop icons** (Desktop & Customization → Desktop icons): put any installed app on the desktop, or make an icon for a program, script or AppImage you choose, with your own name and picture; it can open in a terminal. Take icons off again (they go to the Trash). If GNOME's desktop icons are off, one switch turns them on. Nothing is run when you add an icon, and a program's permissions are never changed.
+- **Apps Simple Manager replaced** (Settings): take over Fedora Firewall GUI's settings and move its settings file to the Trash; remove Desktop Studio and CLIVE: its services are stopped and switched off, its extension taken off GNOME's list and its files moved to the Trash (they stay there until you empty it). Your widgets, reminders, to-dos, desktop settings, profiles and desktop-icon style are kept. Removing either app's package goes through Applications' review, with one password. Your own source folders are never touched.
+- **Desktop data moves** to Simple Manager's own folders (`~/.config/simple-manager-desktop`, `~/.local/share/simple-manager-desktop`) when Desktop Studio is removed; until then both apps use Desktop Studio's.
+- **Profiles**: copy, rename, export to a file, import one (checked: only known settings in range; nothing is applied until you choose to), and compare one with your desktop now.
+- **Widgets**: copy a widget, lock it in place, bring it to the front or send it to the back, and export or import your widgets as a file (checked: only kinds and options offered here; your weather place stays out).
+- **Keyboard map**: a keyboard drawn on screen for the modifier keys you choose, showing which keys are GNOME's, the desktop's, yours, kept by GNOME or apps, or used twice. Click a key in use to change it.
+- **Window rules**: size a rule's window by dragging its corner on a picture of your screen, and a warning on a rule that never applies because a rule above it already catches the same windows.
+
 ## 0.8.0 — 2026-12-15 (beta)
 
 - **DNS for all your networks**: one choice (Quad9, Cloudflare and the others, or each network's own) is saved with every Wi-Fi and wired network, so it stays when you move between them. A VPN is never changed, nor the extra connections VPN apps make for their kill switch and leak protection: choosing DNS on Proton VPN's leak protection could break the VPN, and Proton deletes that connection, so the choice disappeared. While a VPN is connected the page says it is answering lookups, and your choice applies after it disconnects.

@@ -5,6 +5,8 @@ Desktop Studio's service see the change at once. Nothing is held here: every cha
 and writes it back, so positions the extension wrote while the page was open are kept. The options each widget type has
 are the table below, and the page is drawn from it; a request names a widget and a key in that table.
 """
+import copy
+import json
 import os
 import re
 from urllib.parse import urlsplit
@@ -130,7 +132,7 @@ def state():
         fields = [{k: v for k, v in f.items() if k not in ("default", "scope")} | {"scope": f["scope"], "value": _read(cfg, w, f)}
                   for f in FIELDS.get(w.type, [])]
         shown.append({"id": w.id, "type": w.type, "title": spec["title"], "enabled": w.enabled, "monitor": w.monitor,
-                      "x": w.x, "y": w.y, "width": w.width, "height": w.height, "fields": fields})
+                      "x": w.x, "y": w.y, "width": w.width, "height": w.height, "locked": w.locked, "fields": fields})
     style = dict(config.DEFAULT_STYLE) | {k: v for k, v in cfg.style.items() if k in STYLE}
     style["colorful_accents"] = cfg.style.get("colorful_accents", "accent" not in cfg.style)
     return {"widgets": shown, "types": [[t, s["title"]] for t, s in OFFERED.items()],
@@ -278,6 +280,29 @@ def change(op, params):
         else:
             cfg.style[key] = int(value) if kind == "int" else float(value) if kind == "float" else value
         label = "the look of widgets"
+    elif op == "duplicate":
+        w = _widget(cfg, params["id"])
+        if len(cfg.widgets) >= 60:
+            raise ValueError("That's as many widgets as the desktop holds.")
+        cfg.widgets.append(config.Widget(type=w.type, enabled=w.enabled, monitor=w.monitor, x=min(w.x + 30, 65535),
+                                         y=min(w.y + 30, 65535), width=w.width, height=w.height, options=copy.deepcopy(w.options)))
+        label = config.WIDGET_TYPES[w.type]["title"]
+    elif op == "lock":
+        w = _widget(cfg, params["id"])
+        if not isinstance(params["on"], bool):
+            raise ValueError("On or off.")
+        w.locked = params["on"]
+        label = config.WIDGET_TYPES[w.type]["title"]
+    elif op == "order":
+        # later in the list is drawn on top
+        w = _widget(cfg, params["id"])
+        if params["where"] not in ("front", "back"):
+            raise ValueError("To the front or the back.")
+        rest = [x for x in cfg.widgets if x.id != w.id]
+        cfg.widgets = rest + [w] if params["where"] == "front" else [w] + rest
+        label = config.WIDGET_TYPES[w.type]["title"]
+    elif op == "import":
+        return _import(cfg, params["text"])
     elif op == "layout-save":
         config.save_layout(cfg, str(params["name"]))
         label = str(params["name"]).strip()
@@ -292,6 +317,76 @@ def change(op, params):
         raise ValueError("That cannot be done here.")
     config.save(cfg)
     return {"label": label}
+
+
+FORMAT = "simple-manager-widgets"
+
+
+def export():
+    """The widgets and their look as a file to share: positions, sizes and each widget's own options. Where you are
+    (the weather's place) and other services' settings stay out."""
+    cfg = _load()
+    widgets = [{"type": w.type, "enabled": w.enabled, "x": w.x, "y": w.y, "width": w.width, "height": w.height,
+                "options": {f["key"]: w.options[f["key"]] for f in FIELDS.get(w.type, []) if f["scope"] == "widget" and f["key"] in w.options}}
+               for w in cfg.widgets]
+    style = {k: v for k, v in cfg.style.items() if k in STYLE}
+    return {"text": json.dumps({"format": FORMAT, "version": 1, "widgets": widgets, "style": style}, indent=2) + "\n"}
+
+
+def _import(cfg, text):
+    """Adds the widgets of a shared file. Each is one of the kinds offered here, with its place and size in range and only
+    options this widget has, each checked like a change from the page; anything else is left out. Nothing runs."""
+    if not isinstance(text, str) or len(text) > 256 * 1024:
+        raise ValueError("That file is too large to be a widget file.")
+    try:
+        data = json.loads(text)
+    except ValueError:
+        raise ValueError("That isn't a widget file.") from None
+    if not isinstance(data, dict) or data.get("format") != FORMAT or not isinstance(data.get("widgets"), list):
+        raise ValueError("That isn't a widget file.")
+    added, dropped = 0, []
+    for i, item in enumerate(data["widgets"][:60]):
+        if not isinstance(item, dict) or item.get("type") not in OFFERED:
+            dropped.append(f"widget {i + 1}: not a kind offered here")
+            continue
+        geometry = {}
+        for key, low in (("x", 0), ("y", 0), ("width", 160), ("height", 90)):
+            v = item.get(key)
+            geometry[key] = v if type(v) is int and low <= v <= 65535 else None
+        if None in geometry.values():
+            dropped.append(f"widget {i + 1}: its place or size is out of range")
+            continue
+        options = {}
+        raw = item.get("options") if isinstance(item.get("options"), dict) else {}
+        for key, value in raw.items():
+            f = next((f for f in FIELDS.get(item["type"], []) if f["scope"] == "widget" and f["key"] == key), None)
+            try:
+                if f is None:
+                    raise ValueError
+                options[key] = _check(f, value)
+            except (ValueError, TypeError, KeyError):
+                dropped.append(f"widget {i + 1}: option {str(key)[:40]}")
+        if len(cfg.widgets) >= 60:
+            dropped.append(f"widget {i + 1}: the desktop holds no more")
+            continue
+        cfg.widgets.append(config.Widget(type=item["type"], enabled=item.get("enabled") is not False, options=options, **geometry))
+        added += 1
+    for key, value in (data.get("style") if isinstance(data.get("style"), dict) else {}).items():
+        try:
+            change_style = STYLE[key]
+            kind, rng = change_style
+            ok = (kind == "bool" and isinstance(value, bool)) or (kind == "enum" and value in [c[0] for c in rng]) or \
+                 (kind in ("int", "float") and not isinstance(value, bool) and isinstance(value, (int, float)) and rng[0] <= value <= rng[1]) or \
+                 (kind == "color" and isinstance(value, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", value))
+            if not ok:
+                raise ValueError
+            cfg.style[key] = value
+        except (KeyError, ValueError):
+            dropped.append(f"look: {str(key)[:40]}")
+    if not added and not data["widgets"] == []:
+        raise ValueError("None of its widgets could be added: " + "; ".join(dropped[:5]))
+    config.save(cfg)
+    return {"label": f"{added} widget{'s' if added != 1 else ''}", "added": added, "dropped": dropped[:40]}
 
 
 def edit_on_desktop():

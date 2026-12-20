@@ -188,10 +188,13 @@ class Widget:
     height: int = 0
     options: dict[str, Any] = field(default_factory=dict)
     style: dict[str, Any] = field(default_factory=dict)
+    # Simple Manager (local change): a locked card keeps its place when the layout is edited
+    locked: bool = False
 
     def __post_init__(self) -> None:
         if not _valid_monitor(self.monitor):
             self.monitor = 0
+        self.locked = self.locked is True
         # Zero means "unset" rather than "invisible" -- fill from the type's
         # natural size so a widget added from the GUI or hand-edited into the
         # JSON always has usable dimensions.

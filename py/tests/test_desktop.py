@@ -290,6 +290,38 @@ class DesktopTests(unittest.TestCase):
         self.assertEqual(len(self.widgets()["widgets"]), 2)
         self.assertIn("no longer on the desktop", self.change("remove", id="gone")["error"]["message"])
 
+    def test_widgets_are_copied_locked_ordered_and_shared_as_checked_files(self):
+        clock, system = self.widgets()["widgets"]
+        self.assertNotIn("error", self.change("duplicate", id=clock["id"]))
+        copy = self.widgets()["widgets"][-1]
+        self.assertEqual((copy["type"], copy["x"], copy["y"]), ("clock", clock["x"] + 30, clock["y"] + 30))
+        self.assertNotEqual(copy["id"], clock["id"])
+        self.assertNotIn("error", self.change("lock", id=copy["id"], on=True))
+        self.assertTrue(self.widgets()["widgets"][-1]["locked"])
+        self.assertIn("error", self.change("lock", id=copy["id"], on=1))
+        self.assertNotIn("error", self.change("order", id=copy["id"], where="back"))
+        self.assertEqual(self.widgets()["widgets"][0]["id"], copy["id"])
+        self.assertIn("error", self.change("order", id=copy["id"], where="top"))
+        # export: no weather place, nothing but widget options
+        self.change("field", id=system["id"], scope="widget", key="show_network", value=True)
+        shared = json.loads(self.raw("widgets.export")["result"]["text"])
+        self.assertEqual(shared["format"], "simple-manager-widgets")
+        self.assertEqual([w["type"] for w in shared["widgets"]], ["clock", "clock", "system"])
+        self.assertNotIn("latitude", json.dumps(shared))
+        # import: kinds, places and options checked; the rest left out and said
+        shared["widgets"] += [{"type": "clive", "x": 0, "y": 0, "width": 300, "height": 200},
+                              {"type": "clock", "x": -5, "y": 0, "width": 300, "height": 200},
+                              {"type": "system", "x": 10, "y": 10, "width": 300, "height": 200, "options": {"command": "rm -rf ~", "show_network": "yes"}}]
+        shared["style"] = {"radius": 999, "nope": 1}
+        r = self.change("import", text=json.dumps(shared))["result"]
+        self.assertEqual(r["added"], 4)
+        self.assertEqual(len(r["dropped"]), 6, r["dropped"])
+        added = self.stored_widgets()["widgets"][-1]
+        self.assertEqual((added["type"], added["options"]), ("system", {}))
+        self.assertIn("isn't a widget file", self.change("import", text='{"widgets": []}')["error"]["message"])
+        self.assertIn("isn't a widget file", self.change("import", text="not json")["error"]["message"])
+        self.assertIn("None of its widgets", self.change("import", text=json.dumps({"format": "simple-manager-widgets", "widgets": [{"type": "clive"}]}))["error"]["message"])
+
     def test_widget_layout_refuses_stale_and_partial_writes(self):
         w, other = self.widgets()["widgets"]
         def item(x):

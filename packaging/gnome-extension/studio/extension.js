@@ -666,7 +666,8 @@ export default class DesktopStudioExtension extends Extension {
             widget.clearDesktopInteraction();
         this._terminals.setEditing(true);
         this._editMode = new EditMode({
-            entries: this._widgets,
+            // Simple Manager (local change): a locked card keeps its place
+            entries: this._widgets.filter(record => !record.entry.locked),
             onDetach: widget => {
                 const record = this._widgets.find(item => item.widget === widget);
                 if (record) {

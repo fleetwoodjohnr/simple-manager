@@ -1,9 +1,9 @@
 // Window rules (Desktop & Customization): "when this window opens, do that" — float it, put it on a workspace or
 // display, give it a size, keep it on top. The first rule that matches a window applies; the order is the list's order.
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, Loader2 } from 'lucide-react'
 import type { Checked, DesktopRules, WindowRule } from '../../shared/ipc-types'
-import { Btn, Card, IconBtn, Modal, Switch, inputCls } from '../ui'
+import { Btn, Card, IconBtn, Modal, Switch, cx, inputCls } from '../ui'
 
 const blank = (): WindowRule => ({
   name: '',
@@ -12,6 +12,48 @@ const blank = (): WindowRule => ({
   actions: { mode: 'default', workspace: 0, monitor: -1, center: false, maximize: false, fullscreen: false, above: false, sticky: false, opacity: 1, no_effects: false, width: 0, height: 0 }
 })
 const plain = ({ name, enabled, match, actions }: WindowRule): WindowRule => ({ name, enabled, match, actions })
+
+/** The number of an earlier rule that is on and catches every window this one would, so this one never applies; or -1. */
+export function shadowedBy(rules: WindowRule[], i: number): number {
+  const m = rules[i].match
+  const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
+  return rules.findIndex((o, j) => {
+    const e = o.match
+    return j < i && o.enabled && same(e.app, m.app) && same(e.wm_class, m.wm_class) && (!e.title.trim() || (same(e.title, m.title) && e.title_regex === m.title_regex)) && (e.type === 'any' || e.type === m.type)
+  })
+}
+
+/** This screen, with the window drawn at the rule's size; drag its corner to size it. 0 leaves a side as the app opens it. */
+function SizeCanvas({ width, height, set }: { width: number; height: number; set: (w: number, h: number) => void }) {
+  const screen = { w: window.screen.width * window.devicePixelRatio, h: window.screen.height * window.devicePixelRatio }
+  const board = useRef<HTMLDivElement>(null)
+  const w = width || Math.round(screen.w / 2)
+  const h = height || Math.round(screen.h / 2)
+  const step = (n: number, most: number) => Math.max(200, Math.min(most, Math.round(n / 10) * 10))
+  return (
+    <div ref={board} className="relative mt-1 w-full overflow-hidden rounded-md border border-border bg-panel-2" style={{ aspectRatio: `${screen.w}/${screen.h}` }} aria-hidden="true">
+      <div
+        className={cx('absolute rounded-sm border-2', width || height ? 'border-accent bg-accent/15' : 'border-dashed border-text-3')}
+        style={{ left: `${50 - (w / screen.w) * 50}%`, top: `${50 - (h / screen.h) * 50}%`, width: `${(w / screen.w) * 100}%`, height: `${(h / screen.h) * 100}%` }}
+      >
+        <span className="absolute left-1 top-0.5 text-[11px] tabular-nums text-text-2">{width || height ? `${width || 'as it opens'} × ${height || 'as it opens'}` : 'Size as it opens'}</span>
+        <span
+          className="absolute -bottom-1 -right-1 size-3 cursor-nwse-resize touch-none rounded-sm bg-accent"
+          onPointerDown={(e) => {
+            e.currentTarget.setPointerCapture(e.pointerId)
+            e.preventDefault()
+          }}
+          onPointerMove={(e) => {
+            if (!e.currentTarget.hasPointerCapture(e.pointerId) || !board.current) return
+            const r = board.current.getBoundingClientRect()
+            // centred: the corner's distance from the middle is half the size
+            set(step(Math.abs(e.clientX - (r.left + r.width / 2)) * 2 * (screen.w / r.width), screen.w), step(Math.abs(e.clientY - (r.top + r.height / 2)) * 2 * (screen.h / r.height), screen.h))
+          }}
+        />
+      </div>
+    </div>
+  )
+}
 
 export function WindowRulesPage() {
   const [data, setData] = useState<Checked<DesktopRules> | null>(null)
@@ -65,6 +107,9 @@ export function WindowRulesPage() {
               <div className="min-w-0">
                 <p className="text-[13px]">{r.name || r.summary.split(' · ')[0]}</p>
                 <p className="truncate text-[12px] text-text-2">{r.enabled ? r.summary : `Off · ${r.summary}`}</p>
+                {r.enabled && shadowedBy(list, i) >= 0 && (
+                  <p className="text-[12px] text-warn">Never applies: rule {shadowedBy(list, i) + 1} above already catches the same windows. Move this one up, or narrow rule {shadowedBy(list, i) + 1}.</p>
+                )}
               </div>
               <span className="flex shrink-0 items-center gap-1.5">
                 <Switch label={`Use ${r.name || r.summary.split(' · ')[0]}`} checked={r.enabled} onChange={(on) => void save(list.map((x, j) => (j === i ? { ...x, enabled: on } : x)))} />
@@ -214,6 +259,16 @@ function Editor({ start, apps, busy, close, save, message }: { start: WindowRule
             {number(a.height, (height) => act({ height }), 'Height', 8192)}
           </span>
         </div>
+        {!a.maximize && !a.fullscreen && (
+          <div className="pb-1">
+            <SizeCanvas width={a.width} height={a.height} set={(width, height) => act({ width, height })} />
+            {(a.width > 0 || a.height > 0) && (
+              <Btn size="sm" className="mt-1" onClick={() => act({ width: 0, height: 0 })}>
+                Size as it opens
+              </Btn>
+            )}
+          </div>
+        )}
         <div className={row}>
           <span>Opacity</span>
           <span className="flex items-center gap-2">

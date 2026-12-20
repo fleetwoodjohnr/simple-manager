@@ -194,6 +194,9 @@ export function toCall(c: unknown): [method: string, params: Record<string, unkn
     }
   }
   if (r.op === 'widget-edit') return ['widgets.edit', {}, 'Started editing the widget layout']
+  if (r.op === 'widget-duplicate' && id(r.id)) return ['widgets.change', { op: 'duplicate', params: { id: r.id } }, 'Copied a widget']
+  if (r.op === 'widget-lock' && id(r.id) && typeof r.on === 'boolean') return ['widgets.change', { op: 'lock', params: { id: r.id, on: r.on } }, r.on ? 'Locked a widget in place' : 'Unlocked a widget']
+  if (r.op === 'widget-order' && id(r.id) && (r.where === 'front' || r.where === 'back')) return ['widgets.change', { op: 'order', params: { id: r.id, where: r.where } }, r.where === 'front' ? 'Brought a widget to the front' : 'Sent a widget to the back']
   // each rule is checked field by field in the sidecar; here only that it is a bounded list of objects
   if (r.op === 'rules' && Array.isArray(r.rules) && r.rules.length <= 100 && r.rules.every((x) => x && typeof x === 'object' && !Array.isArray(x)) && JSON.stringify(r.rules).length <= 200_000)
     return ['desktop.rules.save', { rules: r.rules }, 'Changed the window rules']

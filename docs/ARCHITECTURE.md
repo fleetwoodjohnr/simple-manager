@@ -66,7 +66,7 @@ There are no databases, accounts or cloud services. `SIMPLE_MANAGER_USER_DATA` m
 
 ## Desktop integration under development
 
-The React studio edits an in-memory draft. The main process limits the operations and the Python sidecar validates the settings registry, original values and new values before applying a batch. GNOME’s extension owns drawing. The background provider service is separately enabled, runs as the logged-in user and shares the existing Desktop Studio stores. [Service migration](MIGRATION.md) journals prior startup and running state. The manager never needs to own the user’s shell.
+The React studio edits an in-memory draft. The main process limits the operations and the Python sidecar validates the settings registry, original values and new values before applying a batch. GNOME’s extension owns drawing. The background provider service is separately enabled, runs as the logged-in user and shares the existing Desktop Studio stores until Desktop Studio is removed from Settings; then every part (sidecar, service, extension) uses `simple-manager-desktop` folders, chosen by one rule: the own folder once it exists, Desktop Studio's while it holds the data (`desktopFolder()` in `shell-extension.ts`, `_folder()` in the vendored `config.py`, `resolvePaths()` in the extension's `store.js`, re-run each time its desktop parts start). [Service migration](MIGRATION.md) journals prior startup and running state. The manager never needs to own the user’s shell.
 
 CLIVE, Desktop Studio's assistant, is not part of Simple Manager (decided 2026-12-15): no chat, no reports, no CLIVE card in the extension. Desktop Studio keeps it.
 

@@ -93,10 +93,11 @@ export function WidgetCanvas({
             <button
               key={widget.id}
               disabled={busy}
-              aria-label={'Position ' + widget.title + ' ' + (i + 1)}
+              aria-label={'Position ' + widget.title + ' ' + (i + 1) + (widget.locked ? ' (locked)' : '')}
               aria-pressed={selected === i}
               className={cx(
-                'absolute touch-none cursor-move overflow-hidden rounded-lg border bg-slate-950/75 text-xs text-white shadow-lg',
+                widget.locked ? 'cursor-not-allowed' : 'cursor-move',
+                'absolute touch-none overflow-hidden rounded-lg border bg-slate-950/75 text-xs text-white shadow-lg',
                 selected === i ? 'z-10 border-white ring-2 ring-sky-300' : 'border-white/40'
               )}
               style={{
@@ -109,14 +110,14 @@ export function WidgetCanvas({
               onKeyDown={(e) => {
                 const delta: Record<string, number[]> = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }
                 const d = delta[e.key]
-                if (!d) return
+                if (!d || widget.locked) return
                 e.preventDefault()
                 const step = Math.max(grid, snap + 1)
                 commit(move(layout, i, d[0] * step, d[1] * step, e.shiftKey))
               }}
               onPointerDown={(e) => {
-                if (e.button !== 0 || drag.current) return
                 select(i)
+                if (e.button !== 0 || drag.current || widget.locked) return
                 e.currentTarget.setPointerCapture(e.pointerId)
                 drag.current = {
                   start: layout,

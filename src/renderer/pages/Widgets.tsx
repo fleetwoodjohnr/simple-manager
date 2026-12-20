@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import { WidgetCanvas } from './WidgetCanvas'
 import { Loader2 } from 'lucide-react'
-import type { Checked, DesktopChange, DesktopService, DesktopWidget, DesktopWidgets, PlaceResult, WidgetField } from '../../shared/ipc-types'
+import type { Checked, DesktopChange, DesktopOutcome, DesktopService, DesktopWidget, DesktopWidgets, PlaceResult, WidgetField } from '../../shared/ipc-types'
 import { Btn, Card, Modal, Switch, inputCls } from '../ui'
 
 const STYLE_LABELS: Record<string, [label: string, about: string]> = {
@@ -28,6 +28,20 @@ export function WidgetsPage({grid,snap}:{grid:number;snap:number}) {
   useEffect(() => void load(), [])
 
   /** One change; the page is read again after it, so what is shown is what was saved. */
+  /** Export or import through the system's file dialog; what was left out of an import is said. */
+  async function file<R extends DesktopOutcome>(action: () => Promise<R>, done: (r: R & { ok: true }) => string) {
+    setBusy(true)
+    try {
+      const r = await action()
+      setMessage(r.ok ? { ok: true, text: done(r as R & { ok: true }) } : { ok: false, text: r.message })
+    } catch (e) {
+      setMessage({ ok: false, text: (e as Error).message })
+    } finally {
+      await load()
+      setBusy(false)
+    }
+  }
+
   async function send(c: DesktopChange, done?: string) {
     setBusy(true)
     try {
@@ -80,6 +94,12 @@ export function WidgetsPage({grid,snap}:{grid:number;snap:number}) {
             <Btn size="sm" disabled={busy} onClick={() => void send({ op: 'widget-edit' }, 'Drag the widgets on your desktop, then press Esc.')}>
               Move them on the desktop
             </Btn>
+            <Btn size="sm" disabled={busy} onClick={() => void file(() => window.simpleManager.desktopWidgetsExport(), () => 'Exported. The file holds where your widgets are and how they look, not your weather place.')}>
+              Export…
+            </Btn>
+            <Btn size="sm" disabled={busy} onClick={() => void file(() => window.simpleManager.desktopWidgetsImport(), (r) => `Added ${r.added ?? 0} widget${r.added === 1 ? '' : 's'}.${r.dropped?.length ? ` Left out: ${r.dropped.slice(0, 3).join('; ')}${r.dropped.length > 3 ? '…' : ''}.` : ''}`)}>
+              Import…
+            </Btn>
           </span>
         }
       >
@@ -109,7 +129,19 @@ export function WidgetsPage({grid,snap}:{grid:number;snap:number}) {
                   {x.fields.filter((f) => !f.requires || x.fields.find((o) => o.key === f.requires)?.value === true).map((f) => (
                     <Field key={f.scope + f.key} widget={x} field={f} busy={busy} send={send} />
                   ))}
-                  <div className="pt-2">
+                  <div className="flex flex-wrap gap-2 pt-2">
+                    <Btn size="sm" disabled={busy} aria-label={`Copy ${x.title}`} onClick={() => void send({ op: 'widget-duplicate', id: x.id }, `A copy of ${x.title} is on the desktop, a little lower and to the right.`)}>
+                      Copy
+                    </Btn>
+                    <Btn size="sm" disabled={busy} aria-pressed={x.locked} aria-label={`${x.locked ? 'Unlock' : 'Lock'} ${x.title} in place`} onClick={() => void send({ op: 'widget-lock', id: x.id, on: !x.locked }, x.locked ? `${x.title} can be moved again.` : `${x.title} stays where it is when you move widgets.`)}>
+                      {x.locked ? 'Unlock' : 'Lock in place'}
+                    </Btn>
+                    <Btn size="sm" disabled={busy} aria-label={`Bring ${x.title} to the front`} onClick={() => void send({ op: 'widget-order', id: x.id, where: 'front' }, `${x.title} is in front of the others.`)}>
+                      To front
+                    </Btn>
+                    <Btn size="sm" disabled={busy} aria-label={`Send ${x.title} to the back`} onClick={() => void send({ op: 'widget-order', id: x.id, where: 'back' }, `${x.title} is behind the others.`)}>
+                      To back
+                    </Btn>
                     <Btn size="sm" disabled={busy} aria-label={`Remove ${x.title}`} onClick={() => setRemoving(x)}>
                       Remove this widget
                     </Btn>
