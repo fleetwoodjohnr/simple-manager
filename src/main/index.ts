@@ -392,6 +392,14 @@ if (task) {
   app.quit()
 } else {
   app.on('before-quit', malware.cancel)
+  // A change waiting to be kept is reverted before quitting (up to 3 minutes: the system may ask for a password)
+  let reverted = false
+  app.on('before-quit', (e) => {
+    if (reverted || !changes.awaitingKeep()) return
+    e.preventDefault()
+    reverted = true
+    void Promise.race([changes.revertWaiting(), new Promise((done) => setTimeout(done, 180_000))]).finally(() => app.quit())
+  })
   install.openWith(process.argv)
   app.on('second-instance', (_e, argv) => {
     if (!mainWindow) return
@@ -409,6 +417,7 @@ if (task) {
     createWindow(await store.getSettings())
     autoupdate.start(() => mainWindow)
     void automation.repoint().catch(() => undefined)
+    void changes.revertLeftOver().catch(() => undefined)
     scheduleUpdateCheck(() => mainWindow)
     app.on('activate', async () => {
       if (!mainWindow) createWindow(await store.getSettings())

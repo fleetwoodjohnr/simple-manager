@@ -57,7 +57,7 @@ export function useChanges({ changes, load, busy, settled }: { changes: Security
       {pending.map((c) => (
         <div key={c.id} role="group" aria-label="Keep this change?" className="mb-3 flex flex-wrap items-center gap-3 rounded-lg border border-[var(--st-warn)] bg-panel p-3 text-[13px]">
           <p className="min-w-0 flex-1">
-            <b>{c.label}</b> is done. It reverts by itself in {Math.max(0, Math.ceil((c.revertAt! - Date.now()) / 1000))} s unless you keep it, in case it cut a connection you rely on.
+            <b>{c.label}</b> is done. It reverts by itself in {Math.max(0, Math.ceil((c.revertAt! - Date.now()) / 1000))} s unless you keep it, in case it cut a connection you rely on. Quitting Simple Manager first reverts it too.
           </p>
           <Btn variant="primary" onClick={() => void window.simpleManager.keepChange(c.id).then(load)}>
             Keep

@@ -67,6 +67,35 @@ describe('security center fixes', () => {
     expect(log.at(-1)).toMatch(/^Undo: Close ports 1025–65535 \| ok \| .*not kept in time, so it was reverted\.$/)
   })
 
+  it('not kept when Simple Manager quits: reverted before it quits', async () => {
+    await security.fix('wide-open:public')
+    expect(changes.awaitingKeep()).toBe(true)
+    await changes.revertWaiting()
+    expect(fixes().map(([m]) => m)).toEqual(['security.fix', 'security.undo'])
+    expect(log.at(-1)).toMatch(/not kept before Simple Manager quit, so it was reverted\.$/)
+    expect(changes.awaitingKeep()).toBe(false)
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(fixes()).toHaveLength(2) // the timer was cleared too
+  })
+
+  it('not kept when it crashed: the next start reverts it, once; a kept change and older records stay', async () => {
+    const kept = await security.fix('wide-open:public')
+    await changes.keep(kept.ok ? kept.value!.id : '')
+    await security.fix('wide-open:public')
+    // a record from before 0.10, with its revert time but no pending mark (kept ones looked like this): left alone
+    const old = { id: 'old', key: 'k', title: 't', label: 'l', at: 1, revertAt: 60_001, undo: { kind: 'panic' } }
+    files.set('/mem/security-changes.json', JSON.stringify([...JSON.parse(files.get('/mem/security-changes.json')!), old]))
+    vi.resetModules() // a new process: no timers
+    const next = await import('../../src/main/changes')
+    await next.revertLeftOver()
+    expect(fixes().map(([m]) => m)).toEqual(['security.fix', 'security.fix', 'security.undo'])
+    expect(calls.some(([m]) => m === 'firewall.panic')).toBe(false)
+    expect(log.at(-1)).toMatch(/not kept before Simple Manager last closed, so it was reverted\.$/)
+    expect((await next.list()).map((c) => c.id)).toEqual([kept.ok ? kept.value!.id : '', 'old'])
+    await next.revertLeftOver()
+    expect(fixes()).toHaveLength(3)
+  })
+
   it('kept: no revert, and it stays listed for Restore', async () => {
     const r = await security.fix('wide-open:public')
     const id = r.ok ? r.value!.id : ''
