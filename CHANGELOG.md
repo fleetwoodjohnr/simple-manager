@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.9.0 — unreleased (beta)
+## 0.9.0 — 2026-12-20 (beta)
 
 - **Desktop icons** (Desktop & Customization → Desktop icons): put any installed app on the desktop, or make an icon for a program, script or AppImage you choose, with your own name and picture; it can open in a terminal. Take icons off again (they go to the Trash). If GNOME's desktop icons are off, one switch turns them on. Nothing is run when you add an icon, and a program's permissions are never changed.
 - **Apps Simple Manager replaced** (Settings): take over Fedora Firewall GUI's settings and move its settings file to the Trash; remove Desktop Studio and CLIVE: its services are stopped and switched off, its extension taken off GNOME's list and its files moved to the Trash (they stay there until you empty it). Your widgets, reminders, to-dos, desktop settings, profiles and desktop-icon style are kept. Removing either app's package goes through Applications' review, with one password. Your own source folders are never touched.

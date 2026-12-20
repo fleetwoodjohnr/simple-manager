@@ -470,10 +470,11 @@ test('desktop: window rules added, refused when wrong, switched off, reordered a
 
 test('desktop: Desktop Studio removed from Settings; the desktop data kept in Simple Manager’s folders, its files in the Trash', async () => {
   test.skip(!process.env.SM_PRIVATE_DESKTOP, 'moves files to the Trash: scripts/test-desktop-settings.sh runs it with a throwaway home and no user service manager')
-  const config = process.env.XDG_CONFIG_HOME!
-  const data = process.env.XDG_DATA_HOME!
-  const home = process.env.HOME!
-  for (const kind of [config, data]) rmSync(path.join(kind, 'simple-manager-desktop'), { recursive: true, force: true })
+  // a home of its own, so what other tests left (and what this one leaves) doesn't matter
+  const home = tempDir('sm-ds-home-')
+  const config = path.join(home, '.config')
+  const data = path.join(home, '.local', 'share')
+  const env = { HOME: home, XDG_CONFIG_HOME: config, XDG_DATA_HOME: data, XDG_CACHE_HOME: path.join(home, '.cache') }
   const put = (file: string, text: string) => (mkdirSync(path.dirname(file), { recursive: true }), writeFileSync(file, text))
   // a stand-in Desktop Studio install: its data, a CLIVE model, its extension copy, launcher, unit and links
   put(path.join(config, 'desktop-studio', 'config.json'), JSON.stringify({ version: 5, widgets: [{ type: 'clock', id: 'kept-clock', x: 12, y: 34 }] }))
@@ -495,9 +496,23 @@ test('desktop: Desktop Studio removed from Settings; the desktop data kept in Si
   const css = path.join(config, 'gtk-4.0', 'gtk.css')
   put(css, `/* Desktop Forge desktop-icon styles: begin */\n@import url("file://${config}/desktop-studio/desktop-icons.css");\n/* Desktop Forge desktop-icon styles: end */\n`)
 
-  const { app, page } = await launch()
+  // Simple Manager runs the desktop, but GNOME isn't running its extension version 3 yet (no login since installing): refused
+  const adopted = path.join(config, 'simple-manager-shell', 'desktop')
+  put(adopted, '')
+  let { app, page } = await launch({ env })
   await nav(page, 'Settings').click()
-  const card = page.getByRole('region', { name: 'Apps Simple Manager replaced' })
+  let card = page.getByRole('region', { name: 'Apps Simple Manager replaced' })
+  await card.getByRole('button', { name: 'Remove Desktop Studio’s files…' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click()
+  await expect(card.getByRole('status', { name: 'Result' })).toContainText('Log out and back in first', { timeout: 30_000 })
+  expect(existsSync(path.join(data, 'desktop-studio', 'todos.json'))).toBe(true)
+  expect(existsSync(path.join(config, 'simple-manager-desktop'))).toBe(false)
+  await quit(app)
+  // nothing of either app runs the desktop: nothing waits for a login
+  rmSync(adopted)
+  ;({ app, page } = await launch({ env }))
+  await nav(page, 'Settings').click()
+  card = page.getByRole('region', { name: 'Apps Simple Manager replaced' })
   await card.getByText('What goes to the Trash').click()
   await expect(card).toContainText(path.join(bin, 'desktop-studio'))
   await expect(card).not.toContainText('desktop-studio-mine')
