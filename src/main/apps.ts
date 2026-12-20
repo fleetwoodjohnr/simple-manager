@@ -5,7 +5,7 @@ import { app, shell } from 'electron'
 import { randomUUID } from 'node:crypto'
 import os from 'node:os'
 import path from 'node:path'
-import type { Checked, FlatpakPermissions, InstalledApp, Inventory, PlanPackage, RemovalHow, RemovalPlan, RemovalResult, RemovalSupport } from '../shared/ipc-types'
+import type { Checked, FlatpakPermissions, InstalledApp, UnusedRuntime, Inventory, PlanPackage, RemovalHow, RemovalPlan, RemovalResult, RemovalSupport } from '../shared/ipc-types'
 import * as activity from './activity'
 import * as appimage from './appimage'
 import { anyTool, packageDb, run } from './exec'
@@ -347,4 +347,43 @@ export async function flatpakPermissions(appId: string, change: unknown): Promis
     if (what) activity.record('applications', what, 'failed', (e as Error).message)
     return { ok: false, message: (e as Error).message }
   }
+}
+
+// Flatpak runtimes and extensions no installed app uses (libflatpak's own list, as `flatpak uninstall --unused`):
+// removed only after review, only those still unused when removed, by `flatpak uninstall` as you. The system
+// installation's go through Flatpak's own system helper, which asks for the password.
+const REF = /^runtime\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_]+\/[A-Za-z0-9_.-]+$/
+
+export async function unusedRuntimes(): Promise<Checked<UnusedRuntime[]>> {
+  if (process.platform !== 'linux' || !anyTool('flatpak')) return { ok: true, value: [] }
+  try {
+    const r = await call<{ refs: UnusedRuntime[] }>('flatpak.unused', {}, 60_000)
+    return { ok: true, value: r.refs.filter((x) => REF.test(x.ref) && (x.scope === 'user' || x.scope === 'system')) }
+  } catch (e) {
+    return { ok: false, message: (e as Error).message }
+  }
+}
+
+export async function removeUnusedRuntimes(chosen: unknown): Promise<Checked<{ removed: string[]; skipped: string[] }>> {
+  const tool = anyTool('flatpak')
+  if (!tool || !Array.isArray(chosen) || !chosen.length || chosen.length > 200) return { ok: false, message: 'Choose the runtimes to remove.' }
+  const now = await unusedRuntimes()
+  if (!now.ok) return now
+  const want = new Set(chosen.map((c) => (c && typeof c === 'object' ? `${(c as UnusedRuntime).scope} ${(c as UnusedRuntime).ref}` : '')))
+  const still = now.value.filter((x) => want.has(`${x.scope} ${x.ref}`))
+  const skipped = [...want].filter((k) => !still.some((x) => `${x.scope} ${x.ref}` === k)).map((k) => k.split(' ')[1] ?? k)
+  const removed: string[] = []
+  for (const scope of ['user', 'system'] as const) {
+    const refs = still.filter((x) => x.scope === scope).map((x) => x.ref)
+    if (!refs.length) continue
+    const r = await run(tool.path, ['uninstall', '-y', `--${scope}`, '--', ...refs], { timeoutMs: 30 * 60_000 })
+    if (r.code !== 0) {
+      const why = (r.stderr || r.stdout).trim().split('\n').slice(-2).join(' ').slice(0, 300)
+      activity.record('apps', 'Remove runtimes no app uses', 'failed', why)
+      return { ok: false, message: `${removed.length ? `Removed ${removed.length}; then ` : ''}flatpak stopped: ${why || `code ${r.code}`}` }
+    }
+    removed.push(...refs)
+  }
+  activity.record('apps', `Removed ${removed.length} Flatpak runtime${removed.length === 1 ? '' : 's'} no app used`, 'ok', removed.join(', ').slice(0, 900))
+  return { ok: true, value: { removed, skipped } }
 }

@@ -605,6 +605,14 @@ def flatpak_update_check(params, done):
     flatpak_perms.update_check(params, done)
 
 
+@method("flatpak.unused")
+def flatpak_unused(params, done):
+    """Runtimes and extensions no installed app uses, as libflatpak decides."""
+    import flatpak_unused
+
+    done(flatpak_unused.unused())
+
+
 @method("flatpak.reset")
 def flatpak_reset(params, done):
     """Removes your overrides for one app."""

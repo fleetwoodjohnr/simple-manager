@@ -671,6 +671,15 @@ export type DesktopChange =
 export type DesktopOutcome = { ok: true; problems: string[]; clashes?: string[] } | { ok: false; message: string }
 
 /** Fedora Firewall GUI and Desktop Studio, while anything of theirs is left on this computer (null otherwise). */
+/** A Flatpak runtime or extension no installed app uses. */
+export interface UnusedRuntime {
+  ref: string
+  scope: 'user' | 'system'
+  name: string
+  branch: string
+  bytes: number
+}
+
 export interface ReplacedApps {
   firewallGui: {
     /** Its DNS, local-names, crypto and SSH settings are still its own (Security Center can take them over) */
@@ -1402,6 +1411,8 @@ export interface SimpleManagerApi {
   desktopProfileExport(profile: string): Promise<DesktopOutcome>
   desktopProfileImport(): Promise<DesktopOutcome & { name?: string; dropped?: string[]; clamped?: string[] }>
   desktopWidgetsExport(): Promise<DesktopOutcome>
+  appsUnusedRuntimes(): Promise<Checked<UnusedRuntime[]>>
+  appsRemoveUnusedRuntimes(refs: Pick<UnusedRuntime, 'ref' | 'scope'>[]): Promise<Checked<{ removed: string[]; skipped: string[] }>>
   desktopWidgetsImport(): Promise<DesktopOutcome & { added?: number; dropped?: string[] }>
   firewallNetworkZone(change: NetworkZone): Promise<SecurityOutcome>
   firewallDefaultZone(zone: string): Promise<SecurityOutcome>
