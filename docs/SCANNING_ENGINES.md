@@ -24,10 +24,10 @@ The Security Center reads Defender's state: real-time protection, tamper protect
 
 ## Storage scan (all systems)
 
-- `src/main/storage-scan.ts`, in a worker thread: your home folder only. It walks the tree without following symbolic links, never crosses into other mounted filesystems (those are listed as skipped), and counts each hard-linked file once. Sizes are allocated blocks, not file lengths, so sparse files count what they really use.
+- `src/main/storage-scan.ts`, in a worker thread: your home folder, or (Linux) another mounted drive you choose from the drive list. A drive's scan is kept apart: cleanup suggestions, duplicates and insights only ever come from the home scan. It walks the tree without following symbolic links, never crosses into other mounted filesystems (those are listed as skipped), and counts each hard-linked file once. Sizes are allocated blocks, not file lengths, so sparse files count what they really use.
 - It reads no file contents. Only the duplicate finder reads files: it compares sizes, then a partial hash, then a full hash, and only for files of 1 MB and more outside hidden and cache-tagged folders.
 - **Kept**: folders over 1 MB, the 200 largest files, and totals by file type. Stop ends a scan at once.
-- **Not covered**: other drives (see DEVELOPMENT_PLAN M8.11), and files your account can't read (counted as unreadable).
+- **Not covered**: files your account can't read (counted as unreadable), which on a system drive is much of it, and other drives on Windows and macOS.
 
 ## Security audit
 

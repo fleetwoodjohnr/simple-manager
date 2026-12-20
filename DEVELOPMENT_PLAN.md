@@ -37,7 +37,7 @@ Each row requires implementation, regression tests, integration evidence and use
 | M8.8 | Graphical file review | Partial, folder treemap and the 200 largest files filtered by size and age (0.9.0, e2e). Per-file actions from the list pending |
 | M8.9 | Shared deletion and staging after M8.7 | Partial, Linux directory identity and Trash snapshot checks. Nested changes, concurrent edits, staging and cancellation need work |
 | M8.10 | Duplicate verification | Done on Linux: size, partial then full hash, hard links counted once, a copy is always kept |
-| M8.11 | Storage scopes and visualizations | Partial, home treemap, by-type bars, largest files. Other drives' scan pending: cleanup, duplicates and insights assume the last scan is of home, so a drive scan needs its own state |
+| M8.11 | Storage scopes and visualizations | Partial, home treemap, by-type bars, largest files; another mounted drive scanned on Linux, kept apart from the home scan that cleanup uses (0.9.0, e2e scans /boot where it exists). Windows and macOS drives pending |
 | M8.12 | Native package cleanup | Partial, Flatpak runtimes no app uses (libflatpak's list, re-checked before removal, 0.9.0, unit). dnf autoremove and old kernels not offered |
 | M8.13 | Separate threat quarantine and cleanup recovery | Partial, malware quarantine with restore and delete (Trash remains the cleanup recovery) |
 | M8.14 | Measured performance advice | Partial, widget service memory and CPU from systemd's accounting (0.9.0, unit; read on this laptop). The extension can't be measured apart from GNOME Shell. GPU beyond AMD pending |

@@ -77,6 +77,7 @@ function Treemap({ view, open }: { view: DirView; open: (rel: string) => void })
 
 /** The 200 largest files of the last scan, narrowed by size and by how long since each was changed. */
 function LargestFiles({ files, home }: { files: { path: string; alloc: number; mtime: number }[]; home: string }) {
+  const cut = home.endsWith('/') ? home.length : home.length + 1
   const [min, setMin] = useState(0)
   const [years, setYears] = useState(0)
   const [all, setAll] = useState(false)
@@ -102,7 +103,7 @@ function LargestFiles({ files, home }: { files: { path: string; alloc: number; m
         {shown.slice(0, all ? 200 : 12).map((f) => (
           <li key={f.path} className="flex justify-between gap-3 border-b border-border py-1">
             <span className="truncate" title={f.path}>
-              {f.path.slice(home.length + 1)}
+              {f.path.slice(cut)}
             </span>
             <span className="shrink-0 text-text-2" title={`Changed ${new Date(f.mtime).toLocaleDateString()}`}>
               {bytes(f.alloc)}
@@ -122,6 +123,9 @@ function LargestFiles({ files, home }: { files: { path: string; alloc: number; m
 export function StoragePage() {
   const [s, setS] = useState<StorageStatus | { error: string } | null>(null)
   const [view, setView] = useState<DirView | null>(null)
+  /** What the space view shows: your home folder, or another drive by its mount point. */
+  const [where, setWhere] = useState('home')
+  const which = where === 'home' ? 'home' : 'drive'
   const [items, setItems] = useState<CleanupItem[] | null>(null)
   const [chosen, setChosen] = useState<Set<string>>(new Set())
   const [confirm, setConfirm] = useState<'clean' | 'trash' | { path: string; keep: string } | null>(null)
@@ -140,9 +144,7 @@ export function StoragePage() {
     try {
       const st = await window.simpleManager.storageStatus()
       setS(st)
-      if (st.scan) {
-        setView(await window.simpleManager.storageDir(view?.rel ?? ''))
-      }
+      if (which === 'home' ? st.scan : st.drive?.root === where) setView(await window.simpleManager.storageDir(view?.rel ?? '', which))
       setItems(await window.simpleManager.storageItems())
       return st
     } catch (e) {
@@ -161,17 +163,23 @@ export function StoragePage() {
   async function scan() {
     setMessage(null)
     setDups(null)
-    const run = window.simpleManager.storageScan()
+    const run = which === 'home' ? window.simpleManager.storageScan() : window.simpleManager.storageScanDrive(where)
     setS(await window.simpleManager.storageStatus())
     const r = await run
     if (!r.ok) setMessage(`The scan didn’t finish: ${r.message}`)
     setView(null)
     await load()
-    setView(await window.simpleManager.storageDir(''))
+    setView(await window.simpleManager.storageDir('', which))
   }
   async function open(rel: string) {
-    const v = await window.simpleManager.storageDir(rel)
+    const v = await window.simpleManager.storageDir(rel, which)
     if (v) setView(v)
+  }
+  async function show(next: string) {
+    setWhere(next)
+    setView(null)
+    const has = next === 'home' ? d?.scan : d?.drive?.root === next
+    if (has) setView(await window.simpleManager.storageDir('', next === 'home' ? 'home' : 'drive'))
   }
   async function clean() {
     setBusy(true)
@@ -231,6 +239,8 @@ export function StoragePage() {
     setChosen(n)
   }
   const scanning = d?.progress?.kind === 'scan'
+  const sc = !d ? null : where === 'home' ? d.scan : d.drive?.root === where ? d.drive : null
+  const root = where === 'home' ? (d?.home ?? '') : where
 
   return (
     <>
@@ -288,36 +298,54 @@ export function StoragePage() {
           </Card>
 
           <Card
-            title="Your home folder"
+            title="What uses the space"
             actions={
-              scanning ? (
+              <span className="flex items-center gap-2">
+                {d.cleanupHere && d.drives.length > 0 && (
+                  <select
+                    className="rounded-md border border-border bg-panel px-1.5 py-0.5 text-[12.5px]"
+                    aria-label="Show"
+                    value={where}
+                    disabled={scanning}
+                    onChange={(e) => void show(e.target.value)}
+                  >
+                    <option value="home">Your home folder</option>
+                    {d.drives.map((v) => (
+                      <option key={v.mount} value={v.mount}>
+                        The drive at {v.mount}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                {scanning ? (
                 <Btn size="sm" onClick={() => void window.simpleManager.storageStop()}>
                   Stop
                 </Btn>
               ) : (
-                <Btn size="sm" variant={d.scan ? 'secondary' : 'primary'} onClick={() => void scan()} disabled={!!d.progress}>
-                  {d.scan ? 'Scan again' : 'Scan'}
+                <Btn size="sm" variant={sc ? 'secondary' : 'primary'} onClick={() => void scan()} disabled={!!d.progress}>
+                  {sc ? 'Scan again' : 'Scan'}
                 </Btn>
-              )
+              )}
+              </span>
             }
           >
             {scanning && (
               <p role="status" className="text-[13px] text-text-2">
-                Scanning {d.home}: {d.progress!.done.toLocaleString()} files, {bytes(d.progress!.of)} so far…
+                Scanning {root}: {d.progress!.done.toLocaleString()} files, {bytes(d.progress!.of)} so far…
               </p>
             )}
-            {!d.scan && !scanning && <p className="text-[13px] text-text-2">Scan {d.home} to see what uses the space. It only reads: links aren’t followed, other drives mounted inside aren’t entered, and a file with several names counts once.</p>}
-            {d.scan && view && !scanning && (
+            {!sc && !scanning && <p className="text-[13px] text-text-2">Scan {root} to see what uses the space. It only reads: links aren’t followed, other drives mounted inside aren’t entered, and a file with several names counts once.</p>}
+            {sc && view && !scanning && (
               <>
                 <p className="mb-2 text-[13px]">
-                  {bytes(d.scan.totals.alloc)} in {d.scan.totals.files.toLocaleString()} files, scanned {new Date(d.scan.at).toLocaleString()}.
+                  {bytes(sc.totals.alloc)} in {sc.totals.files.toLocaleString()} files, scanned {new Date(sc.at).toLocaleString()}.
                 </p>
                 <nav aria-label="Folder" className="mb-2 flex flex-wrap items-center gap-1 text-[13px]">
                   {crumbs.map((c, i) => (
                     <span key={c} className="flex items-center gap-1">
                       {i > 0 && <ChevronRight className="size-3.5 text-text-3" />}
                       <button className={cx('rounded px-1 hover:bg-hover', c === view.rel && 'font-semibold')} onClick={() => void open(c)} aria-current={c === view.rel ? 'location' : undefined}>
-                        {c === '' ? 'Home' : c.split('/').at(-1)}
+                        {c === '' ? (where === 'home' ? 'Home' : where) : c.split('/').at(-1)}
                       </button>
                     </span>
                   ))}
@@ -339,20 +367,20 @@ export function StoragePage() {
                 </ul>
                 <p className="mt-2 text-[12.5px] text-text-3">
                   Sizes are space used on the drive.
-                  {d.scan.totals.sparse > 1e6 ? ` Sparse files (disk images) say they’re ${bytes(d.scan.totals.sparse)} bigger than the space they use.` : ''}
-                  {d.scan.totals.hardLinked > 1e6 ? ` ${bytes(d.scan.totals.hardLinked)} of further names for files already counted (hard links) isn’t counted again.` : ''}
-                  {d.scan.skipped.mounts.length ? ` Not entered (another drive): ${d.scan.skipped.mounts.join(', ')}.` : ''}
-                  {d.scan.skipped.unreadable ? ` ${d.scan.skipped.unreadable} items couldn’t be read.` : ''} Not measured: space shared by compression, copies that share blocks (reflinks) or snapshots.
+                  {sc.totals.sparse > 1e6 ? ` Sparse files (disk images) say they’re ${bytes(sc.totals.sparse)} bigger than the space they use.` : ''}
+                  {sc.totals.hardLinked > 1e6 ? ` ${bytes(sc.totals.hardLinked)} of further names for files already counted (hard links) isn’t counted again.` : ''}
+                  {sc.skipped.mounts.length ? ` Not entered (another drive): ${sc.skipped.mounts.join(', ')}.` : ''}
+                  {sc.skipped.unreadable ? ` ${sc.skipped.unreadable} items couldn’t be read.` : ''} Not measured: space shared by compression, copies that share blocks (reflinks) or snapshots.
                 </p>
               </>
             )}
           </Card>
 
-          {d.scan && (
+          {sc && (
             <div className="grid gap-3 lg:grid-cols-2">
               <Card title="By type">
                 <ul aria-label="By type" className="text-[13px]">
-                  {d.scan.types.map((t) => (
+                  {sc.types.map((t) => (
                     <li key={t.name} className="border-b border-border py-1">
                       <span className="flex justify-between">
                         <span>{t.name}</span>
@@ -361,13 +389,13 @@ export function StoragePage() {
                         </span>
                       </span>
                       <span className="mt-1 block h-1.5 overflow-hidden rounded-full bg-panel-2" aria-hidden="true">
-                        <span className="block h-full rounded-full bg-accent" style={{ width: `${Math.max(1, (t.size / Math.max(1, d.scan!.types[0]?.size ?? 1)) * 100)}%` }} />
+                        <span className="block h-full rounded-full bg-accent" style={{ width: `${Math.max(1, (t.size / Math.max(1, sc.types[0]?.size ?? 1)) * 100)}%` }} />
                       </span>
                     </li>
                   ))}
                 </ul>
               </Card>
-              <LargestFiles files={d.scan.largest} home={d.home} />
+              <LargestFiles files={sc.largest} home={root} />
             </div>
           )}
 

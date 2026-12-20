@@ -63,6 +63,8 @@ async function history(now: StorageStatus['drives']): Promise<StorageStatus['his
 // ---------- Scanning ----------
 
 let last: ScanResult | null = null
+/** Another drive's scan, kept apart: cleanup, duplicates and insights are about your home folder only. */
+let drive: ScanResult | null = null
 export const scanned = () => last !== null
 let running: { worker: Worker; progress: { done: number; of: number }; kind: 'scan' | 'dups' } | null = null
 
@@ -100,8 +102,22 @@ export async function scanHome(): Promise<{ ok: true } | { ok: false; message: s
   }
 }
 
-/** A folder's contents from the last scan: its subfolders and biggest files, for the treemap and the folder list. */
-export function dir(rel: unknown): DirView | null {
+/** Another mounted drive, by its mount point as the drive list shows it; read-only, like the home scan. */
+export async function scanDrive(mount: unknown): Promise<{ ok: true } | { ok: false; message: string }> {
+  if (process.platform !== 'linux') return { ok: false, message: 'Scanning other drives is Linux only for now.' }
+  if (typeof mount !== 'string' || !(await drives()).some((d) => d.mount === mount)) return { ok: false, message: 'That drive isn’t mounted any more.' }
+  try {
+    drive = await inWorker<ScanResult>({ job: 'scan', root: mount }, 'scan')
+    activity.record('storage', `Scan ${mount}`, 'info', `${drive.totals.files} files, ${drive.totals.dirs} folders`)
+    return { ok: true }
+  } catch (e) {
+    return { ok: false, message: (e as Error).message }
+  }
+}
+
+/** A folder's contents from the last scan (of home, or of the drive): its subfolders and biggest files, for the treemap and the folder list. */
+export function dir(rel: unknown, which: unknown = 'home'): DirView | null {
+  const last = which === 'drive' ? drive : homeScan()
   if (!last || typeof rel !== 'string' || !(rel in last.dirs)) return null
   const n = last.dirs[rel]
   const kids = n.dirs.map((name) => {
@@ -438,6 +454,9 @@ export async function trashCopy(req: unknown): Promise<{ ok: true } | { ok: fals
 
 // ---------- The page ----------
 
+const homeScan = () => last
+const summary = (r: ScanResult) => ({ root: r.root, at: r.at, totals: r.totals, skipped: { mounts: r.skipped.mounts.slice(0, 20), unreadable: r.skipped.unreadable, symlinks: r.skipped.symlinks }, types: Object.entries(r.types).map(([name, t]) => ({ name, ...t })).sort((a, b) => b.size - a.size), largest: r.largest })
+
 export async function status(): Promise<StorageStatus> {
   const d = await drives()
   const insights = last
@@ -447,9 +466,8 @@ export async function status(): Promise<StorageStatus> {
     drives: d,
     history: await history(d),
     home: home(),
-    scan: last
-      ? { at: last.at, totals: last.totals, skipped: { mounts: last.skipped.mounts.slice(0, 20), unreadable: last.skipped.unreadable, symlinks: last.skipped.symlinks }, types: Object.entries(last.types).map(([name, t]) => ({ name, ...t })).sort((a, b) => b.size - a.size), largest: last.largest }
-      : null,
+    scan: last ? summary(last) : null,
+    drive: drive ? summary(drive) : null,
     insights,
     trash: await trashSnapshot(),
     runs: (await runs()).slice(0, 10),

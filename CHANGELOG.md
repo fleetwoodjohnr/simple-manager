@@ -13,7 +13,7 @@
 - **Applications → Runtimes no app uses**: Flatpak runtimes left behind by apps you removed, as Flatpak itself decides, removed after you choose them (each checked again just before; ones installed for everyone ask for your password).
 - **Performance** shows how much memory and processor time the widget service uses, with advice when it's a lot. The desktop extension runs inside GNOME Shell and can't be measured on its own; the page says so.
 - **Malware Scanner**: choose the largest file to scan (25 MB to 2 GB). Folders are now scanned 64 levels deep; ClamAV's default of 15 left deeper ones out without saying.
-- **Storage**: the 200 largest files of the last scan, narrowed by size or by how long since they changed.
+- **Storage**: the 200 largest files of the last scan, narrowed by size or by how long since they changed. On Linux, **What uses the space** can also scan another drive (choose it in the list); cleanup suggestions still come only from your home folder.
 
 ## 0.8.0 — 2026-12-15 (beta)
 

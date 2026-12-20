@@ -353,18 +353,23 @@ export interface DupGroupView {
   files: { path: string; mtime: number }[]
 }
 
+export interface StorageScan {
+  root: string
+  at: number
+  totals: { files: number; dirs: number; size: number; alloc: number; sparse: number; hardLinked: number }
+  skipped: { mounts: string[]; unreadable: number; symlinks: number }
+  types: { name: string; size: number; files: number }[]
+  largest: { path: string; size: number; alloc: number; mtime: number }[]
+}
+
 export interface StorageStatus {
   drives: { mount: string; type: string; total: number; free: number }[]
   /** One reading a day: used bytes per mount. */
   history: { day: string; used: Record<string, number> }[]
   home: string
-  scan: {
-    at: number
-    totals: { files: number; dirs: number; size: number; alloc: number; sparse: number; hardLinked: number }
-    skipped: { mounts: string[]; unreadable: number; symlinks: number }
-    types: { name: string; size: number; files: number }[]
-    largest: { path: string; size: number; alloc: number; mtime: number }[]
-  } | null
+  scan: StorageScan | null
+  /** The last scan of another drive (Linux). */
+  drive: StorageScan | null
   insights: { name: string; bytes: number; where: string[] }[]
   /** Your Trash in your home folder; null where it isn't checked (Windows, macOS). bytes null: too many items to count. */
   trash: { items: number; bytes: number | null; review?: string } | null
@@ -1451,7 +1456,8 @@ export interface SimpleManagerApi {
   /** Scans your home folder in a worker thread (read-only); resolves when done. */
   storageScan(): Promise<{ ok: true } | { ok: false; message: string }>
   storageStop(): Promise<void>
-  storageDir(rel: string): Promise<DirView | null>
+  storageDir(rel: string, which?: 'home' | 'drive'): Promise<DirView | null>
+  storageScanDrive(mount: string): Promise<{ ok: true } | { ok: false; message: string }>
   storageItems(): Promise<CleanupItem[]>
   /** Moves the chosen items to the Trash, each checked again first. */
   storageClean(items: { id: string; stamp: string | null }[]): Promise<{ ok: true; run: CleanupRun } | { ok: false; message: string }>

@@ -829,7 +829,7 @@ test('storage: home scanned, a cache and an installer moved to the Trash after r
   const env = { HOME: home, XDG_CONFIG_HOME: path.join(home, '.config'), XDG_DATA_HOME: path.join(home, '.local/share'), XDG_CACHE_HOME: path.join(home, '.cache') }
   const { app, page } = await launch({ env })
   await nav(page, 'Storage & Cleanup').click()
-  const homeCard = page.getByRole('region', { name: 'Your home folder' })
+  const homeCard = page.getByRole('region', { name: 'What uses the space' })
   await homeCard.getByRole('button', { name: 'Scan' }).click()
   await expect(page.getByRole('img', { name: /What uses the space in/ })).toBeVisible({ timeout: 30_000 })
   await expect(page.getByRole('list', { name: `In ${home}` })).toContainText('Documents/')
@@ -845,6 +845,17 @@ test('storage: home scanned, a cache and an installer moved to the Trash after r
   await page.getByLabel('Larger than').selectOption({ label: 'Over 1 GB' })
   await expect(page.getByText('None of the largest files fits.')).toBeVisible()
   await page.getByLabel('Larger than').selectOption({ label: 'Any size' })
+  // another drive, kept apart from the home scan: cleanup still speaks of home
+  const show = homeCard.getByLabel('Show')
+  if (await show.locator('option[value="/boot"]').count()) {
+    await show.selectOption('/boot')
+    await expect(homeCard).toContainText('Scan /boot to see')
+    await homeCard.getByRole('button', { name: 'Scan' }).click()
+    await expect(homeCard.getByRole('navigation', { name: 'Folder' })).toContainText('/boot', { timeout: 60_000 })
+    await expect(cleanup.getByRole('region', { name: 'Requires your review' })).toContainText('setup.rpm')
+    await show.selectOption('home')
+    await expect(page.getByRole('list', { name: `In ${home}` })).toContainText('Documents/')
+  }
   const axe = await new AxeBuilder({ page }).setLegacyMode(true).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
   expect(axe.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([])
   if (shots) {
