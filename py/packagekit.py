@@ -361,11 +361,12 @@ def plan_remove(params, done):
 
 
 # dnf5 refuses a change outright, rather than waiting, while another process reads its database: "Failed to acquire
-# system repo lock for writing". GNOME Software, dnf itself and app scans hold that read lock for seconds at a time.
+# system repo lock for writing". GNOME Software, dnf itself and app scans hold that read lock for seconds at a time;
+# dnf-automatic, installing the day's updates, for many minutes. So a change waits up to ten minutes for it.
 DNF_LOCK = "/var/lib/dnf/system-repo.lock"
-LOCK_WAIT = 60  # seconds
-LOCK_MESSAGE = ("Nothing changed: another program (such as GNOME Software or dnf) was using the package database at that "
-                "moment. Try again when it has finished.")
+LOCK_WAIT = 600  # seconds
+LOCK_MESSAGE = ("Nothing changed: another program (dnf-automatic, GNOME Software or dnf) kept the package database busy "
+                "for ten minutes. Try again when it has finished.")
 ERROR_CANNOT_GET_LOCK, ERROR_LOCK_REQUIRED = 26, 67
 LOCK_WORD_RE = re.compile(r"\block(ed)?\b", re.I)  # not "blocked"
 LOCK_LINE_RE = re.compile(r"^\d+: (?:-> )?\S+\s+\S+\s+\S+\s+(-?\d+) [0-9a-f]+:[0-9a-f]+:(\d+) ")

@@ -211,7 +211,7 @@ r = ask("packages.install_file", path=f("sm-new"), new=True, expect=expect)
 check("wrong password: nothing installed", r.get("error", {}).get("code") == "not-authorized" and not installed("sm-new"), r)
 answer["password"] = password
 if dnf:
-    hold_dnf_lock(8)  # held when the install starts: waited for, so one prompt
+    hold_dnf_lock(75)  # held when the install starts, past the old 60 s limit (dnf-automatic holds it for minutes): waited for, so one prompt
 prompts = answer["prompts"]
 r = ask("packages.install_file", path=f("sm-new"), new=True, expect=expect)
 check("right password: sm-new installed and verified" + (" (after waiting for dnf5's lock)" if dnf else ""),

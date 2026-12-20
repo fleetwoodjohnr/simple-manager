@@ -402,7 +402,7 @@ function UpdateDialog({ plan, onClose }: { plan: UpdatePlan; onClose: (after: Up
             </section>
           )
         })}
-        {running && <p role="status">Updating. Keep Simple Manager open; your system may ask for your password.</p>}
+        {running && <p role="status">Updating. Keep Simple Manager open; your system may ask for your password. If another program is installing updates (dnf-automatic or Software), this waits for it to finish, up to ten minutes.</p>}
       </div>
     </Modal>
   )

@@ -514,7 +514,7 @@ export function RemovalDialog({ plan, onClose, onRemoved, onReplan }: { plan: Re
           </ul>
           {running && (
             <p role="status" className="mt-3 text-[12.5px] text-text-2">
-              Removing… If a password window opens, enter your password there. This can take a few minutes.
+              Removing… If a password window opens, enter your password there. This can take a few minutes, and up to ten more if another program is installing updates.
             </p>
           )}
         </>
