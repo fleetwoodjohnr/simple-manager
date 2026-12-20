@@ -25,6 +25,15 @@ class SidecarProtocolTests(unittest.TestCase):
         self.assertEqual(bad["error"]["code"], "bad-request")
         self.assertEqual(not_obj["error"]["code"], "bad-request")
 
+    def test_blake2b_of_a_file(self):
+        import hashlib
+        with tempfile.NamedTemporaryFile() as f:
+            f.write(os.urandom(3 << 20))
+            f.flush()
+            ok, rel = ask(json.dumps({"id": 1, "method": "files.blake2b", "params": {"path": f.name}}), '{"id":2,"method":"files.blake2b","params":{"path":"x"}}')
+            self.assertEqual(ok["result"]["blake2b"], hashlib.blake2b(open(f.name, "rb").read()).hexdigest())
+            self.assertEqual(rel["error"]["code"], "bad-request")
+
     def test_exits_when_stdin_closes(self):
         self.assertEqual(ask(), [])
 

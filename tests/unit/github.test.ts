@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { InstalledApp } from '../../src/shared/ipc-types'
-import { movedId, parseRepo, sameApp, target, upstreamVersion, versionIn } from '../../src/main/github'
+import { movedId, parseRepo, sameApp, suiteRepo, target, upstreamVersion, versionIn } from '../../src/main/github'
 
 const app = (o: Partial<InstalledApp>): InstalledApp => ({ id: 'x', name: 'X', version: '1.0', source: 'rpm', nativeId: 'x', kind: 'desktop', system: false, repository: null, size: null, path: null, publisher: null, category: null, github: null, confidence: 'probable', evidence: [], dataFolders: [], removal: { how: 'none', reason: '' }, ...o })
 
@@ -34,6 +34,9 @@ describe('GitHub apps', () => {
     expect(sameApp('Simple-Vault_1.4.0_linux-x86_64.AppImage', 'Simple-Vault_1.3.0_linux-x86_64.AppImage', 'Simple-Vault', '1.4.0')).toBe(true)
     expect(sameApp('Simple-Vault_1.4.0_linux-x86_64.AppImage', 'Simple-Vault-Reader_1.3.0_linux-x86_64.AppImage', 'Simple-Vault-Reader', '1.4.0')).toBe(false)
     expect(sameApp('Simple-Vault-Reader_1.4.0_linux-x86_64.AppImage', 'Simple-Vault_1.3.0_linux-x86_64.AppImage', 'Simple-Vault', '1.4.0')).toBe(false)
+    // Tauri apps' release files start with the platform
+    expect(sameApp('linux-x86_64-Simple.Connect_0.1.1_amd64.AppImage', 'Simple.Connect_0.1.0_amd64.AppImage', 'Simple Connect', '0.1.1')).toBe(true)
+    expect(sameApp('linux-x86_64-Simple.Share_0.3.2_amd64.AppImage', 'Simple.Connect_0.1.0_amd64.AppImage', 'Simple Connect', '0.3.2')).toBe(false)
     expect(sameApp('SmGhTest-1.1.0-arm64.AppImage', 'SmGhTest-1.0.0.AppImage', 'SmGhTest', '1.1.0')).toBe(true)
     expect(sameApp('SmGhTest-1.1.0.AppImage', 'SmGhTest-1.0.0.AppImage', 'SmGhTest', '1.1.0')).toBe(true)
     expect(sameApp('Tool-v2.0.1-x86_64.AppImage', 'Tool-v2.0.0-x86_64.AppImage', 'Tool', '2.0.1')).toBe(true)
@@ -50,6 +53,12 @@ describe('GitHub apps', () => {
     expect(target(app({ repository: '@commandline' }), 'linux')).toMatchObject({ format: 'rpm', how: 'packagekit', refused: null })
     expect(target(app({ repository: 'updates' }), 'linux').refused).toMatch(/updates repository/)
     expect(target(app({ repository: null }), 'linux').refused).toMatch(/couldn’t tell where it was installed from/) // fails closed
+    expect(target(app({ repository: '<unknown>' }), 'linux')).toMatchObject({ format: 'rpm', how: 'packagekit', refused: null }) // rpm -i
+    // Suite packages name no project page: recognized by their package name (rpm or deb only)
+    expect(suiteRepo(app({ nativeId: 'simple-connect' }))).toBe('fleetwoodjohnr/simple-connect')
+    expect(suiteRepo(app({ nativeId: 'simple-share', source: 'dpkg' }))).toBe('fleetwoodjohnr/simple-share')
+    expect(suiteRepo(app({ nativeId: 'simple-share', source: 'flatpak' }))).toBeNull()
+    expect(suiteRepo(app({ nativeId: 'firefox' }))).toBeNull()
     expect(target(app({ source: 'dpkg' }), 'linux')).toMatchObject({ format: 'deb', how: 'packagekit' })
     expect(target(app({ source: 'app_image', path: '/home/u/Applications/X-1.0.AppImage' }), 'linux')).toMatchObject({ format: 'appimage', how: 'appimage' })
     expect(target(app({ source: 'flatpak' }), 'linux').refused).toMatch(/Flatpak/)

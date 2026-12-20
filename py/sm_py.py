@@ -70,6 +70,21 @@ def hello(_params, done):
     done({"protocol": PROTOCOL, "python": platform.python_version(), "gi": GLib is not None, "methods": sorted(METHODS)})
 
 
+@method("files.blake2b")
+def files_blake2b(params, done):
+    """BLAKE2b-512 of a downloaded release file, which Tauri apps sign: Electron has no BLAKE2."""
+    import hashlib
+
+    p = params.get("path")
+    if not isinstance(p, str) or not os.path.isabs(p):
+        raise Error("bad-request", "not a file path")
+    h = hashlib.blake2b()
+    with open(p, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    done({"blake2b": h.hexdigest()})
+
+
 @method("system.metered")
 def system_metered(_params, done):
     """NetworkManager's view of the connection: metered (true), not (false), or unknown (null; no NetworkManager)."""

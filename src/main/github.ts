@@ -15,7 +15,7 @@ import * as appimage from './appimage'
 import { inventory, nativePath } from './apps'
 import { packageDb, run } from './exec'
 import { call, SidecarError } from './sidecar'
-import { listed, SIGNERS, signed, type Signer } from './signatures'
+import { listed, SIGNERS, signed, tauriSigned, type Signer } from './signatures'
 import { atomicWrite, readJson, userFile } from './store'
 
 export const REPO_RE = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9._-]{1,100}$/
@@ -40,8 +40,14 @@ export const SUITE: Record<string, string> = {
   'fleetwoodjohnr/simple-setup': 'simple-setup',
   'fleetwoodjohnr/simple-budget': 'simple-budget',
   'fleetwoodjohnr/simple-vault': 'simple-vault',
-  'fleetwoodjohnr/simple-pod': 'simple-pod'
+  'fleetwoodjohnr/simple-pod': 'simple-pod',
+  'fleetwoodjohnr/simple-connect': 'simple-connect',
+  'fleetwoodjohnr/simple-share': 'simple-share'
 }
+/** The Suite project a package is from: its recorded repository, else its package name (the Suite's rpms and debs
+ * name no project page, so the scan can't tell). */
+export const suiteRepo = (a: InstalledApp): string | null =>
+  a.github && SUITE[a.github] ? a.github : (Object.keys(SUITE).find((r) => (a.source === 'rpm' || a.source === 'dpkg') && SUITE[r] === a.nativeId) ?? null)
 
 export interface Target {
   /** The file format to keep (an AppImage stays an AppImage); null: whatever the release offers this system. */
@@ -58,8 +64,9 @@ export function target(a: InstalledApp, platform: NodeJS.Platform = process.plat
   if (a.nativeId === 'simple-manager' || a.name === 'Simple Manager') return no('Simple Manager updates itself (Settings → Simple Manager updates).')
   switch (a.source) {
     case 'rpm':
-      // Only a package dnf says came from a file: an unknown origin (dnf busy, rpm-ostree, zypper) is not taken as one.
-      if (a.repository !== '@commandline') return no(a.repository ? `Its updates come from the ${a.repository} repository.` : 'Simple Manager couldn’t tell where it was installed from, so it won’t replace it with a release file.')
+      // Only a package dnf says came from a file (@commandline), or was installed with rpm itself (<unknown>): an origin
+      // Simple Manager couldn't read (dnf busy, rpm-ostree, zypper) is not taken as one.
+      if (a.repository !== '@commandline' && a.repository !== '<unknown>') return no(a.repository ? `Its updates come from the ${a.repository} repository.` : 'Simple Manager couldn’t tell where it was installed from, so it won’t replace it with a release file.')
       return { format: 'rpm', how: platform === 'linux' ? 'packagekit' : null, refused: null, note: null }
     case 'dpkg': // apt doesn't record where a package came from: repoRefusal asks it which sources offer the package
       return { format: 'deb', how: platform === 'linux' ? 'packagekit' : null, refused: null, note: null }
@@ -320,13 +327,15 @@ export const versionIn = (name: string, version: string): boolean => versionAt(n
 export function sameApp(asset: string, oldFile: string, appName: string, version: string): boolean {
   const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
   const at = versionAt(asset, version)
-  return asset === oldFile || (at > 0 && norm(asset.slice(0, at)).replace(/(^|-)v$/, '') === norm(appName)) // app-v1.2.0
+  // app-v1.2.0; a Tauri app's release files start with the platform (linux-x86_64-Simple.Connect_0.1.1_amd64.AppImage)
+  return asset === oldFile || (at > 0 && norm(asset.slice(0, at)).replace(/(^|-)v$/, '').replace(/^(linux|darwin|windows)-(x86-64|aarch64|armv7|i686)-/, '') === norm(appName))
 }
 
 /** The SHA-256 to trust: a pinned project's signed checksum list; otherwise GitHub's digest and/or the release's
  * checksum list (they must agree). */
 export async function checksum(repo: string, c: Choice): Promise<{ sha256: string; by: string }> {
   const s = signerOf(repo)
+  if (s?.format === 'tauri') return tauriChecked(repo, s, c)
   if (s) return signedChecksum(repo, s, c)
   let list: string | null = null
   if (c.asset.sums_url) {
@@ -338,6 +347,38 @@ export async function checksum(repo: string, c: Choice): Promise<{ sha256: strin
 }
 
 export const downloads = () => path.join(app.getPath('userData'), 'downloads')
+const downloadPath = (name: string, sha256: string) => path.join(downloads(), `${sha256.slice(0, 16)}-${name.replace(/[^A-Za-z0-9._+-]/g, '_').replace(/^\.+/, '_')}`)
+
+/** A Tauri app's release file, downloaded and kept only if its own signature (`<file>.sig`) holds with the pinned key
+ * and signs this file of this version (its trusted comment names both, so an old release re-tagged is refused). The
+ * SHA-256 of the kept file is what is trusted from then on: download() finds it, and it is checked again before
+ * installing, as for the other Suite apps. */
+async function tauriChecked(repo: string, s: Signer, c: Choice): Promise<{ sha256: string; by: string }> {
+  const version = c.tag.replace(/^v/i, '')
+  const rel = (await releases(repo)).find((r) => (r as { tag_name?: unknown }).tag_name === c.tag) as { assets?: { name: string; browser_download_url: string }[] } | undefined
+  const sigUrl = rel?.assets?.find((a) => a.name === `${c.asset.name}.sig`)?.browser_download_url
+  if (!sigUrl) throw new Error(`The ${c.tag} release has no signature for ${c.asset.name}, so it isn’t used.`)
+  const sig = await bytes(repo, sigUrl, 64 * 1024)
+  if (!/^https:\/\/github\.com\//.test(c.asset.url)) throw new Error('The release file is not on github.com.')
+  const part = path.join(downloads(), `${process.pid}-${Date.now()}.part`)
+  const got = await saveDownload(await fetchFile(repo, c.asset.url, 4 * 1024 ** 3), c.asset.name, c.asset.size, part)
+  try {
+    const { blake2b } = await call<{ blake2b: string }>('files.blake2b', { path: part }, 10 * 60_000)
+    const fields = tauriSigned(s, Buffer.from(blake2b, 'hex'), sig)
+    if (!fields) throw new Error(`${c.asset.name} isn’t signed with ${s.name}’s update key, so it was deleted and not used.`)
+    const dots = (n: string) => n.replace(/\s/g, '.')
+    const file = fields.file ?? ''
+    if (!versionIn(file, version) || (fields.version && fields.version !== version) || !dots(c.asset.name).endsWith(dots(file)))
+      throw new Error(`${c.asset.name}’s signature is for ${file || 'another file'}${fields.version ? ` (version ${fields.version})` : ''}, not this file of version ${version}, so it isn’t used.`)
+    const digest = c.asset.sha256.replace(/^sha256:/, '').toLowerCase()
+    if (digest && digest !== got.sha256) throw new Error(`GitHub’s digest of ${c.asset.name} doesn’t match the file downloaded, so it isn’t used.`)
+    await fs.rename(part, downloadPath(c.asset.name, got.sha256))
+  } catch (e) {
+    await fs.rm(part, { force: true })
+    throw e
+  }
+  return { sha256: got.sha256, by: `${s.name}’s update signature` }
+}
 
 export async function sha256Of(file: string): Promise<string> {
   const h = createHash('sha256')
@@ -348,8 +389,7 @@ export async function sha256Of(file: string): Promise<string> {
 /** Downloads a release file into Simple Manager's own folder and keeps it only if its SHA-256 matches. */
 export async function download(repo: string, c: Choice, sha256: string): Promise<string> {
   await fs.mkdir(downloads(), { recursive: true, mode: 0o700 })
-  const safe = c.asset.name.replace(/[^A-Za-z0-9._+-]/g, '_').replace(/^\.+/, '_')
-  const dest = path.join(downloads(), `${sha256.slice(0, 16)}-${safe}`)
+  const dest = downloadPath(c.asset.name, sha256)
   if (await sha256Of(dest).then((s) => s === sha256, () => false)) return dest
   const r = await fetchFile(repo, c.asset.url, 4 * 1024 ** 3)
   const part = `${dest}.part`
@@ -421,8 +461,8 @@ export async function items(apps: InstalledApp[], fresh = false): Promise<{ item
     else problems.push(`${g.name} (github.com/${g.repo}): it isn’t on this computer any more, or was moved. Remove it under GitHub apps and add it again.`)
   }
   for (const a of apps) {
-    const repo = a.github ?? ''
-    if (SUITE[repo] && (a.source === 'app_image' || a.nativeId === SUITE[repo]) && !wanted.some((w) => w.a.id === a.id)) wanted.push({ a, g: { repo, channel: 'stable', pattern: null, version: null } })
+    const repo = suiteRepo(a)
+    if (repo && (a.source === 'app_image' || a.nativeId === SUITE[repo]) && !wanted.some((w) => w.a.id === a.id)) wanted.push({ a, g: { repo, channel: 'stable', pattern: null, version: null } })
   }
   const out: UpdateItem[] = []
   for (const [k, v] of found) if (!v.custom) found.delete(k)

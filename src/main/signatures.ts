@@ -2,12 +2,13 @@
 // of a pinned project is used only through its signed list. Keys copied from each project's repository (CODE_REUSE.md).
 import { createHash, createPublicKey, verify } from 'node:crypto'
 
-type Format = 'minisign' | 'ed25519' | 'sshsig'
+type Format = 'minisign' | 'ed25519' | 'sshsig' | 'tauri'
 export interface Signer {
   name: string
   format: Format
   keys: string[]
-  /** The checksum list and its signature in a release; Simple Pod names them after the version. */
+  /** The checksum list and its signature in a release; Simple Pod names them after the version. Tauri apps have none:
+   * each release file has its own signature (`<file>.sig`), checked by tauriSigned. */
   files: (version: string) => { sums: string; sig: string }
 }
 
@@ -21,6 +22,9 @@ export const SIGNERS: Record<string, Signer> = {
   'fleetwoodjohnr/simplecad': { name: 'SimpleCAD', format: 'ed25519', keys: ['856dB7vKJVefOX/KLa+kgDwT+/A/qN17rqH0x2Tm9JY='], files: () => ({ sums: 'SHA256SUMS', sig: 'SHA256SUMS.sig' }) },
   // simple-pod release-signers (3fae815), namespace simple-pod-release
   'fleetwoodjohnr/simple-pod': { name: 'Simple Pod', format: 'sshsig', keys: ['AAAAC3NzaC1lZDI1NTE5AAAAINHf29FJTDdrEb5FWjWd8MNwIbiE8/Gu4vKYDBwPYvAu'], files: (v) => ({ sums: `SHA256SUMS-${v}`, sig: `SHA256SUMS-${v}.sig` }) },
+  // Tauri updater keys: simple-connect src-tauri/tauri.conf.json plugins.updater.pubkey (6db847e), simple-share (9e0fb3b)
+  'fleetwoodjohnr/simple-connect': { name: 'Simple Connect', format: 'tauri', keys: ['RWRTGQDopazD4vvRHqtt56/3vwdivMYyZzmwVrJB7At/uTO3nnjicCEW'], files: () => ({ sums: '', sig: '' }) },
+  'fleetwoodjohnr/simple-share': { name: 'Simple Share', format: 'tauri', keys: ['RWQEnKdhCD2Ydu1oqW8prllcIm7d1DL/JrGHOmdZqS2lL0m3b8BoJOrL'], files: () => ({ sums: '', sig: '' }) },
 }
 
 const SPKI = Buffer.from('302a300506032b6570032100', 'hex') // DER prefix of an Ed25519 public key
@@ -75,20 +79,31 @@ export function blake2b512(data: Buffer): Buffer {
 }
 
 // minisign: "Ed"+key id+signature (ED: of the BLAKE2b-512 of the file), then a global signature over the signature and
-// the trusted comment, so the comment can't be swapped either
-function minisign(keys: string[], sums: Buffer, text: string): boolean {
+// the trusted comment, so the comment can't be swapped either. Gives the trusted comment when it holds, else null.
+// `hash`: the file's BLAKE2b-512, worked out elsewhere (a whole app is too big for blake2b512 here).
+function minisign(keys: string[], data: { file: Buffer } | { hash: Buffer }, text: string): string | null {
   const [untrusted, line, trusted, global] = text.split(/\r?\n/)
-  if (!untrusted?.startsWith('untrusted comment:') || !trusted?.startsWith('trusted comment: ')) return false
+  if (!untrusted?.startsWith('untrusted comment:') || !trusted?.startsWith('trusted comment: ')) return null
   const s = b64(line ?? ''), g = b64(global ?? '')
   const alg = s.subarray(0, 2).toString('latin1')
-  if (s.length !== 74 || g.length !== 64 || (alg !== 'ED' && alg !== 'Ed')) return false
-  const signed = alg === 'ED' ? blake2b512(sums) : sums
+  if (s.length !== 74 || g.length !== 64 || (alg !== 'ED' && alg !== 'Ed') || ('hash' in data && alg !== 'ED')) return null
+  const signed = 'hash' in data ? data.hash : alg === 'ED' ? blake2b512(data.file) : data.file
   const sig = s.subarray(10)
-  const comment = Buffer.from(trusted.slice('trusted comment: '.length), 'utf8')
-  return keys.some((k) => {
+  const text2 = trusted.slice('trusted comment: '.length)
+  const comment = Buffer.from(text2, 'utf8')
+  const ok = keys.some((k) => {
     const p = b64(k)
     return p.length === 42 && p.subarray(2, 10).equals(s.subarray(2, 10)) && ed(p.subarray(10), signed, sig) && ed(p.subarray(10), Buffer.concat([sig, comment]), g)
   })
+  return ok ? text2 : null
+}
+
+/** A Tauri updater signature (`<file>.sig`: minisign, base64-encoded once more) of the file whose BLAKE2b-512 is
+ * `hash`, by one of the signer's keys: the fields of its signed comment ("file", "version"…), or null. */
+export function tauriSigned(s: Signer, hash: Buffer, sig: Buffer): Record<string, string> | null {
+  if (s.format !== 'tauri' || hash.length !== 64) return null
+  const comment = minisign(s.keys, { hash }, b64(sig.toString('latin1').trim()).toString('utf8'))
+  return comment === null ? null : Object.fromEntries(comment.split('\t').map((f) => [f.slice(0, f.indexOf(':')), f.slice(f.indexOf(':') + 1)]))
 }
 
 // OpenSSH's SSHSIG (ssh-keygen -Y sign): the signature covers the namespace and the file's hash
@@ -128,7 +143,8 @@ function sshsig(keys: string[], namespace: string, sums: Buffer, text: string): 
 /** True when `sig` is a signature of `sums` by one of the signer's pinned keys. */
 export function signed(s: Signer, sums: Buffer, sig: Buffer): boolean {
   const text = sig.toString('utf8')
-  if (s.format === 'minisign') return minisign(s.keys, sums, text)
+  if (s.format === 'tauri') return false // one signature per file: tauriSigned
+  if (s.format === 'minisign') return minisign(s.keys, { file: sums }, text) !== null
   if (s.format === 'sshsig') return sshsig(s.keys, 'simple-pod-release', sums, text)
   const raw = sig.length === 64 ? sig : b64(text.trim())
   return s.keys.some((k) => ed(b64(k), sums, raw))
