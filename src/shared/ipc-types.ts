@@ -1512,6 +1512,10 @@ export interface SimpleManagerApi {
   storageItems(): Promise<CleanupItem[]>
   /** Moves the chosen items to the Trash, each checked again first. */
   storageClean(items: { id: string; stamp: string | null }[]): Promise<{ ok: true; run: CleanupRun } | { ok: false; message: string }>
+  /** Stops a running cleanup before its next item. */
+  storageCleanStop(): Promise<void>
+  /** One of the last scan's largest files: open it, show it in its folder, or move it to the Trash. */
+  storageLargest(op: 'open' | 'show' | 'trash', path: string): Promise<{ ok: true } | { ok: false; message: string }>
   /** Permanent: expectItems is the count you reviewed, refused if the Trash changed. */
   storageEmptyTrash(review: string): Promise<{ ok: true; freed: number | null } | { ok: false; message: string }>
   storageDuplicates(): Promise<{ ok: true; groups: DupGroupView[] } | { ok: false; message: string }>

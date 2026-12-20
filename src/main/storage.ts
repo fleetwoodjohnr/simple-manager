@@ -332,14 +332,34 @@ async function keepRun(run: CleanupRun) {
 /** Moves the chosen items to the Trash. The list is worked out again; a file must still be the one you reviewed
  * (its stamp: device, inode, size, time) and is checked once more just before it's moved. Folders get the path checks:
  * inside home, no symbolic link on the way, real path unchanged. Moving frees no space until the Trash is emptied. */
+let cleaning = false
+let stopping = false
+/** Stop asks a cleanup to stop before the next item; what was already moved stays moved (in the Trash). */
+export const stopClean = () => void (stopping = cleaning)
+
 export async function clean(req: unknown): Promise<{ ok: true; run: CleanupRun } | { ok: false; message: string }> {
   const list = (Array.isArray(req) ? req : []).filter((x): x is { id: string; stamp: string | null } => typeof x?.id === 'string').slice(0, 500)
   if (!list.length) return { ok: false, message: 'Nothing was chosen.' }
+  if (cleaning) return { ok: false, message: 'A cleanup is already running.' }
+  cleaning = true
+  stopping = false
+  try {
+    return await cleanList(list)
+  } finally {
+    cleaning = stopping = false
+  }
+}
+
+async function cleanList(list: { id: string; stamp: string | null }[]): Promise<{ ok: true; run: CleanupRun }> {
   const now = await items()
   const run: CleanupRun = { at: Date.now(), items: [] }
   for (const want of list) {
     const it = now.find((i) => i.id === want.id)
     const done = (ok: boolean, message: string | null) => run.items.push({ name: it?.name ?? want.id, path: it?.path ?? '', class: it?.class ?? 'review', bytes: ok ? (it?.bytes ?? 0) : 0, ok, message })
+    if (stopping) {
+      done(false, 'Stopped before it was moved.')
+      continue
+    }
     if (!it) {
       done(false, 'No longer offered (it changed or went since the list was made).')
       continue
@@ -366,8 +386,36 @@ export async function clean(req: unknown): Promise<{ ok: true; run: CleanupRun }
   }
   await keepRun(run)
   const moved = run.items.filter((i) => i.ok)
-  activity.record('storage', 'Clean up', moved.length === run.items.length ? 'ok' : moved.length ? 'info' : 'failed', `${moved.length} of ${run.items.length} moved to the Trash (the space comes back when the Trash is emptied): ${run.items.map((i) => `${i.name}${i.ok ? '' : ` (not moved: ${i.message})`}`).join('; ')}`.slice(0, 2000))
+  activity.record('storage', stopping ? 'Clean up (stopped)' : 'Clean up', moved.length === run.items.length ? 'ok' : moved.length ? 'info' : 'failed', `${moved.length} of ${run.items.length} moved to the Trash (the space comes back when the Trash is emptied): ${run.items.map((i) => `${i.name}${i.ok ? '' : ` (not moved: ${i.message})`}`).join('; ')}`.slice(0, 2000))
   return { ok: true, run }
+}
+
+/** One of the largest files of the last home scan: open it, show it in its folder, or move it to the Trash. Only a
+ * file that list holds, still the same (a regular file, its size and time unchanged, no link on its path). Opening
+ * a program file is refused: Show in folder instead. */
+export async function largestAction(req: unknown): Promise<{ ok: true } | { ok: false; message: string }> {
+  const r = req as { op?: unknown; path?: unknown }
+  const f = last?.largest.find((x) => x.path === r?.path)
+  if (!f || !['open', 'show', 'trash'].includes(r.op as string)) return { ok: false, message: 'That file isn’t in the last scan’s list. Scan again.' }
+  const unsafe = await safePath(f.path)
+  if (unsafe) return { ok: false, message: unsafe }
+  const st = await fs.lstat(f.path).catch(() => null)
+  if (!st?.isFile() || st.mtimeMs !== f.mtime || st.size !== f.size) return { ok: false, message: `${path.basename(f.path)} changed since the scan. Scan again.` }
+  if (r.op === 'show') return shell.showItemInFolder(f.path), { ok: true }
+  if (r.op === 'open') {
+    if (st.mode & 0o111) return { ok: false, message: 'It’s a program, so it isn’t opened from here. Use Show in folder.' }
+    const err = await shell.openPath(f.path)
+    return err ? { ok: false, message: err } : { ok: true }
+  }
+  try {
+    await shell.trashItem(f.path)
+  } catch (e) {
+    return { ok: false, message: (e as Error).message }
+  }
+  last!.largest = last!.largest.filter((x) => x !== f)
+  await keepRun({ at: Date.now(), items: [{ name: path.basename(f.path), path: f.path, class: 'review', bytes: f.alloc, ok: true, message: 'One of the largest files' }] })
+  activity.record('storage', 'Move a large file to the Trash', 'ok', f.path)
+  return { ok: true }
 }
 
 // ---------- Trash ----------

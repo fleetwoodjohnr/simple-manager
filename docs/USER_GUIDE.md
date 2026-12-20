@@ -117,7 +117,7 @@ A flagged file can be moved to **quarantine**: ClamAV checks that one file again
 
 ## Storage & Cleanup
 
-**Scan** reads your home folder and shows what uses the space. **Cleanup** suggests only what is safe to remove, in three groups: Simple Manager's own leftovers, caches their programs rebuild, and things only you can judge (installers in Downloads, say). **Select recommended** ticks the first two groups, **Select all** ticks everything that isn't blocked, and each group has its own checkbox. Everything chosen goes to the Trash, so you can restore it until the Trash is emptied. See [cleanup safeguards](CLEANUP_SAFETY.md).
+**Scan** reads your home folder and shows what uses the space. **Cleanup** suggests only what is safe to remove, in three groups: Simple Manager's own leftovers, caches their programs rebuild, and things only you can judge (installers in Downloads, say). **Select recommended** ticks the first two groups, **Select all** ticks everything that isn't blocked, and each group has its own checkbox. Everything chosen goes to the Trash, so you can restore it until the Trash is emptied; **Stop** stops before the next item. **Largest files** lists the 200 biggest: **Open**, **Show in folder** or **Trash…** each one (a program isn't opened from here, and a file that changed since the scan isn't moved). See [cleanup safeguards](CLEANUP_SAFETY.md).
 
 ## System Checkup
 

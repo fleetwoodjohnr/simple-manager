@@ -191,6 +191,35 @@ describe('moving to the Trash', () => {
     expect(r.ok && r.run.items[0]).toMatchObject({ ok: false, message: expect.stringMatching(/symbolic link/) })
     expect(existsSync(path.join(home, 'elsewhere/target/debug/app'))).toBe(true)
   })
+  it('a reviewed file swapped for a link to one of yours is refused, and yours stays', async () => {
+    big('Downloads/swap.zip')
+    age('Downloads/swap.zip', 200)
+    const swap = (await storage.items()).find((i) => i.name === 'swap.zip')!
+    rmSync(swap.path)
+    symlinkSync(path.join(home, 'Documents/thesis.pdf'), swap.path)
+    const r = await storage.clean([{ id: swap.id, stamp: swap.stamp }])
+    expect(r.ok && r.run.items[0].ok).toBe(false)
+    expect(existsSync(path.join(home, 'Documents/thesis.pdf'))).toBe(true)
+    rmSync(swap.path)
+  })
+  it('Stop: what was moved stays moved, the rest is left and named', async () => {
+    for (const n of ['a', 'b', 'c']) big(`Downloads/stop-${n}.zip`), age(`Downloads/stop-${n}.zip`, 200)
+    const chosen = (await storage.items()).filter((i) => /^stop-/.test(i.name)).sort((x, y) => x.name.localeCompare(y.name))
+    expect(chosen).toHaveLength(3)
+    const { shell } = await import('electron')
+    const trashItem = shell.trashItem
+    shell.trashItem = async (p: string) => (await trashItem(p), storage.stopClean()) // Stop pressed while the first moves
+    try {
+      const r = await storage.clean(chosen.map((i) => ({ id: i.id, stamp: i.stamp })))
+      expect(r.ok && r.run.items.map((i) => [i.name, i.ok, i.message])).toEqual([['stop-a.zip', true, null], ['stop-b.zip', false, 'Stopped before it was moved.'], ['stop-c.zip', false, 'Stopped before it was moved.']])
+    } finally {
+      shell.trashItem = trashItem
+    }
+    expect([existsSync(chosen[0].path), existsSync(chosen[1].path), existsSync(chosen[2].path)]).toEqual([false, true, true])
+    // the next cleanup isn't stopped by the last Stop
+    const r = await storage.clean([{ id: chosen[1].id, stamp: chosen[1].stamp }])
+    expect(r.ok && r.run.items[0].ok).toBe(true)
+  })
   it('ids the page makes up are refused', async () => {
     const r = await storage.clean([{ id: 'download:../Documents/thesis.pdf', stamp: null }])
     expect(r.ok && r.run.items[0].ok).toBe(false)
@@ -253,5 +282,24 @@ describe('unsafe home Trash layouts', () => {
         renameSync(dir+'.real',dir)
       }
     }
+  })
+})
+
+describe('the largest files', () => {
+  it('only a file of the last scan, unchanged; a program is not opened; to the Trash after the checks', async () => {
+    big('Videos/huge.mkv', 30)
+    writeFileSync(path.join(home, 'run-me.sh'), Buffer.alloc(25_000_000, 1), { mode: 0o755 })
+    expect(await storage.scanHome()).toEqual({ ok: true })
+    const huge = path.join(home, 'Videos/huge.mkv')
+    expect(await storage.largestAction({ op: 'trash', path: path.join(home, 'Documents/thesis.pdf/../../.bashrc') })).toMatchObject({ ok: false })
+    expect(await storage.largestAction({ op: 'delete', path: huge })).toMatchObject({ ok: false })
+    expect(await storage.largestAction({ op: 'open', path: path.join(home, 'run-me.sh') })).toEqual({ ok: false, message: 'It’s a program, so it isn’t opened from here. Use Show in folder.' })
+    utimesSync(huge, new Date(), new Date())
+    expect(await storage.largestAction({ op: 'trash', path: huge })).toEqual({ ok: false, message: 'huge.mkv changed since the scan. Scan again.' })
+    expect(existsSync(huge)).toBe(true)
+    expect(await storage.scanHome()).toEqual({ ok: true })
+    expect(await storage.largestAction({ op: 'trash', path: huge })).toEqual({ ok: true })
+    expect(existsSync(huge)).toBe(false)
+    expect(await storage.largestAction({ op: 'trash', path: huge })).toMatchObject({ ok: false }) // gone from the list
   })
 })

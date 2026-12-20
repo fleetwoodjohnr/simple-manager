@@ -294,6 +294,8 @@ function registerIpc() {
   handle('storage:scan-drive', (_e, mount: unknown) => storage.scanDrive(mount))
   handle('storage:items', () => storage.items())
   handle('storage:clean', (_e, req: unknown) => storage.clean(req))
+  handle('storage:clean-stop', () => storage.stopClean())
+  handle('storage:largest', (_e, req: unknown) => storage.largestAction(req))
   handle('storage:empty-trash', (_e, n: unknown) => storage.emptyTrash(n))
   handle('storage:duplicates', () => storage.findDuplicates())
   handle('storage:trash-copy', (_e, req: unknown) => storage.trashCopy(req))

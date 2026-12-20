@@ -76,8 +76,15 @@ function Treemap({ view, open }: { view: DirView; open: (rel: string) => void })
 }
 
 /** The 200 largest files of the last scan, narrowed by size and by how long since each was changed. */
-function LargestFiles({ files, home }: { files: { path: string; alloc: number; mtime: number }[]; home: string }) {
+function LargestFiles({ files, home, onDone }: { files: { path: string; alloc: number; mtime: number }[]; home: string; onDone?: (message: string | null) => void }) {
   const cut = home.endsWith('/') ? home.length : home.length + 1
+  const [trash, setTrash] = useState<string | null>(null)
+  const act = async (op: 'open' | 'show' | 'trash', p: string) => {
+    const r = await window.simpleManager.storageLargest(op, p)
+    setTrash(null)
+    onDone?.(r.ok ? (op === 'trash' ? `${p.slice(cut)} is in the Trash: restore it from Files, or empty the Trash to get the space back.` : null) : r.message)
+  }
+  const small = 'rounded px-1.5 py-0.5 text-[12px] text-accent-ink hover:bg-hover'
   const [min, setMin] = useState(0)
   const [years, setYears] = useState(0)
   const [all, setAll] = useState(false)
@@ -101,11 +108,24 @@ function LargestFiles({ files, home }: { files: { path: string; alloc: number; m
       {!shown.length && <p className="text-[13px] text-text-2">None of the largest files fits.</p>}
       <ul aria-label="Largest files" className="text-[13px]">
         {shown.slice(0, all ? 200 : 12).map((f) => (
-          <li key={f.path} className="flex justify-between gap-3 border-b border-border py-1">
-            <span className="truncate" title={f.path}>
+          <li key={f.path} className="flex items-center justify-between gap-3 border-b border-border py-1">
+            <span className="min-w-0 flex-1 truncate" title={f.path}>
               {f.path.slice(cut)}
             </span>
-            <span className="shrink-0 text-text-2" title={`Changed ${new Date(f.mtime).toLocaleDateString()}`}>
+            {onDone && (
+              <span className="flex shrink-0 gap-0.5">
+                <button type="button" className={small} aria-label={`Open ${f.path.slice(cut)}`} onClick={() => void act('open', f.path)}>
+                  Open
+                </button>
+                <button type="button" className={small} aria-label={`Show ${f.path.slice(cut)} in its folder`} onClick={() => void act('show', f.path)}>
+                  Show in folder
+                </button>
+                <button type="button" className={small} aria-label={`Move ${f.path.slice(cut)} to the Trash`} onClick={() => setTrash(f.path)}>
+                  Trash…
+                </button>
+              </span>
+            )}
+            <span className="w-16 shrink-0 text-right text-text-2" title={`Changed ${new Date(f.mtime).toLocaleDateString()}`}>
               {bytes(f.alloc)}
             </span>
           </li>
@@ -116,6 +136,22 @@ function LargestFiles({ files, home }: { files: { path: string; alloc: number; m
           {all ? 'Show fewer' : `Show all ${shown.length}`}
         </Btn>
       )}
+      <Modal
+        open={!!trash}
+        onOpenChange={(o) => !o && setTrash(null)}
+        title="Move this file to the Trash?"
+        description="It’s checked first: if it changed since the scan, nothing is moved. You can restore it from the Trash in Files until the Trash is emptied; the space comes back then."
+        footer={
+          <>
+            <Btn onClick={() => setTrash(null)}>Cancel</Btn>
+            <Btn variant="primary" onClick={() => trash && void act('trash', trash)}>
+              Move to the Trash
+            </Btn>
+          </>
+        }
+      >
+        <p className="break-all text-[13px]">{trash}</p>
+      </Modal>
     </Card>
   )
 }
@@ -395,7 +431,7 @@ export function StoragePage() {
                   ))}
                 </ul>
               </Card>
-              <LargestFiles files={sc.largest} home={root} />
+              <LargestFiles files={sc.largest} home={root} onDone={where === 'home' ? (m) => (m && setMessage(m), m && void load()) : undefined} />
             </div>
           )}
 
@@ -629,9 +665,13 @@ export function StoragePage() {
         description="Each is checked again just before it’s moved. You can restore them from the Trash in Files until it’s emptied; the space comes back then."
         footer={
           <>
-            <Btn onClick={() => setConfirm(null)}>Cancel</Btn>
+            {busy ? (
+              <Btn onClick={() => void window.simpleManager.storageCleanStop()}>Stop</Btn>
+            ) : (
+              <Btn onClick={() => setConfirm(null)}>Cancel</Btn>
+            )}
             <Btn variant="primary" onClick={() => void clean()} disabled={busy}>
-              Move to the Trash
+              {busy ? 'Moving…' : 'Move to the Trash'}
             </Btn>
           </>
         }
