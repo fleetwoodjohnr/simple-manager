@@ -225,6 +225,7 @@ function registerIpc() {
     return desktop.profileFile('desktop.export', { profile, path: file }, 'Exported a desktop profile')
   })
   handle('apps:unused-runtimes', () => apps.unusedRuntimes())
+  handle('apps:leftovers', () => apps.leftovers())
   handle('apps:remove-unused-runtimes', (_e, refs: unknown) => apps.removeUnusedRuntimes(refs))
   handle('desktop:widgets-export', async () => {
     const res = await dialog.showSaveDialog(mainWindow!, { title: 'Export your widgets', defaultPath: 'widgets.json', filters: [{ name: 'Widgets', extensions: ['json'] }] })

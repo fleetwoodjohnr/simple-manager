@@ -17,6 +17,12 @@ test('applications lists what is installed, on every system', async () => {
   await expect(page.getByRole('alert')).toHaveCount(0)
   await page.getByRole('list', { name: 'Installed apps' }).getByRole('button').first().click()
   await expect(page.getByText('Installed by', { exact: true })).toBeVisible()
+  // Fedora: the kernels are always listed, read without a password; nothing is offered to remove
+  if (existsSync('/usr/bin/dnf5') && existsSync('/usr/bin/rpm')) {
+    const card = page.getByRole('region', { name: 'Packages nothing needs' })
+    await expect(card).toContainText('(running now)', { timeout: 60_000 })
+    await expect(card.getByRole('button')).toHaveCount(0)
+  }
   const axe = await new AxeBuilder({ page }).setLegacyMode(true).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
   expect(axe.violations.map((v) => `${v.id} — ${v.help} (${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(' | ')})`)).toEqual([])
   if (shots) await page.screenshot({ path: path.join(shots, 'applications.png') })

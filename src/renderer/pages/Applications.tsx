@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { UnusedRuntimes } from './UnusedRuntimes'
+import { Leftovers, UnusedRuntimes } from './UnusedRuntimes'
 import { FlaskConical, Loader2, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import type { FlatpakPermissions, InstalledApp, Inventory, PermCategory, PermChange, PlanPackage, RemovalPlan, RemovalResult } from '../../shared/ipc-types'
 import { Btn, Card, Modal, PageHeader, Segmented, cx, inputCls } from '../ui'
@@ -153,6 +153,7 @@ export function ApplicationsPage() {
             </ul>
             <div className="lg:sticky lg:top-0 lg:self-start">
               <UnusedRuntimes />
+              <Leftovers />
               {current ? <AppDetails app={current} advanced={advanced} onReview={setRemoval} /> : <Card><p className="text-[13px] text-text-3">Choose an app to see where it came from and what removing it would do.</p></Card>}
             </div>
           </div>

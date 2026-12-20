@@ -5,7 +5,8 @@ import { app, shell } from 'electron'
 import { randomUUID } from 'node:crypto'
 import os from 'node:os'
 import path from 'node:path'
-import type { Checked, FlatpakPermissions, InstalledApp, UnusedRuntime, Inventory, PlanPackage, RemovalHow, RemovalPlan, RemovalResult, RemovalSupport } from '../shared/ipc-types'
+import { readFile } from 'node:fs/promises'
+import type { Checked, FlatpakPermissions, InstalledApp, Leftovers, UnusedRuntime, Inventory, PlanPackage, RemovalHow, RemovalPlan, RemovalResult, RemovalSupport } from '../shared/ipc-types'
 import * as activity from './activity'
 import * as appimage from './appimage'
 import { anyTool, packageDb, run } from './exec'
@@ -386,4 +387,42 @@ export async function removeUnusedRuntimes(chosen: unknown): Promise<Checked<{ r
   }
   activity.record('apps', `Removed ${removed.length} Flatpak runtime${removed.length === 1 ? '' : 's'} no app used`, 'ok', removed.join(', ').slice(0, 900))
   return { ok: true, value: { removed, skipped } }
+}
+
+// Packages nothing needs any more and the kernels installed, read without a password. Shown only: removing them is the
+// package manager's own autoremove, which asks once and lists them itself.
+export function parseDnfUnneeded(out: string): Leftovers['packages'] {
+  return out.split('\n').flatMap((l) => {
+    const [name, version, size] = l.split('\t')
+    return name && version && /^[A-Za-z0-9_.+-]+$/.test(name) ? [{ name, version, bytes: /^\d+$/.test(size ?? '') ? Number(size) : null }] : []
+  })
+}
+
+export function parseAptAutoremove(out: string): Leftovers['packages'] {
+  return [...out.matchAll(/^Remv ([a-z0-9][a-z0-9.+:-]*) \[([^\]]+)\]/gm)].map((m) => ({ name: m[1], version: m[2], bytes: null }))
+}
+
+export const installonlyLimit = (conf: string): number => Number(/^\s*installonly_limit\s*=\s*(\d+)\s*$/m.exec(conf)?.[1] ?? 3)
+
+export async function leftovers(): Promise<Checked<Leftovers | null>> {
+  if (process.platform !== 'linux') return { ok: true, value: null }
+  const slow = { timeoutMs: 60_000 }
+  const dnf5 = anyTool('dnf5')
+  if (dnf5?.scope === 'system') {
+    const r = await run(dnf5.path, ['-C', '-q', 'repoquery', '--unneeded', '--queryformat', '%{name}\t%{evr}\t%{installsize}\n'], slow)
+    if (r.code !== 0) return { ok: false, message: `dnf couldn’t list them: ${(r.stderr || r.stdout).trim().split('\n').pop()?.slice(0, 200) ?? r.code}` }
+    const rpm = anyTool('rpm')
+    const k = rpm ? await run(rpm.path, ['-q', 'kernel-core', '--qf', '%{VERSION}-%{RELEASE}.%{ARCH}\n']) : null
+    const running = os.release()
+    const kernels = k?.code === 0 ? k.stdout.split('\n').filter((v) => /^[\w.+-]+$/.test(v)).map((version) => ({ version, running: version === running })) : []
+    const conf = await readFile('/etc/dnf/dnf.conf', 'utf8').catch(() => '')
+    return { ok: true, value: { command: 'sudo dnf autoremove', mark: 'sudo dnf mark user', packages: parseDnfUnneeded(r.stdout), kernels, keep: installonlyLimit(conf) } }
+  }
+  const apt = anyTool('apt-get')
+  if (apt?.scope === 'system') {
+    const r = await run(apt.path, ['-s', 'autoremove'], slow)
+    if (r.code !== 0) return { ok: false, message: `apt couldn’t list them: ${(r.stderr || r.stdout).trim().split('\n').pop()?.slice(0, 200) ?? r.code}` }
+    return { ok: true, value: { command: 'sudo apt autoremove', mark: 'sudo apt-mark manual', packages: parseAptAutoremove(r.stdout), kernels: [], keep: null } }
+  }
+  return { ok: true, value: null }
 }

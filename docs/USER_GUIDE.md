@@ -24,6 +24,8 @@ Every app on this computer, whatever installed it: system packages (DNF/RPM, APT
 
 Choose an app to see where it came from: what installed it, the package name, version, size, publisher, its settings and data folders, and **How Simple Manager knows** (the evidence, such as “RPM package … owns shortcut …”).
 
+**Packages nothing needs** (Fedora and other dnf5 systems, Debian and Ubuntu) lists what the package manager's autoremove would take, read without a password, and the kernels installed with the one running now. It only shows them: the card gives the command that removes them (it lists them and asks once), and the one that keeps a package you use. On Fedora, dnf removes old kernels by itself.
+
 **Remove…** changes nothing yet. It asks the package manager what removing the app would do and shows the whole plan:
 
 - **What you chose**;

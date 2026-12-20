@@ -688,6 +688,17 @@ export interface UnusedRuntime {
   bytes: number
 }
 
+/** Packages the package manager would autoremove, and the kernels installed: read without a password, shown only. */
+export interface Leftovers {
+  command: string
+  /** Marks a package as yours, so autoremove keeps it. */
+  mark: string
+  packages: { name: string; version: string; bytes: number | null }[]
+  kernels: { version: string; running: boolean }[]
+  /** How many kernels dnf keeps (installonly_limit); null where it isn't dnf. */
+  keep: number | null
+}
+
 export interface ReplacedApps {
   firewallGui: {
     /** Its DNS, local-names, crypto and SSH settings are still its own (Security Center can take them over) */
@@ -1433,6 +1444,7 @@ export interface SimpleManagerApi {
   desktopProfileImport(): Promise<DesktopOutcome & { name?: string; dropped?: string[]; clamped?: string[] }>
   desktopWidgetsExport(): Promise<DesktopOutcome>
   appsUnusedRuntimes(): Promise<Checked<UnusedRuntime[]>>
+  appsLeftovers(): Promise<Checked<Leftovers | null>>
   appsRemoveUnusedRuntimes(refs: Pick<UnusedRuntime, 'ref' | 'scope'>[]): Promise<Checked<{ removed: string[]; skipped: string[] }>>
   desktopWidgetsImport(): Promise<DesktopOutcome & { added?: number; dropped?: string[] }>
   firewallNetworkZone(change: NetworkZone): Promise<SecurityOutcome>

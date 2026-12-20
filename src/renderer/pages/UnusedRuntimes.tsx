@@ -1,7 +1,7 @@
 // Flatpak runtimes no installed app uses, as Flatpak itself decides: shown only when there are some, removed after
 // you choose them. Those installed for everyone ask for your password (Flatpak's own system helper).
 import { useEffect, useState } from 'react'
-import type { UnusedRuntime } from '../../shared/ipc-types'
+import type { Leftovers as LeftoversData, UnusedRuntime } from '../../shared/ipc-types'
 import { Btn, Card, Modal, cx } from '../ui'
 import { bytes } from './format'
 
@@ -90,6 +90,45 @@ export function UnusedRuntimes() {
           {picked.some((r) => r.scope === 'system') && ' Those installed for everyone ask for your password.'} If an app needs one later, Flatpak installs it again with that app.
         </p>
       </Modal>
+    </Card>
+  )
+}
+
+// Packages the package manager would autoremove, and the kernels installed: shown only, with the command that does it.
+export function Leftovers() {
+  const [data, setData] = useState<LeftoversData | null>(null)
+  const [error, setError] = useState('')
+  useEffect(() => void window.simpleManager.appsLeftovers().then((r) => (r.ok ? setData(r.value) : setError(r.message))), [])
+  if (error) return <Card title="Packages nothing needs" className="mb-3"><p className="text-[12.5px] text-text-2">{error}</p></Card>
+  if (!data || (!data.packages.length && !data.kernels.length)) return null
+  const known = data.packages.filter((p) => p.bytes !== null)
+  const size = known.length ? ` (${bytes(known.reduce((n, p) => n + p.bytes!, 0))})` : ''
+  const code = (t: string) => <code className="text-[12px]">{t}</code>
+  return (
+    <Card title="Packages nothing needs" className="mb-3">
+      {data.packages.length > 0 ? (
+        <>
+          <p className="text-[12.5px] leading-relaxed text-text-2">
+            {data.packages.length} package{data.packages.length === 1 ? '' : 's'}{size} came in only for something that has since been removed. Simple Manager only shows them: {code(data.command)} in a terminal removes them, after listing them and asking once. A package you use yourself can be among them, if you never installed it by name; {code(`${data.mark} NAME`)} keeps it.
+          </p>
+          <details className="mt-2 text-[13px]">
+            <summary className="cursor-pointer">Show them</summary>
+            <ul className="mt-1 columns-2 text-[12.5px] text-text-2">
+              {data.packages.map((p) => (
+                <li key={p.name} className="truncate" title={`${p.name} ${p.version}`}>{p.name}{p.bytes !== null && <span className="text-text-3"> · {bytes(p.bytes)}</span>}</li>
+              ))}
+            </ul>
+          </details>
+        </>
+      ) : (
+        <p className="text-[12.5px] text-text-2">None: every package is one you installed or one something needs.</p>
+      )}
+      {data.kernels.length > 0 && (
+        <p className="mt-2 text-[12.5px] leading-relaxed text-text-2">
+          Kernels installed: {data.kernels.map((k) => `${k.version}${k.running ? ' (running now)' : ''}`).join(', ')}.{' '}
+          {data.keep !== null && (data.kernels.length > data.keep ? `That’s more than the ${data.keep} dnf keeps: the next kernel update removes the oldest.` : `dnf keeps the newest ${data.keep} and removes older ones itself when a new one installs, so there’s nothing to do.`)}
+        </p>
+      )}
     </Card>
   )
 }
