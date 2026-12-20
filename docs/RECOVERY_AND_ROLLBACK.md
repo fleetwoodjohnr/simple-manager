@@ -33,7 +33,7 @@ Files you delete outside Simple Manager, or a failed disk. Cleanup moves files t
 
 ## Removing Desktop Studio
 
-Settings → Apps Simple Manager replaced moves Desktop Studio's files to the Trash, not away for good: until the Trash is emptied, restoring them from the file manager and switching its services back on (`systemctl --user enable --now desktop-studiod`) brings it back. Your desktop data was copied, not moved, so Desktop Studio's copy is in the Trash too. Simple Manager uses its own copy from then on, and restoring Desktop Studio's doesn't change that. The widget service handover can't be reversed after this: the journal that knew Desktop Studio's service is removed with it.
+Settings → Apps Simple Manager replaced moves Desktop Studio's files to the Trash, not away for good: until the Trash is emptied, restoring them from the file manager, turning its extension back on in Extensions and switching its services back on (`systemctl --user daemon-reload`, then `systemctl --user enable --now desktop-studiod`) brings it back. Your desktop data was copied, not moved, so Desktop Studio's copy is in the Trash too. Simple Manager uses its own copy from then on, and restoring Desktop Studio's doesn't change that. The widget service handover can't be reversed after this: the journal that knew Desktop Studio's service is removed with it.
 
 ## Permanent Trash operations
 
