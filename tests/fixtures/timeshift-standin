@@ -1,0 +1,30 @@
+#!/bin/sh
+# A stand-in for Timeshift's command line, used only inside scripts/test-helper-container.sh (real snapshots need a
+# backup device, which a rootless container doesn't have). Records what it was asked, answers --list with Timeshift's
+# table (Num, >, Name, Tags, Description) from /tmp/ts.rows, and --create by adding a row.
+echo "$*" >> /tmp/ts.argv
+rows=/tmp/ts.rows
+case "$1" in
+  --list)
+    if [ -e /tmp/ts.garble ]; then echo "Something Timeshift never prints"; exit 0; fi
+    if [ ! -s "$rows" ]; then echo "No snapshots found"; exit 0; fi
+    printf '%s\n' "Device : /dev/vda2" "UUID   : 1b2c3d4e" "Path   : /run/timeshift/backup" "Mode   : RSYNC" "Device is OK" \
+      "$(wc -l < "$rows") snapshots, 20.1 GB free" "" "Num     Name                 Tags  Description" \
+      "------------------------------------------------------------------------------"
+    n=0
+    while IFS='|' read -r name tags desc; do
+      printf '%-4s >  %s  %-4s  %s\n' "$n" "$name" "$tags" "$desc"
+      n=$((n + 1))
+    done < "$rows"
+    ;;
+  --create)
+    desc=
+    while [ $# -gt 0 ]; do
+      [ "$1" = --comments ] && desc=$2
+      shift
+    done
+    echo "2026-12-20_12-00-00|O|$desc" >> "$rows"
+    echo "Tagged snapshot '2026-12-20_12-00-00': ondemand"
+    ;;
+  *) exit 1 ;;
+esac

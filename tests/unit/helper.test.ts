@@ -4,14 +4,14 @@ import { toFirewallDetails, toNftState } from '../../src/main/firewall'
 
 describe('administrator helper output', () => {
   it('accepts only a well-formed answer of the same protocol', () => {
-    expect(parseHelperOutput(0, '{"protocol": 4, "installed": true, "tables": 0, "input_chains": []}\n')).toMatchObject({ ok: true })
+    expect(parseHelperOutput(0, '{"protocol": 5, "installed": true, "tables": 0, "input_chains": []}\n')).toMatchObject({ ok: true })
     expect(parseHelperOutput(126, '')).toMatchObject({ ok: false, cancelled: true })
     expect(parseHelperOutput(127, '')).toMatchObject({ ok: false, cancelled: false, message: expect.stringContaining('not allowed') })
     expect(parseHelperOutput(0, '{"protocol": 1}')).toMatchObject({ ok: false, message: expect.stringContaining('another version') })
     expect(parseHelperOutput(2, '{"error": "unknown verb"}')).toMatchObject({ ok: false, message: expect.stringContaining('unknown verb') })
     expect(parseHelperOutput(0, 'Traceback (most recent call last):')).toMatchObject({ ok: false })
     expect(parseHelperOutput(0, '[1]')).toMatchObject({ ok: false })
-    expect(parseHelperOutput(1, '{"protocol": 4}')).toMatchObject({ ok: false })
+    expect(parseHelperOutput(1, '{"protocol": 5}')).toMatchObject({ ok: false })
     expect(parseHelperOutput(127, '', 'pkexec must be setuid root\n')).toMatchObject({ ok: false, message: 'pkexec must be setuid root' })
   })
   it('knows a copy that can’t gain administrator rights', () => {

@@ -36,9 +36,9 @@ podman run --rm -e kind=$kind -v "$old:/pkg/old.$kind:ro,z" -v "$new:/pkg/new.$k
   install /pkg/new.$kind
   new=$(version)
   [ "$new" != "$old" ] || { echo "still $old after the upgrade"; exit 1; }
-  "$h" version | grep -q "\"protocol\": 4" || exit 1
+  "$h" version | grep -q "\"protocol\": 5" || exit 1
   test -f "/opt/Simple Manager/resources/py/launchers.py" || exit 1
-  ok "upgraded $old to $new: helper protocol 4, the new sidecar modules there"
+  ok "upgraded $old to $new: helper protocol 5, the new sidecar modules there"
 
   rm "$h"
   reinstall /pkg/new.$kind

@@ -133,7 +133,7 @@ Pick what is wrong: *No internet*, *Wi-Fi problems*, *No sound*, *Slow computer*
 
 Shows whether a snapshot or backup tool (snapper, Timeshift, Déjà Dup; Time Machine on macOS, System Restore on Windows) is set up and how old the last snapshot is, and lists every change you made from Simple Manager that can be undone, with a Restore button. Simple Manager doesn't restore snapshots, and it can't tell you that a backup can be restored: only trying one does.
 
-**Restore points** (Linux with snapper set up for the system, from the rpm or deb): **Show them…** lists snapper's snapshots of the system, and **Make one now…** adds one, marked as Simple Manager's; each asks for your password. snapper removes old ones by itself. To go back to one, choose it in the boot menu (or use snapper); Simple Manager doesn't. **System Checkup → Fix recommended** offers to make one first when a fix changes the system, and changes nothing if it can't.
+**Restore points** (Linux with snapper set up for the system, or Timeshift with a backup device chosen; from the rpm or deb): **Show them…** lists the snapshots of the system, and **Make one now…** adds one, marked as Simple Manager's; each asks for your password. snapper is used when it has a configuration for the system, otherwise Timeshift. snapper removes old ones by itself; with Timeshift, remove old ones in Timeshift, and expect the first one to take a while (rsync mode copies the system). To go back to one, choose it in the boot menu or use snapper or Timeshift; Simple Manager doesn't. **System Checkup → Fix recommended** offers to make one first when a fix changes the system, and changes nothing if it can't.
 
 ## Automation
 

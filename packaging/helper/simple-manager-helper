@@ -11,8 +11,10 @@ Adapted from Fedora Firewall GUI's firewall-gui-helper (5307b4d), and it keeps t
     fixed files, and only when each starts with that app's banner and says exactly what that app's own tables say
     for the level it recorded; everything is rolled back if any step fails.
   * restore-point asks snapper for one more snapshot of the system (its "root" configuration, of /), described as
-    Simple Manager's and cleaned up by snapper's own number rule; restore-points lists them. Nothing is restored or
-    deleted here: that stays with snapper and the boot menu.
+    Simple Manager's and cleaned up by snapper's own number rule; restore-points lists them. Without that snapper
+    configuration, Timeshift does both instead when a backup device is chosen in its settings (an on-demand snapshot,
+    tag O, with the same description). Nothing is restored or deleted here: that stays with snapper, Timeshift and the
+    boot menu.
   * sshd's configuration is checked with `sshd -t` before it takes effect, and rolled back if it doesn't pass.
   * Password logins are only turned off when a login user already has an SSH key, so nobody is locked out.
   * It prints one JSON object. Strings it returns are bounded and come from root-owned configuration.
@@ -31,7 +33,7 @@ import subprocess
 import sys
 import tempfile
 
-PROTOCOL_VERSION = 4
+PROTOCOL_VERSION = 5
 
 ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C.UTF-8"}
 NFT = next((p for p in ("/usr/sbin/nft", "/sbin/nft", "/usr/bin/nft") if os.access(p, os.X_OK)), None)
@@ -149,9 +151,9 @@ def quietly(*steps):
             pass
 
 
-def run(argv):
+def run(argv, timeout=120):
     try:
-        return subprocess.run(argv, capture_output=True, text=True, timeout=120, env=ENV, check=False)
+        return subprocess.run(argv, capture_output=True, text=True, timeout=timeout, env=ENV, check=False)
     except (OSError, subprocess.TimeoutExpired) as e:
         return subprocess.CompletedProcess(argv, 1, "", str(e))
 
@@ -583,22 +585,77 @@ RESTORE_POINT = "Simple Manager restore point"
 
 
 def snapper():
-    """snapper, with a configuration for the system: named root, of /."""
+    """snapper, if it has a configuration for the system: named root, of /."""
     exe = tool("snapper")
     if not exe:
-        raise Refused("snapper isn't installed")
+        return None
     r = run([exe, "--jsonout", "list-configs"])
     try:
         configs = json.loads(r.stdout)["configs"] if not r.returncode else []
     except (ValueError, KeyError, TypeError):
         configs = []
-    if not any(isinstance(c, dict) and c.get("config") == "root" and c.get("subvolume") == "/" for c in configs):
-        raise Refused("snapper has no configuration for the system (root, of /)")
-    return exe
+    return exe if any(isinstance(c, dict) and c.get("config") == "root" and c.get("subvolume") == "/" for c in configs) else None
+
+
+TIMESHIFT_CONFIGS = ("/etc/timeshift/timeshift.json", "/etc/timeshift.json")
+
+
+def timeshift():
+    """Timeshift, if a backup device is chosen in its settings (otherwise it can't make a snapshot)."""
+    exe = tool("timeshift")
+    for path in TIMESHIFT_CONFIGS if exe else ():
+        try:
+            with open(path, encoding="utf-8") as handle:
+                device = json.load(handle).get("backup_device_uuid")
+        except (OSError, ValueError, AttributeError):
+            continue
+        return exe if isinstance(device, str) and device.strip() else None
+    return None
+
+
+def restore_tool():
+    exe = snapper()
+    if exe:
+        return "snapper", exe
+    exe = timeshift()
+    if exe:
+        return "timeshift", exe
+    raise Refused("neither snapper (with a configuration for the system) nor Timeshift (with a backup device) is set up")
+
+
+TIMESHIFT_ROW = re.compile(r"^\s*(\d+)\s+>\s+(\d{4}-\d\d-\d\d)_(\d\d)-(\d\d)-(\d\d)\s+([OBHDWM]+)(?:\s+(.*?))?\s*$")
+
+
+def parse_timeshift_list(out):
+    """`timeshift --list`: its table (Num, >, Name, Tags, Description), or its words for none. None when it is neither:
+    a count read from output that wasn't understood would be made up."""
+    if re.search(r"^No snapshots (found|on this device)", out, re.M):
+        return []
+    if not re.search(r"^\s*Num\s+Name\s+Tags\s+Description\s*$", out, re.M):
+        return None
+    points = []
+    for line in out.splitlines():
+        m = TIMESHIFT_ROW.match(line)
+        if m:
+            day, hh, mm, ss, tags, desc = m.group(2, 3, 4, 5, 6, 7)
+            points.append({"number": int(m.group(1)), "date": f"{day} {hh}:{mm}:{ss}", "type": text(tags, 10),
+                           "description": text(desc or "", 80), "ours": desc == RESTORE_POINT})
+    return points
+
+
+def timeshift_points(exe):
+    r = run([exe, "--list", "--scripted"])
+    points = parse_timeshift_list(r.stdout)
+    if r.returncode or points is None:
+        raise Refused(f"Timeshift couldn't list the snapshots: {(r.stderr or r.stdout).strip()[-300:]}")
+    return points
 
 
 def restore_points():
-    exe = snapper()
+    name, exe = restore_tool()
+    if name == "timeshift":
+        points = timeshift_points(exe)
+        return {"tool": "timeshift", "count": len(points), "points": points[-50:]}
     r = run([exe, "--jsonout", "-c", "root", "list"])
     try:
         listed = json.loads(r.stdout)["root"] if not r.returncode else None
@@ -613,7 +670,15 @@ def restore_points():
 
 
 def restore_point():
-    exe = snapper()
+    name, exe = restore_tool()
+    if name == "timeshift":
+        before = {p["date"] for p in timeshift_points(exe)}
+        # rsync mode copies the whole system the first time: up to an hour
+        r = run([exe, "--create", "--scripted", "--yes", "--comments", RESTORE_POINT, "--tags", "O"], timeout=3600)
+        made = [p for p in timeshift_points(exe) if p["ours"] and p["date"] not in before] if not r.returncode else []
+        if not made:
+            raise Refused(f"Timeshift couldn't make the snapshot: {(r.stderr or r.stdout).strip()[-300:]}")
+        return {"tool": "timeshift", "number": made[-1]["number"], "date": made[-1]["date"]}
     r = run([exe, "-c", "root", "create", "--type", "single", "--cleanup-algorithm", "number",
              "--description", RESTORE_POINT, "--print-number"])
     number = r.stdout.strip()

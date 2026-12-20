@@ -82,7 +82,7 @@ export function BackupPage() {
               ))}
             </ul>
           </Card>
-          {s.rootFilesystem && <RestorePoints unavailable={s.restorePointsUnavailable} />}
+          {s.rootFilesystem && <RestorePoints unavailable={s.restorePointsUnavailable} tool={s.restoreTool} />}
           <Card title="Not checked" className="mt-3">
             <ul className="list-disc space-y-1 pl-5 text-[12px] leading-relaxed text-text-2">
               {s.notChecked.map((n) => (

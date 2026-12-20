@@ -108,12 +108,24 @@ async function windows(): Promise<BackupTool[]> {
   return [tool({ id: 'restore', name: 'System Restore', state: parsed ? (parsed.count ? 'configured' : 'installed') : 'unknown', detail: parsed ? (parsed.count ? `${parsed.count} restore point${parsed.count === 1 ? '' : 's'}; ${age(parsed.last)}.` : 'System Restore has no restore points, so it may be turned off.') : 'Restore points couldn’t be read (listing them needs an administrator).', last: parsed?.last ?? null, automatic: null, experimental: true })]
 }
 
-/** Why restore points can't be listed or made here, or null when they can: snapper's configuration for the system
- * (root, of /) and the administrator helper of an installed rpm or deb. */
+/** What makes restore points here, as the helper chooses (protocol 5): snapper with a configuration for the system
+ * (root, of /), else Timeshift with a backup device chosen. null: neither is set up. */
+export async function restoreTool(): Promise<'snapper' | 'timeshift' | null> {
+  if (process.platform !== 'linux') return null
+  if (systemTool('snapper') && (await snapperConfigs()).includes('root')) return 'snapper'
+  const ts = systemTool('timeshift') ? ((await read('/etc/timeshift/timeshift.json')) ?? (await read('/etc/timeshift.json'))) : null
+  return ts !== null && parseTimeshift(ts)?.device ? 'timeshift' : null
+}
+
+/** Why restore points can't be listed or made here, or null when they can: restoreTool, and the administrator helper
+ * of an installed rpm or deb. */
 export async function restorePointsUnavailable(): Promise<string | null> {
-  if (process.platform !== 'linux') return 'Restore points are snapper snapshots, on Linux.'
-  if (!systemTool('snapper')) return 'snapper isn’t installed, so restore points can’t be made from here.'
-  if (!(await snapperConfigs()).includes('root')) return 'snapper has no configuration for the system (root), so restore points can’t be made from here.'
+  if (process.platform !== 'linux') return 'Restore points are snapper or Timeshift snapshots, on Linux.'
+  if (!(await restoreTool())) {
+    if (systemTool('snapper')) return 'snapper has no configuration for the system (root), so restore points can’t be made from here.'
+    if (systemTool('timeshift')) return 'Timeshift has no backup device chosen yet: open Timeshift and finish its setup, then restore points can be made from here.'
+    return 'Neither snapper nor Timeshift is set up, so restore points can’t be made from here.'
+  }
   const info = await detect()
   return info.install.privileged ? null : info.install.reason
 }
@@ -132,7 +144,7 @@ export async function makeRestorePoint(): Promise<Checked<number>> {
     return { ok: false, message: r.message }
   }
   const n = Number(r.value.number)
-  activity.record('backup', 'Made a restore point', 'ok', `snapper snapshot ${n} of the system`)
+  activity.record('backup', 'Made a restore point', 'ok', r.value.tool === 'timeshift' ? `Timeshift snapshot of the system, ${String(r.value.date)}` : `snapper snapshot ${n} of the system`)
   return { ok: true, value: n }
 }
 
@@ -145,6 +157,7 @@ export async function status(): Promise<BackupStatus> {
   return {
     tools,
     restorePointsUnavailable: await restorePointsUnavailable(),
+    restoreTool: await restoreTool(),
     rootFilesystem: info.os.family === 'linux' ? root : null,
     protection: set.length === 0 ? (tools.some((t) => t.state === 'unknown') ? 'unknown' : 'none') : set.some(recent) ? 'recent' : set.every((t) => t.last === null) ? 'unknown' : 'old',
     notChecked: [

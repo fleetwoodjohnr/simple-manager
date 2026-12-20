@@ -906,8 +906,10 @@ export interface RestorePoint {
 }
 export interface BackupStatus {
   tools: BackupTool[]
-  /** Why restore points (snapper snapshots of the system) can't be listed or made here; null when they can. */
+  /** Why restore points (snapper or Timeshift snapshots of the system) can't be listed or made here; null when they can. */
   restorePointsUnavailable: string | null
+  /** What makes them: snapper with a configuration for the system, else Timeshift with a backup device. */
+  restoreTool: 'snapper' | 'timeshift' | null
   rootFilesystem: string | null
   /** recent: a tool made one in the last two weeks. none: nothing set up. unknown: set up but when isn't known, or couldn't be read. */
   protection: 'recent' | 'old' | 'none' | 'unknown'
