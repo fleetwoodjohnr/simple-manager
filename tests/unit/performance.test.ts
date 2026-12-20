@@ -85,3 +85,13 @@ describe('power profiles', () => {
     expect(await perf.powerProfiles()).toBeNull()
   })
 })
+
+describe('the widget service’s use', () => {
+  it('reads systemd’s accounting, averaged since the service started', () => {
+    const show = 'ActiveState=active\nMemoryCurrent=52428800\nCPUUsageNSec=30000000000\nActiveEnterTimestampMonotonic=1000000000'
+    expect(perf.serviceUse(show, 1000 + 600)).toEqual({ memory: 52428800, cpu: 5 })
+    expect(perf.serviceUse(show.replace('active', 'inactive'), 1600)).toBeNull()
+    expect(perf.serviceUse(show.replace('MemoryCurrent=52428800', 'MemoryCurrent=[not set]'), 1600)).toBeNull()
+    expect(perf.serviceUse(show, 900)).toBeNull()
+  })
+})

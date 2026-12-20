@@ -395,6 +395,19 @@ export async function recentCrashes(): Promise<{ name: string; count: number }[]
 }
 
 /** What the measurements show is worth acting on (spec §20): each with the evidence, never a guess. */
+/** systemd's accounting for a user service: memory now and processor time since it started, per its whole cgroup. */
+export function serviceUse(show: string, uptimeS: number): { memory: number; cpu: number } | null {
+  const v = Object.fromEntries(show.split('\n').map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]))
+  const memory = Number(v.MemoryCurrent)
+  const cpuNs = Number(v.CPUUsageNSec)
+  const since = Number(v.ActiveEnterTimestampMonotonic) / 1e6
+  if (v.ActiveState !== 'active' || !Number.isFinite(memory) || !Number.isFinite(cpuNs) || !since || uptimeS <= since) return null
+  // ponytail: averaged since it started, by /proc/uptime, which counts suspend; a figure over the last minutes needs two samples
+  return { memory, cpu: Math.round((cpuNs / 1e9 / (uptimeS - since)) * 1000) / 10 }
+}
+
+const WIDGETS = [['simple-manager-widgets', 'Simple Manager’s widget service'], ['desktop-studiod', 'Desktop Studio’s widget service']] as const
+
 export async function advice(): Promise<PerfAdvice> {
   const items: PerfAdvice['items'] = []
   const checked: string[] = []
@@ -447,5 +460,14 @@ export async function advice(): Promise<PerfAdvice> {
     for (const p of procs.list.filter((p) => p.mine && !p.protected && p.cpuLifetime >= 50 && now - p.startedAt > 10 * 60_000).sort((a, b) => b.cpuLifetime - a.cpuLifetime).slice(0, 3))
       items.push({ key: `busy-${p.pid}`, level: 'info', title: `${p.name} has kept the processor busy`, evidence: `It has used ${p.cpuLifetime}% of one processor core on average since it started ${Math.round((now - p.startedAt) / 60_000)} minutes ago.`, recommendation: 'If you aren’t using it, close it. It’s listed below under Processes.' })
   }
-  return { items, checked, notChecked: ['drive health (see Hardware)', 'battery drain (what counts as high depends on the laptop)', 'startup programs (see Startup & Services)', 'GPU use beyond AMD’s driver'] }
+  const uptime = num((await read('/proc/uptime'))?.split(' ')[0])
+  for (const [unit, label] of WIDGETS) {
+    const r = await runTool('systemctl', ['--user', 'show', '--no-pager', '-p', 'ActiveState,MemoryCurrent,CPUUsageNSec,ActiveEnterTimestampMonotonic', '--', `${unit}.service`], { timeoutMs: 5000 })
+    const use = r?.code === 0 && uptime ? serviceUse(r.stdout, uptime) : null
+    if (!use) continue
+    checked.push(`${label} (${Math.round(use.memory / 1e6)} MB, ${use.cpu}% of one core on average)`)
+    if (use.cpu >= 5 || use.memory >= 300e6)
+      items.push({ key: `widgets-${unit}`, level: 'info', title: `${label} uses ${use.cpu >= 5 ? 'a lot of processor time' : 'a lot of memory'}`, evidence: `${Math.round(use.memory / 1e6)} MB of memory, and ${use.cpu}% of one processor core on average since it started (systemd’s count for the service).`, recommendation: 'Update widgets less often (weather, stocks and news each have an update time), or remove the ones you don’t look at: Desktop & Customization → Widgets.' })
+  }
+  return { items, checked, notChecked: ['the desktop extension (it runs inside GNOME Shell and can’t be measured apart from it)', 'drive health (see Hardware)', 'battery drain (what counts as high depends on the laptop)', 'startup programs (see Startup & Services)', 'GPU use beyond AMD’s driver'] }
 }
