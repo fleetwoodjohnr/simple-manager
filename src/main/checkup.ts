@@ -136,6 +136,11 @@ export function fromBackup(b: BackupStatus): Item[] {
   return []
 }
 
+/** Estimates and rules of thumb: the cleanup figure comes from the last scan, advice from thresholds, a drive's warning
+ * or a battery's capacity from what the hardware reports of itself, "no backups" from what could be listed without a password. */
+const ESTIMATE = /^(cleanup:|performance:|hardware:battery$|backup:none$)/
+export const confidence = (i: Item): Item => ({ ...i, confidence: ESTIMATE.test(i.id) || (i.id.startsWith('hardware:drive:') && i.severity !== 'high') ? 'estimate' : 'measured' })
+
 export const order = (items: Item[]): Item[] => [...items].sort((a, b) => SEVERITY.indexOf(a.severity) - SEVERITY.indexOf(b.severity) || a.area.localeCompare(b.area) || a.title.localeCompare(b.title))
 
 /** Each part with a limit on how long it may take: a slow or broken one is reported, and doesn't hold up the rest. */
@@ -182,7 +187,7 @@ export async function run(): Promise<CheckupResult> {
       return storage.items()
     }, out, fromCleanup)
   ])
-  const items = order([...parts.flat(), ...fromMalware(malware.status(),out)])
+  const items = order([...parts.flat(), ...fromMalware(malware.status(),out)].map(confidence))
   return { durationMs: Math.round(clock.now() - started), items, checked: out.checked, couldNot: out.couldNot, at: Date.now() }
 }
 

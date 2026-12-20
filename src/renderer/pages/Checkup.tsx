@@ -121,6 +121,7 @@ export function CheckupPage() {
                       <p className="text-[13px] font-medium">{i.title}</p>
                       <p className="text-[12px] text-text-2">{LEVEL[i.severity]} · {AREA[i.area]}</p>
                       <p className="mt-1 text-[12.5px] leading-relaxed text-text-2">{i.detail}</p>
+                      {i.confidence && <p className="mt-0.5 text-[12px] text-text-3">{i.confidence === 'measured' ? 'Read from this computer just now.' : 'An estimate: check it before acting on it.'}</p>}
                       {i.fix && !noFix(i) && <p className="mt-1 text-[12.5px]"><b>Fix:</b> {i.fix.label}. {i.fix.does}{i.fix.admin ? ' Asks for an administrator password.' : ''}</p>}
                       {i.evidence && <details className="mt-2 text-xs leading-relaxed">
                         <summary className="cursor-pointer font-medium">Evidence and impact</summary>

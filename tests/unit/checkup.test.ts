@@ -12,12 +12,18 @@ vi.mock('../../src/main/storage', () => storage)
 vi.mock('../../src/main/updates', () => ({}))
 vi.mock('../../src/main/store', () => ({ getSettings: async () => ({ ignoredFindings: ['ssh-root'] }) }))
 vi.mock('../../src/main/activity', () => ({ record: vi.fn() }))
-import { fromMalware, fix, fromBackup, fromHardware, fromPerformance, fromSecurity, fromStartup, fromStorage, fromUpdates, order } from '../../src/main/checkup'
+import { confidence, fromMalware, fix, fromBackup, fromHardware, fromPerformance, fromSecurity, fromStartup, fromStorage, fromUpdates, order } from '../../src/main/checkup'
+import type { Recommendation } from '../../src/shared/ipc-types'
 
 const finding = (key: string, severity: string, fixSpec: unknown = null) => ({ key, severity, title: key, detail: 'seen', recommended: `do ${key}`, fix: fixSpec }) as never
 const GB = 1024 ** 3
 
 describe('what the checkup suggests', () => {
+  it('says which findings are read from the system and which are estimates', () => {
+    const r = (id: string, severity: Recommendation['severity'] = 'medium') => confidence({ id, area: 'storage', severity, title: '', detail: '', goto: { section: '', label: '' }, fix: null }).confidence
+    expect([r('storage:/'), r('updates:security'), r('security:ssh'), r('hardware:drive:sda', 'high'), r('backup:old')]).toEqual(Array(5).fill('measured'))
+    expect([r('cleanup:recommended'), r('performance:swap'), r('hardware:battery'), r('backup:none'), r('hardware:drive:sda')]).toEqual(Array(5).fill('estimate'))
+  })
   it('turns security findings into suggestions, leaving out the ones you ignored, with the fix they offer', () => {
     const items = fromSecurity([finding('a', 'serious'), finding('ssh-root', 'critical'), finding('b', 'low', { label: 'Fix b', does: 'Does b.', admin: false, unavailable: null, confirmSeconds: null })], ['ssh-root'])
     expect(items.map((i) => [i.id, i.severity])).toEqual([['security:a', 'high'], ['security:b', 'low']])

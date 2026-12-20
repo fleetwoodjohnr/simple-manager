@@ -830,6 +830,8 @@ export interface Recommendation {
   severity: 'critical' | 'high' | 'medium' | 'low' | 'info'
   evidence?: Pick<SecurityFinding, 'detail' | 'why' | 'risk' | 'benefit' | 'compatibility' | 'admin' | 'reversible' | 'source' | 'verified'>
   actionRisk?: 'low' | 'medium' | 'high'
+  /** How sure the check is: read from the system as it is now, or an estimate or rule of thumb. */
+  confidence?: 'measured' | 'estimate'
   title: string
   detail: string
   /** Where to look at it: a section's id and what to call the link. */
