@@ -75,6 +75,50 @@ function Treemap({ view, open }: { view: DirView; open: (rel: string) => void })
   )
 }
 
+/** The 200 largest files of the last scan, narrowed by size and by how long since each was changed. */
+function LargestFiles({ files, home }: { files: { path: string; alloc: number; mtime: number }[]; home: string }) {
+  const [min, setMin] = useState(0)
+  const [years, setYears] = useState(0)
+  const [all, setAll] = useState(false)
+  const now = Date.now()
+  const shown = files.filter((f) => f.alloc >= min && (!years || now - f.mtime >= years * 365 * 86400000))
+  const select = 'rounded-md border border-border bg-panel px-1.5 py-0.5 text-[12px]'
+  return (
+    <Card title="Largest files">
+      <div className="mb-2 flex flex-wrap gap-2 text-[12px] text-text-2">
+        <select className={select} aria-label="Larger than" value={min} onChange={(e) => setMin(Number(e.target.value))}>
+          <option value={0}>Any size</option>
+          <option value={100e6}>Over 100 MB</option>
+          <option value={1e9}>Over 1 GB</option>
+        </select>
+        <select className={select} aria-label="Not changed for" value={years} onChange={(e) => setYears(Number(e.target.value))}>
+          <option value={0}>Changed any time</option>
+          <option value={1}>Not changed for a year</option>
+          <option value={3}>Not changed for 3 years</option>
+        </select>
+      </div>
+      {!shown.length && <p className="text-[13px] text-text-2">None of the largest files fits.</p>}
+      <ul aria-label="Largest files" className="text-[13px]">
+        {shown.slice(0, all ? 200 : 12).map((f) => (
+          <li key={f.path} className="flex justify-between gap-3 border-b border-border py-1">
+            <span className="truncate" title={f.path}>
+              {f.path.slice(home.length + 1)}
+            </span>
+            <span className="shrink-0 text-text-2" title={`Changed ${new Date(f.mtime).toLocaleDateString()}`}>
+              {bytes(f.alloc)}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {shown.length > 12 && (
+        <Btn size="sm" className="mt-2" onClick={() => setAll(!all)}>
+          {all ? 'Show fewer' : `Show all ${shown.length}`}
+        </Btn>
+      )}
+    </Card>
+  )
+}
+
 export function StoragePage() {
   const [s, setS] = useState<StorageStatus | { error: string } | null>(null)
   const [view, setView] = useState<DirView | null>(null)
@@ -323,18 +367,7 @@ export function StoragePage() {
                   ))}
                 </ul>
               </Card>
-              <Card title="Largest files">
-                <ul aria-label="Largest files" className="text-[13px]">
-                  {d.scan.largest.slice(0, 12).map((f) => (
-                    <li key={f.path} className="flex justify-between gap-3 border-b border-border py-1">
-                      <span className="truncate" title={f.path}>
-                        {f.path.slice(d.home.length + 1)}
-                      </span>
-                      <span className="shrink-0 text-text-2">{bytes(f.alloc)}</span>
-                    </li>
-                  ))}
-                </ul>
-              </Card>
+              <LargestFiles files={d.scan.largest} home={d.home} />
             </div>
           )}
 

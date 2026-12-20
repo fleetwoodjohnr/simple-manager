@@ -448,7 +448,7 @@ export async function status(): Promise<StorageStatus> {
     history: await history(d),
     home: home(),
     scan: last
-      ? { at: last.at, totals: last.totals, skipped: { mounts: last.skipped.mounts.slice(0, 20), unreadable: last.skipped.unreadable, symlinks: last.skipped.symlinks }, types: Object.entries(last.types).map(([name, t]) => ({ name, ...t })).sort((a, b) => b.size - a.size), largest: last.largest.slice(0, 50) }
+      ? { at: last.at, totals: last.totals, skipped: { mounts: last.skipped.mounts.slice(0, 20), unreadable: last.skipped.unreadable, symlinks: last.skipped.symlinks }, types: Object.entries(last.types).map(([name, t]) => ({ name, ...t })).sort((a, b) => b.size - a.size), largest: last.largest }
       : null,
     insights,
     trash: await trashSnapshot(),

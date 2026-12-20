@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { launch, quit, stubSaveDialog, tempDir } from './helpers'
 
@@ -822,6 +822,8 @@ test('storage: home scanned, a cache and an installer moved to the Trash after r
   put('.cache/thumbnails/large/a.png', 2)
   put('Downloads/setup.rpm', 4)
   put('Downloads/notes.txt', 1)
+  const old = new Date(Date.now() - 4 * 365 * 86400000)
+  utimesSync(path.join(home, 'Documents/thesis.pdf'), old, old)
   mkdirSync(path.join(home, '.config'), { recursive: true })
   writeFileSync(path.join(home, '.config', 'user-dirs.dirs'), 'XDG_DOWNLOAD_DIR="$HOME/Downloads"\n')
   const env = { HOME: home, XDG_CONFIG_HOME: path.join(home, '.config'), XDG_DATA_HOME: path.join(home, '.local/share'), XDG_CACHE_HOME: path.join(home, '.cache') }
@@ -836,6 +838,13 @@ test('storage: home scanned, a cache and an installer moved to the Trash after r
   await expect(cleanup.getByRole('region', { name: 'Requires your review' })).toContainText('setup.rpm')
   await expect(cleanup).not.toContainText('thesis.pdf')
   await expect(cleanup).not.toContainText('notes.txt') // new, not an installer
+  const largest = page.getByRole('list', { name: 'Largest files' })
+  await expect(largest).toContainText('Downloads/setup.rpm')
+  await page.getByLabel('Not changed for').selectOption({ label: 'Not changed for 3 years' })
+  await expect(largest.getByRole('listitem')).toHaveText([/Documents\/thesis\.pdf/])
+  await page.getByLabel('Larger than').selectOption({ label: 'Over 1 GB' })
+  await expect(page.getByText('None of the largest files fits.')).toBeVisible()
+  await page.getByLabel('Larger than').selectOption({ label: 'Any size' })
   const axe = await new AxeBuilder({ page }).setLegacyMode(true).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
   expect(axe.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([])
   if (shots) {
