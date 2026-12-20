@@ -80,6 +80,22 @@ export function fromFlatpak(scope: Scope, updates: string, installed: string, un
   return out
 }
 
+/** A field of `flatpak info` or `flatpak remote-info` ("Date: 2026-12-02 15:38:25 +0000"). */
+export const infoField = (text: string, field: string): string | null => new RegExp(`^\\s*${field}:\\s*(.+?)\\s*$`, 'm').exec(text)?.[1] ?? null
+
+/** Remotes that are OCI registries (Fedora's own Flatpaks): Flatpak makes up its own commit id for an image when it
+ * unpacks it, so the registry's id never matches the installed one. There, a build is told apart by its date. */
+async function ociRemotes(flatpak: string, scope: Scope): Promise<Set<string>> {
+  const r = await run(flatpak, ['remotes', `--${scope}`, '--columns=name,options'])
+  return new Set(r.stdout.split('\n').map((l) => l.split('\t')).filter((c) => /(^|,)oci(,|$)/.test((c[1] ?? '').trim())).map((c) => c[0].trim()))
+}
+
+/** The build date Flatpak shows for a ref: installed (remote null) or offered by a remote. */
+async function buildDate(flatpak: string, scope: Scope, ref: string, remote: string | null): Promise<string | null> {
+  const r = await run(flatpak, remote ? ['remote-info', `--${scope}`, '--', remote, ref] : ['info', `--${scope}`, '--', ref.replace(/^(app|runtime)\//, '')], { timeoutMs: 60_000 })
+  return r.code === 0 ? infoField(r.stdout, 'Date') : null
+}
+
 async function flatpakItems(): Promise<{ items: UpdateItem[]; problems: string[]; checked: boolean }> {
   const flatpak = systemTool('flatpak')
   if (!flatpak) return { items: [], problems: [], checked: false }
@@ -101,7 +117,16 @@ async function flatpakItems(): Promise<{ items: UpdateItem[]; problems: string[]
     }
     checked = true
     const unverified = new Set(remotes.stdout.split('\n').map((l) => l.split('\t')).filter((c) => /no-gpg-verify/.test(c[1] ?? '')).map((c) => c[0].trim()))
-    items.push(...fromFlatpak(scope, ls.stdout, list.stdout, unverified, names))
+    const oci = new Set(remotes.stdout.split('\n').map((l) => l.split('\t')).filter((c) => /(^|,)oci(,|$)/.test((c[1] ?? '').trim())).map((c) => c[0].trim()))
+    for (const i of fromFlatpak(scope, ls.stdout, list.stdout, unverified, names)) {
+      // `remote-ls --updates` compares commit ids, which never match for a registry: offered only when the build differs
+      if (oci.has(i.origin ?? '')) {
+        const ref = i.key.slice(`flatpak:${scope}:`.length)
+        const [have, offered] = await Promise.all([buildDate(flatpak, scope, ref, null), buildDate(flatpak, scope, ref, i.origin!)])
+        if (have && have === offered) continue
+      }
+      items.push(i)
+    }
   }
   return { items, problems, checked }
 }
@@ -314,7 +339,9 @@ interface Run {
   /** PackageKit: the reviewed plan's package-ids; others: fixed argv per command. */
   expect?: string[]
   /** `verify`: Flatpak's installed commit must be the reviewed one afterwards. */
-  commands?: { tool: string; args: string[]; verify?: { scope: Scope; ref: string; commit: string; name: string } }[]
+  /** commit: exactly that one is installed afterwards; date (registry remotes, whose commit ids are made up locally):
+   * the installed build has that date. */
+  commands?: { tool: string; args: string[]; verify?: { scope: Scope; ref: string; commit: string | null; date: string | null; name: string } }[]
   /** GitHub: downloaded, checked files and how each is installed. */
   steps?: github.Step[]
 }
@@ -365,12 +392,20 @@ async function planSource(source: UpdateSource, items: UpdateItem[]): Promise<Ru
   if (source === 'flatpak') {
     // Exactly the commit reviewed here, one ref at a time, with any access it adds shown first: `flatpak update`
     // alone would take whatever is newest when it runs and accept new permissions without asking.
+    const oci = new Map<Scope, Set<string>>()
     for (const i of items) {
       const [, scope, ref] = i.key.split(':') as [string, Scope, string]
       try {
+        if (!oci.has(scope)) oci.set(scope, await ociRemotes(tool, scope))
+        const registry = oci.get(scope)!.has(i.origin ?? '')
         const r = await call<{ commit: string; added: Record<string, string[]> }>('flatpak.update_check', { scope, remote: i.origin, ref }, 5 * 60_000)
         for (const [category, list] of Object.entries(r.added)) for (const item of list) group.access.push({ app: i.name, category, item })
-        commands.push({ tool, args: ['update', '-y', '--noninteractive', `--${scope}`, `--commit=${r.commit}`, '--', ref], verify: { scope, ref, commit: r.commit, name: i.name } })
+        if (registry) {
+          // A registry can't be asked for a commit: the newest build, checked afterwards by the date reviewed here
+          const date = await buildDate(tool, scope, ref, i.origin!)
+          if (!date) throw new Error('its build date couldn’t be read from the registry')
+          commands.push({ tool, args: ['update', '-y', '--noninteractive', `--${scope}`, '--', ref], verify: { scope, ref, commit: null, date, name: i.name } })
+        } else commands.push({ tool, args: ['update', '-y', '--noninteractive', `--${scope}`, `--commit=${r.commit}`, '--', ref], verify: { scope, ref, commit: r.commit, date: null, name: i.name } })
         if (scope === 'system') group.needsPassword = true
       } catch (e) {
         group.blocked.push(`${i.name}: ${(e as Error).message}`)
@@ -433,8 +468,9 @@ async function execute(r: Run): Promise<UpdateOutcome | null> {
       const why = (res.stderr || res.stdout).trim().split('\n').slice(-3).join(' ').slice(0, 400)
       failures.push(res.timedOut ? 'It took more than two hours and was stopped.' : why || `It stopped with code ${res.code}.`)
     } else if (c.verify) {
-      const now = (await run(c.tool, ['info', `--${c.verify.scope}`, '--show-commit', '--', c.verify.ref])).stdout.trim()
-      if (now !== c.verify.commit) failures.push(`${c.verify.name}: the installed version is not the one reviewed.`)
+      const v = c.verify
+      const same = v.commit ? (await run(c.tool, ['info', `--${v.scope}`, '--show-commit', '--', v.ref])).stdout.trim() === v.commit : (await buildDate(c.tool, v.scope, v.ref, null)) === v.date
+      if (!same) failures.push(`${v.name}: the installed version is not the one reviewed.`)
     }
   }
   return failures.length ? { source: group.source, title: group.title, outcome: 'failed', message: failures.join(' ') } : null

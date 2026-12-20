@@ -47,6 +47,18 @@ test('updates: checks this computer, on every system', async () => {
     expect(l.ok && l.value.checked, seen).toContain('winget')
     expect(l.ok && l.value.items.filter((i) => i.source === 'winget').length, seen).toBeGreaterThan(0)
   }
+  if (process.platform === 'linux' && existsSync('/usr/bin/flatpak')) {
+    // A Flatpak from a registry (Fedora's own) is offered only when its build differs: Flatpak's commit ids for them
+    // never match, so `remote-ls --updates` lists every one of them for ever (0.9.0 did too)
+    const l = await page.evaluate(() => window.simpleManager.updatesList(false))
+    const sh = (...a: string[]) => execFileSync('flatpak', a, { encoding: 'utf8', timeout: 90_000 })
+    const date = (t: string) => /^\s*Date:\s*(.+?)\s*$/m.exec(t)?.[1]
+    for (const i of l.ok ? l.value.items.filter((x) => x.source === 'flatpak') : []) {
+      const [, scope, ref] = i.key.split(':')
+      if (!sh('remotes', `--${scope}`, '--columns=name,options').split('\n').some((r) => r.startsWith(`${i.origin}\t`) && /oci/.test(r))) continue
+      expect(date(sh('info', `--${scope}`, '--', ref.replace(/^(app|runtime)\//, ''))), `${i.name} is offered with the build that is installed`).not.toBe(date(sh('remote-info', `--${scope}`, '--', i.origin!, ref)))
+    }
+  }
   await expect(page.getByRole('alert')).toHaveCount(0)
   const axe = await new AxeBuilder({ page }).setLegacyMode(true).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
   expect(axe.violations.map((v) => `${v.id} — ${v.help} (${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(' | ')})`)).toEqual([])

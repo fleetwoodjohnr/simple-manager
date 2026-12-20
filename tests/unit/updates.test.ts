@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
-import { fromBrew, fromFlatpak, fromPackageKit, fromWinget } from '../../src/main/updates'
+import { fromBrew, fromFlatpak, fromPackageKit, fromWinget, infoField } from '../../src/main/updates'
 
 describe('update sources', () => {
   it('maps the sidecar’s PackageKit list (Fedora 45, container)', () => {
@@ -45,5 +45,14 @@ describe('update sources', () => {
     expect(odd.map((i) => [i.key, i.name, i.installed, i.available])).toEqual([['winget:Jp.App', '日本語 アプリ', '1.0', '1.1']])
     expect(fromWinget(`Name Id Version Available Source\n${'-'.repeat(40)}\nSome App  Store.App  1.0  2.0  msstore\n`)).toEqual([])
     expect(fromWinget('No installed package found matching input criteria.')).toEqual([])
+  })
+})
+
+describe('flatpak info fields', () => {
+  it('reads the build date that tells a registry’s builds apart', () => {
+    const text = '\nThunderbird - Email client\n\n          ID: net.thunderbird.Thunderbird\n     Version: 161.0\n      Commit: 44e00f86\n        Date: 2026-12-02 15:38:25 +0000\n'
+    expect(infoField(text, 'Date')).toBe('2026-12-02 15:38:25 +0000')
+    expect(infoField(text, 'Version')).toBe('161.0')
+    expect(infoField(text, 'Subject')).toBeNull()
   })
 })
