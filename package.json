@@ -53,5 +53,10 @@
   "dependencies": {
     "electron-updater": "6.8.10",
     "js-yaml": "4.3.3"
+  },
+  "overrides": {
+    "electron-updater": {
+      "semver": "7.8.6"
+    }
   }
 }
