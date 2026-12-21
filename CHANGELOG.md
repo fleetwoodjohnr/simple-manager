@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (0.10.0)
+## 0.10.0 — 2026-12-20 (beta)
 
 - **A change you didn't keep in time is undone even if Simple Manager closes first.** Firewall, DNS and other changes that could cut a connection go back after 60 seconds unless you press Keep. Quitting now undoes them first, and after a crash the next start does.
 - **Desktop profiles on a schedule**: **Schedule…** on a profile switches to it every day at a time you choose (Work at 9:00, Evening at 19:00), as Try and then Keep would. A day missed while the computer was off is skipped. Needs the installed rpm or deb, or the AppImage.

@@ -4,7 +4,7 @@ Manage, secure, update and maintain your computer from one place. Simple Manager
 
 It is being built to replace a drawer of single-purpose tools: a firewall manager, a package uninstaller, a desktop customizer, an update checker, a cleanup tool and a task manager. It brings together three earlier projects ([Fedora Firewall GUI](https://github.com/fleetwoodjohnr/fedora_firewall_gui), [Package Uninstaller GUI](https://github.com/fleetwoodjohnr/package-uninstaller-gui), [Desktop Studio](https://github.com/fleetwoodjohnr/desktop-studio)) into one app, for Linux, Windows and macOS.
 
-> **Status — 0.9 beta.** Includes desktop settings, widgets, security checks, applications, storage, performance, System Checkup and scheduled checks. See the [development tracker](DEVELOPMENT_PLAN.md) for remaining work and [platform compatibility](docs/PLATFORM_COMPATIBILITY.md) for test coverage.
+> **Status — 0.10 beta.** Includes desktop settings, widgets, security checks, applications, storage, performance, System Checkup and scheduled checks. See the [development tracker](DEVELOPMENT_PLAN.md) for remaining work and [platform compatibility](docs/PLATFORM_COMPATIBILITY.md) for test coverage.
 
 ## What it does today
 
