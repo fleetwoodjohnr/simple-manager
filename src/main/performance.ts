@@ -385,8 +385,8 @@ export function crashes(json: string, home = os.homedir()): { name: string; coun
   const by = new Map<string, { name: string; count: number; inHome: boolean }>()
   for (const r of Array.isArray(rows) ? rows : []) {
     if (typeof r?.exe !== 'string') continue
-    const inHome = r.exe.startsWith(home + path.sep)
-    const name = path.basename(r.exe).slice(0, 64)
+    const inHome = r.exe.startsWith(home + '/') // systemd-coredump's paths: Linux only
+    const name = path.posix.basename(r.exe).slice(0, 64)
     const c = by.get(`${inHome}:${name}`) ?? { name, count: 0, inHome }
     c.count++
     by.set(`${inHome}:${name}`, c)

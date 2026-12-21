@@ -6,7 +6,6 @@
 import dns from 'node:dns'
 import net from 'node:net'
 import os from 'node:os'
-import path from 'node:path'
 import type { TroubleshootFix, TroubleshootFlow, TroubleshootResult, TroubleshootStep, TroubleshootVerdict } from '../shared/ipc-types'
 import * as activity from './activity'
 import { runTool } from './exec'
@@ -347,7 +346,7 @@ async function crashes(): Promise<TroubleshootResult> {
   if (list === null) return unavailable('crashes', 'The crash records couldn’t be read.')
   const name = (exe: string) => exe.split('/').at(-1) ?? exe
   // A copy inside your home folder (one you built or unpacked) is told apart: it isn't what the verdict is about
-  const inHome = (exe: string) => exe.startsWith(os.homedir() + path.sep)
+  const inHome = (exe: string) => exe.startsWith(os.homedir() + '/')
   const steps = list.length ? list.slice(0, 10).map((c) => step(name(c.exe), 'problem', `${c.count} crash${c.count === 1 ? '' : 'es'}, last ${new Date(c.last).toLocaleString()}. ${c.exe}${inHome(c.exe) ? ' (a copy in your home folder, not one installed for everyone)' : ''}`)) : [step('Crashes in the last 7 days', 'ok', 'None recorded.')]
   const top = list.find((c) => !inHome(c.exe))
   return {
