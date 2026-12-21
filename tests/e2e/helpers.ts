@@ -46,9 +46,10 @@ export async function launch(opts: { userData?: string; settings?: Record<string
   writeFileSync(path.join(userData, 'settings.json'), JSON.stringify({ onboarded: true, ...opts.settings }))
   // SM_PACKAGED=path/to/binary runs the suite against an electron-builder output instead of the dev build.
   const packaged = process.env.SM_PACKAGED
-  // Update checks go to a closed local port: tests never contact GitHub.
+  // Update checks go to a closed local port: tests never contact GitHub. Playwright adds --password-store=basic only to
+  // the dev build; the packaged one gets it here, or it would use the logged-in keyring.
   const app = await electron.launch({
-    ...(packaged ? { executablePath: packaged, args: opts.args ?? [] } : { args: ['.', ...(opts.args ?? [])] }),
+    ...(packaged ? { executablePath: packaged, args: ['--password-store=basic', ...(opts.args ?? [])] } : { args: ['.', ...(opts.args ?? [])] }),
     env: { ...process.env, SM_UPDATE_URL: 'http://127.0.0.1:9', ...opts.env, SIMPLE_MANAGER_USER_DATA: userData }
   })
   // Links are recorded, never opened: the test desktop's portal would start the real browser (a rehearsal did)

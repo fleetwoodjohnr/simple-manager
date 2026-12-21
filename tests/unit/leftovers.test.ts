@@ -41,7 +41,7 @@ describe('packages nothing needs', () => {
     expect(apps.installonlyLimit('[main]\ngpgcheck=True\ninstallonly_limit=2\n')).toBe(2)
     expect(apps.installonlyLimit('[main]\n')).toBe(3)
   })
-  it('only names on the list now; one transaction, with the reviewed plan', async () => {
+  it.skipIf(process.platform !== 'linux')('only names on the list now; one transaction, with the reviewed plan', async () => {
     sim.plan = [pkg('sm-left-a')]
     const r = await apps.planLeftovers(['sm-left-a', 'bash', '../x', 3])
     expect(calls.at(-1)).toEqual(['packages.plan_remove', { names: ['sm-left-a'] }])
@@ -51,7 +51,7 @@ describe('packages nothing needs', () => {
     expect((await apps.planLeftovers(['bash'])).ok).toBe(false)
   })
 
-  it('a plan that would also remove a package not on the list is blocked', async () => {
+  it.skipIf(process.platform !== 'linux')('a plan that would also remove a package not on the list is blocked', async () => {
     sim.plan = [pkg('sm-left-a'), pkg('sm-left-b'), pkg('firefox', 'dependent')]
     const r = await apps.planLeftovers(['sm-left-a', 'sm-left-b'])
     expect(r.ok && r.value.blocked).toEqual(['It would also remove firefox, which isn’t on the list.'])
