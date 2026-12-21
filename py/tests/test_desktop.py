@@ -99,6 +99,7 @@ class DesktopTests(unittest.TestCase):
     def test_a_preset_is_tried_then_undone_or_kept(self):
         self.assertEqual(self.ask("preview", profile="preset-hyprland")["result"], {"seconds": 20, "problems": []})
         self.assertTrue(self.value("tiling.enabled"))
+        self.assertIn("Tile windows automatically", self.ask("state")["result"]["pending"]["changed"])
         self.assertIn("error", self.ask("set", id="windows.corner_radius", value=3))
         self.ask("revert")
         self.assertFalse(self.value("tiling.enabled"))
@@ -108,6 +109,25 @@ class DesktopTests(unittest.TestCase):
         state = self.ask("state")["result"]
         self.assertIsNone(state["pending"])
         self.assertEqual([p["id"] for p in state["profiles"] if p["active"]], ["preset-hyprland"])
+
+    def test_in_use_is_the_profile_the_desktop_matches(self):
+        def profiles():
+            return {p["id"]: p for p in self.ask("state")["result"]["profiles"]}
+        self.ask("preview", profile="preset-productivity")
+        self.ask("keep")
+        # as on a desktop changed since by hand to match another: the stored one is no longer what it looks like
+        with open(self.home + "/config/simple-manager-desktop/profiles/state.json", "w") as handle:
+            json.dump({"active": "preset-compact"}, handle)
+        now = profiles()
+        self.assertEqual([i for i, p in now.items() if p["active"]], ["preset-productivity"])
+        self.assertEqual((now["preset-productivity"]["differences"], now["preset-productivity"]["changed"]), (0, 0))
+        self.assertGreater(now["preset-compact"]["differences"], 0)
+        # matching none: the stored one, and how far the desktop moved from it
+        self.ask("set", id="windows.corner_radius", value=3)
+        now = profiles()
+        self.assertEqual([i for i, p in now.items() if p["active"]], ["preset-compact"])
+        self.assertEqual(now["preset-compact"]["changed"], now["preset-compact"]["differences"])
+        self.assertEqual(now["preset-productivity"]["differences"], 1)
 
     def test_saved_profiles(self):
         self.ask("set", id="windows.corner_radius", value=18)

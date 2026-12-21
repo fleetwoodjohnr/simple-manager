@@ -150,6 +150,7 @@ function Owner({ owner, busy, adopt }: { owner: DesktopOwner | null; busy: boole
     <Card title={title} actions={<StatusChip status={owner.running === 'none' ? 'unsupported' : 'healthy'} label={ours ? 'Simple Manager' : owner.running === 'studio' ? 'Desktop Studio' : 'Off'} />}>
       <p className="text-[13px] leading-relaxed text-text-2">{text}</p>
       {owner.waiting && !ours && <p className="mt-1 text-[13px] leading-relaxed text-text-2">{owner.waiting}</p>}
+      {owner.outdated && <p role="status" className="mt-1 text-[13px] leading-relaxed">{owner.outdated}</p>}
       <div className="mt-3 flex gap-2">
         {!ours && (
           <Btn onClick={() => setAsking(true)} disabled={busy || !!owner.waiting}>
@@ -206,10 +207,17 @@ function Trying({ settings, busy, change, reload }: { settings: DesktopSettings;
     const t = setTimeout(() => void reload(), 1500)
     return () => clearTimeout(t)
   }, [left])
+  const changed = pending.changed
   return (
-    <div className="mt-4 rounded-xl border border-accent bg-panel p-4" role="group" aria-label="Preset being tried">
+    // pinned to the top while the page scrolls, so Keep is always in sight
+    <div className="sticky top-0 z-20 mt-4 rounded-xl border border-accent bg-panel p-4 shadow-lg" role="group" aria-label="Preset being tried">
       <p className="text-[13px]">
         You’re trying <strong>{name}</strong>. It goes back in {left} seconds unless you keep it.
+      </p>
+      <p className="mt-1 text-[12px] leading-relaxed text-text-2">
+        {changed.length
+          ? `Changed: ${changed.slice(0, 8).join(', ')}${changed.length > 8 ? ` and ${changed.length - 8} more` : ''}.`
+          : 'Nothing changed: your desktop already looked like this.'}
       </p>
       <div className="mt-2 flex gap-2">
         <Btn variant="primary" disabled={busy} onClick={() => change({ op: 'keep' }, `${name} kept.`)}>
@@ -298,7 +306,12 @@ function Profiles({ settings, busy, change, run }: { settings: DesktopSettings; 
             <li key={p.id} className="flex items-center justify-between gap-3 py-2.5">
               <div>
                 <p className="text-[13px] font-medium">
-                  {p.name} {p.active && <span className="ml-1 text-[12px] font-normal text-text-2">{p.changed ? `In use, ${p.changed} settings changed since` : 'In use'}</span>}
+                  {p.name}{' '}
+                  {p.active ? (
+                    <span className="ml-1 text-[12px] font-normal text-text-2">{p.changed ? `In use, ${p.changed} settings changed since` : 'In use'}</span>
+                  ) : (
+                    !p.differences && <span className="ml-1 text-[12px] font-normal text-text-2">Matches your desktop now</span>
+                  )}
                 </p>
                 <p className="text-[12px] leading-relaxed text-text-2">{p.description || 'Saved by you.'}</p>
                 {times[p.id] && <p className="text-[12px] text-text-2">Switches to it every day at {times[p.id]}.</p>}
@@ -326,8 +339,8 @@ function Profiles({ settings, busy, change, run }: { settings: DesktopSettings; 
                 <Btn size="sm" disabled={busy} aria-label={`Schedule ${p.name}`} onClick={() => setTiming({ id: p.id, name: p.name, time: times[p.id] ?? '09:00', error: '' })}>
                   Schedule…
                 </Btn>
-                <Btn size="sm" disabled={busy} aria-label={`Try ${p.name}`} onClick={() => change({ op: 'preview', profile: p.id })}>
-                  Try
+                <Btn size="sm" disabled={busy || !p.differences} aria-label={`Try ${p.name}`} onClick={() => change({ op: 'preview', profile: p.id })}>
+                  {p.differences ? `Try (${p.differences} change${p.differences === 1 ? '' : 's'})` : 'Already like this'}
                 </Btn>
               </div>
             </li>

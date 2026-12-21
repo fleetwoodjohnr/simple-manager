@@ -37,6 +37,12 @@ describe('who runs the desktop', () => {
     expect(toOwner({ ...base, asked: false, info: 'Version: 2\nState: ERROR' }).waiting).toMatch(/couldn’t start/)
     expect(toOwner({ ...base, allOff: true }).waiting).toMatch(/turned off/)
   })
+
+  it('asks for a new login while GNOME runs the extension from before this update', () => {
+    expect(toOwner(base)).toMatchObject({ running: 'manager', waiting: null, outdated: expect.stringMatching(/Log out and back in/) })
+    expect(toOwner({ ...base, info: 'Version: 4\nState: ACTIVE' }).outdated).toBeNull()
+    expect(toOwner({ ...base, info: 'Version: 1\nState: ACTIVE' }).outdated).toBeNull() // waiting says it
+  })
 })
 
 describe('requests from the page', () => {
@@ -44,6 +50,17 @@ describe('requests from the page', () => {
     expect(toCall({ op: 'set', id: 'tiling.enabled', value: true })?.[0]).toBe('desktop.set')
     expect(toCall({ op: 'preview', profile: 'preset-minimal' })).toEqual(['desktop.preview', { profile: 'preset-minimal' }, null])
     for (const bad of [null, {}, { op: 'prepare' }, { op: 'set', id: 'x', value: { a: 1 } }, { op: 'set', id: 'x', value: NaN }, { op: 'save', name: 'x'.repeat(81) }]) expect(toCall(bad)).toBeNull()
+  })
+
+  it('passes an icon look of known fields and plain values only', () => {
+    expect(toCall({ op: 'icon-style', changes: { material: 'liquid', tint: '#F9F06B', opacity: 0.4 } })).toEqual([
+      'icons.style_set', { changes: { material: 'liquid', tint: '#F9F06B', opacity: 0.4 } }, 'Changed how desktop icons look'
+    ])
+    expect(toCall({ op: 'icon-style', changes: { size: 'large', theme: '' } })?.[0]).toBe('icons.style_set')
+    for (const changes of [{}, [], null, { material: 'glass' }, { tint: 'red' }, { opacity: 2 }, { opacity: '0.4' }, { command: 'x' }, { theme: 'x'.repeat(201) }])
+      expect(toCall({ op: 'icon-style', changes })).toBeNull()
+    // only its own fields go on, never inherited ones
+    expect(toCall({ op: 'icon-style', changes: { material: 'solid', __proto__: { tint: '#000000' } } })?.[1]).toEqual({ changes: { material: 'solid' } })
   })
 })
 

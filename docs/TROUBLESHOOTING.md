@@ -9,6 +9,22 @@ GNOME loads Shell extensions only when you log in, and on Wayland it can't reloa
 installing or upgrading Simple Manager, its extension (widgets, panels, desktop icons, the firewall indicator) is the
 old one, or none, until you log out and back in. Changes that need it wait and say so; nothing is half-done.
 
+**Window snapping doesn't work after updating to 1.0.2.** Snapping and Super + Left/Right are fixed in the extension,
+so they work only after you log out and back in; until then Desktop & Customization says "Log out and back in to finish
+the update".
+
+## Desktop
+
+**A preset changes nothing.** Its button says **Matches your desktop now**: your desktop already looks like it (1.0.1
+showed the profile you last kept as **In use**, even after other changes). Try another, or change a setting first.
+
+**Windows go back to their place when I snap them.** In 1.0.1 a tiled window couldn't be snapped: tiling put it back.
+1.0.2 takes the window out of the tiles while it is snapped. Log out and back in after updating.
+
+**The Terminal widget says it couldn't start.** It needs VTE for GTK 4 (`vte291-gtk4` on Fedora, `gir1.2-vte-3.91` on
+Debian and Ubuntu) and the rpm or deb (the AppImage's files aren't at a fixed place for GNOME to start). Until 1.0.2 it
+was started by Desktop Studio's program, so it stopped after Desktop Studio was removed.
+
 ## "The administrator helper is from another version"
 
 The helper in `/usr/libexec/simple-manager/` didn't come with this version of the app: an upgrade was interrupted, or

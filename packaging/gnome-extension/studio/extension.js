@@ -298,12 +298,9 @@ export default class DesktopStudioExtension extends Extension {
             {name: 'workspaces', groups: ['workspaces'], create: () => new WorkspaceWrap()},
             {name: 'widget-grid', groups: ['desktop'], create: () => new WidgetGrid()},
             {name: 'tiling', groups: ['tiling', 'rules'], create: () => new Tiling()},
-            // Snapping takes every window tiling leaves free: floated, Focus
-            // View and a window alone in its group.
-            {name: 'snap', groups: ['snap', 'tiling'], create: () => new Snapping(window => {
-                const tiling = this._desktopSettings?.module('tiling');
-                return !!tiling?.tiles(window) && !tiling.alone(window);
-            })},
+            // Snapping takes tiled windows out of tiling (Simple Manager, local change).
+            {name: 'snap', groups: ['snap', 'tiling'], create: () =>
+                new Snapping(() => this._desktopSettings?.module('tiling') ?? null)},
             {name: 'scratchpad', groups: [], create: () => new Scratchpad()},
             {name: 'clipboard', groups: [], create: () => new ClipboardFocus()},
             {name: 'gestures', groups: ['gestures'], create: () => new Gestures(this._featureContext())},

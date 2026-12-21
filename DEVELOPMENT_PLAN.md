@@ -55,6 +55,20 @@ Each row requires implementation, regression tests, integration evidence and use
 | M9.6 | Compatibility evidence | Partial, record exact versions and coverage |
 | M9.7 | Guides, screenshots, release notes | Partial: INSTALLATION, TROUBLESHOOTING and DEVELOPMENT guides written (0.9.1), the user guide kept with each release. Screenshots only from throwaway homes (none of a real computer's apps); refresh as features land |
 
+## 1.0.2 (2026-12-21)
+
+Fixes the owner reported with 1.0.1: snapping (dragging and Super + arrows) failed while tiling was on, presets
+"changed little or nothing", and desktop icon styles couldn't be changed. A headless GNOME Shell 51 test
+(`scripts/test-desktop-shell-container.sh`) drives real windows with a virtual pointer and keyboard: it showed both
+snapping failures before the fix (Super + Left gave GNOME's gapless half; a tiled window dragged to the edge stayed in
+its tile) and passes after. Profiles: In use is the profile the desktop matches (the stored one kept 1.0.1's stale
+Compact on the owner's laptop while the desktop matched Productivity), and each profile shows its number of changes.
+Every built-in preset is tried and kept in that shell and read back; the floating top bar losing its margins on a style
+reload was found and fixed there. Desktop icon styles from Desktop Studio's `desktop_icons.py` (Python, unit and
+private-session e2e). The Terminal widget no longer needs Desktop Studio's program (container: its window comes from
+`terminal_widget.py`). Not run on a real login: snapping with a physical mouse, and Desktop Icons NG redrawn with a new
+style.
+
 ## 1.0.1 (2026-12-21)
 
 Fixes from the owner's first day with 1.0.0: folder colours whose records name Desktop Studio's icons through its old

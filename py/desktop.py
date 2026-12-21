@@ -17,7 +17,7 @@ PREVIEW_SECONDS = 20
 SHOWN = [s for s in SETTINGS if s.kind != "list" or s.items == "string"]
 
 _objects = {}
-_preview = {"profile": "", "timer": 0, "deadline": 0.0}
+_preview = {"profile": "", "timer": 0, "deadline": 0.0, "changed": []}
 
 
 def _get():
@@ -47,19 +47,24 @@ def state():
         "experimental": s.experimental,
     } for s in SHOWN]
     used = {s["section"] for s in settings}
-    active = store.active()
+    # In use is what the desktop matches now: the one last kept if it still does, else one that does (your own
+    # first). Matching none, the one last kept, with how far the desktop has moved from it.
+    current = customizer.values(_available(customizer, PROFILE_IDS))
+    every = store.all()
+    differences = {p.id: len(store.modified(p, current, customizer.default, expand=customizer.expand)) for p in every}
+    kept = store.active()
+    active = kept if differences.get(kept) == 0 else next(
+        (p.id for p in sorted(every, key=lambda p: p.builtin) if differences[p.id] == 0), kept)
     profiles = []
-    for p in store.all():
-        changed = 0
-        if p.id == active:
-            current = customizer.values(_available(customizer, PROFILE_IDS))
-            changed = len(store.modified(p, current, customizer.default, expand=customizer.expand))
+    for p in every:
         profiles.append({"id": p.id, "name": p.name, "description": p.description, "builtin": p.builtin,
-                         "active": p.id == active, "changed": changed,
+                         "active": p.id == active, "changed": differences[p.id] if p.id == active else 0,
+                         "differences": differences[p.id],
                          "values": {k: v for k, v in store.target(p, customizer.default).items() if k in values and k != "rules.list"}})
     pending = None
     if session.active:
-        pending = {"profile": _preview["profile"], "seconds": max(0, round(_preview["deadline"] - GLib.get_monotonic_time() / 1e6))}
+        pending = {"profile": _preview["profile"], "seconds": max(0, round(_preview["deadline"] - GLib.get_monotonic_time() / 1e6)),
+                   "changed": _preview["changed"]}
     return {"sections": [{"id": i, "label": label} for i, label, _icon in SECTIONS if i in used],
             "settings": settings, "profiles": profiles, "pending": pending}
 
@@ -120,7 +125,7 @@ def draft(changes, mode, name):
         raise
     if mode == "try":
         _preview.update(profile="", deadline=GLib.get_monotonic_time() / 1e6 + PREVIEW_SECONDS,
-                        timer=GLib.timeout_add_seconds(PREVIEW_SECONDS, _expired))
+                        timer=GLib.timeout_add_seconds(PREVIEW_SECONDS, _expired), changed=_changed(session))
     else:
         session.keep()
     return {}
@@ -140,6 +145,11 @@ def reset(section):
     _applied, problems = customizer.reset(_available(customizer, [s.id for s in SHOWN if s.section == section]))
     customizer.gsettings.sync()
     return {"label": next((label for i, label, _icon in SECTIONS if i == section), section), "problems": _problems(problems)}
+
+
+def _changed(session):
+    """What a preview changed, in words, for the banner that offers to keep it."""
+    return [BY_ID[i].label for i in session.changed() if i in BY_ID and i != "snap.gnome_edge_before"]
 
 
 def _stop_timer():
@@ -172,7 +182,7 @@ def preview(profile_id):
     customizer.gsettings.sync()
     _stop_timer()
     _preview.update(profile=profile_id, deadline=GLib.get_monotonic_time() / 1e6 + PREVIEW_SECONDS,
-                    timer=GLib.timeout_add_seconds(PREVIEW_SECONDS, _expired))
+                    timer=GLib.timeout_add_seconds(PREVIEW_SECONDS, _expired), changed=_changed(session))
     return {"seconds": PREVIEW_SECONDS, "problems": _problems(problems)}
 
 

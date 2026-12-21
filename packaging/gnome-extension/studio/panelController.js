@@ -78,7 +78,6 @@ export class PanelController {
         // a session module, because it changes the strut: tearing it down at
         // the lock screen would resize every window behind the shield.
         this._extras = {floating: false, margin: 0, radius: 0};
-        this._extrasCss = '';
         this._tracking = null;
         this._state = PANEL_STATES.SHOWN;
         this._shown = true;
@@ -160,7 +159,7 @@ export class PanelController {
         this._configured = configured;
         this._dark = dark;
 
-        const css = chromeStylesheet(chrome) + this._extrasCss;
+        const css = chromeStylesheet(chrome) + this._extrasStyle(top.position);
         if (css !== this._css) {
             this._css = css;
             this._writeStylesheet(css);
@@ -201,10 +200,21 @@ export class PanelController {
         if (JSON.stringify(extras) === JSON.stringify(this._extras))
             return;
         this._extras = extras;
-        this._extrasCss = extras.floating
-            ? `\n#panel { border-radius: ${extras.radius}px; }\n` : '';
         if (this._chrome)
             this.apply(this._configured ?? {}, this._dark ?? false);
+    }
+
+    /**
+     * The floating bar's corners and margins as CSS. St sets an actor's margins from its style each time the style
+     * is worked out again (a stylesheet loaded, the light or dark style, the overview): margins set only from code
+     * were lost then, and the floating bar went back to the screen's edges (Simple Manager, local change).
+     */
+    _extrasStyle(position) {
+        const {floating, margin, radius} = this._extras;
+        if (!floating)
+            return '';
+        const [top, bottom] = position === 'bottom' ? [0, margin] : [margin, 0];
+        return `\n#panel { border-radius: ${radius}px; margin: ${top}px ${margin}px ${bottom}px ${margin}px; }\n`;
     }
 
     get extras() {

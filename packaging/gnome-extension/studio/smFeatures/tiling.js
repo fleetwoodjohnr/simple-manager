@@ -13,7 +13,7 @@ import {InjectionManager} from 'resource:///org/gnome/shell/extensions/extension
 import {actionsFor} from '../rulesLogic.js';
 import {
     LAYOUTS, dwindleFit, dwindleNudge, dwindleRatio, dwindleRects, dwindleSwap, dwindleSync, insertionIndex,
-    keptInside, layoutRects, rectAt, resizedRatio, sameRect, scrollFirst, stepIndex,
+    keptInside, layoutRects, rectAt, resizedRatio, sameRect, scrollFirst, stepIndex, zoneAt,
 } from '../tilingLogic.js';
 import {afterFirstFrame, describeWindow, isAppWindow, maximizeFlags, unmaximizeAny} from '../windowInfo.js';
 
@@ -40,6 +40,7 @@ export const LAYOUT_NAMES = {
 const memory = {
     order: new Map(),     // group key -> [Meta.Window], including ones sitting out
     floating: new Set(),  // windows the user floated
+    snapped: new Set(),   // floated by snapping (snap.js); dragged away from the edge they tile again
     loose: new Set(),     // a lone window the user moved or resized; it tiles again when another joins
     layouts: new Map(),   // group key -> layout chosen with the shortcut or top bar
     ratios: new Map(),    // group key -> main area ratio
@@ -229,10 +230,27 @@ export class Tiling {
         return this._values.float_fixed === false || window.allows_resize() || maximizeFlags(window) !== 0;
     }
 
-    /** A window with no other tiled window in its group: snapping may take it. */
-    alone(window) {
+    /** Snapping takes a tiled window: it sits out like a floated one, keeping its place. */
+    release(window) {
+        if (!this.tiles(window))
+            return;
+        memory.floating.add(window);
+        memory.snapped.add(window);
+        this._own.delete(window);
+        this._changed(window);
+    }
+
+    /** A window snapping took goes back to its place; whether it was one. */
+    rejoin(window) {
+        if (!memory.snapped.delete(window))
+            return false;
+        memory.floating.delete(window);
+        // Alone, it stays where it was put, as a lone window moved by hand does.
         const key = groupKey(window);
-        return key !== null && this._members(key).length <= 1;
+        if (key && this._members(key).length <= 1)
+            memory.loose.add(window);
+        this._changed(window);
+        return true;
     }
 
     // -- tracking -------------------------------------------------------------
@@ -296,6 +314,7 @@ export class Tiling {
             GLib.source_remove(this._fits.get(window));
         this._fits.delete(window);
         memory.floating.delete(window);
+        memory.snapped.delete(window);
         memory.loose.delete(window);
         this._own.delete(window);
         this._glides.delete(window);
@@ -420,6 +439,12 @@ export class Tiling {
     _grabEnded(window, op) {
         if (!window || !this._watched.has(window) || !this.tiles(window))
             return;
+        // Dropped on a screen edge or corner: snapping takes it (snap.js), no swap.
+        if (op !== Meta.GrabOp.KEYBOARD_MOVING && MOVE_OPS.has(op)) {
+            const [px, py] = global.get_pointer();
+            if (zoneAt(px, py, Main.layoutManager.monitors[global.display.get_current_monitor()]))
+                return;
+        }
         const key = groupKey(window);
         const members = this._members(key);
         const from = members.indexOf(window);
@@ -742,6 +767,7 @@ export class Tiling {
         const window = global.display.focus_window;
         if (!window)
             return;
+        memory.snapped.delete(window);
         if (memory.floating.has(window))
             memory.floating.delete(window);
         else

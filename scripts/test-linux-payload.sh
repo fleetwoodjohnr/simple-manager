@@ -7,7 +7,7 @@ py="$root/opt/Simple Manager/resources/py"
 test -f "$unit"
 grep -Fxq 'ExecStart=/usr/bin/python3 -I -B "/opt/Simple Manager/resources/py/widget_service.py"' "$unit"
 grep -Fxq 'Conflicts=desktop-studiod.service' "$unit"
-for file in widget_service.py home_trash.py sm_py.py; do
+for file in widget_service.py terminal_widget.py vendor/desktop_studio/terminal.py home_trash.py sm_py.py; do
     test -f "$py/$file"
 done
 tmp=$(mktemp -d)

@@ -626,17 +626,20 @@ export interface DesktopProfile {
   name: string
   description: string
   builtin: boolean
+  /** In use: the desktop matches it now, or it was kept last and none matches. */
   active: boolean
-  /** How many settings differ from the profile now; counted for the active one. */
+  /** For the one in use, how many settings changed since; 0 for the others. */
   changed: number
+  /** How many settings trying it would change. */
+  differences: number
 }
 
 export interface DesktopSettings {
   sections: { id: string; label: string }[]
   settings: DesktopSetting[]
   profiles: DesktopProfile[]
-  /** A preset being tried, and the seconds left before it is undone. */
-  pending: { profile: string; seconds: number } | null
+  /** A preset being tried, the seconds left before it is undone, and the settings it changed. */
+  pending: { profile: string; seconds: number; changed: string[] } | null
 }
 
 /** Which of the two runs widgets, tiling and effects. */
@@ -646,6 +649,8 @@ export interface DesktopOwner {
   studioInstalled: boolean
   /** Why Simple Manager's extension can't take over yet; null when it can. */
   waiting: string | null
+  /** A login is due: GNOME still runs the extension from before the last update. */
+  outdated: string | null
 }
 
 export type DesktopPage =
@@ -668,6 +673,7 @@ export type DesktopChange =
   | { op: 'icon-add-app'; app: string }
   | { op: 'icon-add-own'; name: string; program: string; icon: string; terminal: boolean }
   | { op: 'icon-remove'; file: string }
+  | { op: 'icon-style'; changes: Partial<IconStyle> & { size?: string; theme?: string } }
   /** Folder colours: `path` is a folder you chose in the folder picker, or one already listed */
   | { op: 'folder-color'; path: string; color: string }
   | { op: 'folder-reset' | 'folder-forget'; uri: string }
@@ -737,6 +743,29 @@ export interface DesktopIcons {
   /** Folders given a colour (as in Files), and whether a shortcut to each is on the desktop; or why they couldn't be read */
   folders: Checked<{ uri: string; path: string; name: string; color: string; exists: boolean; shortcut: boolean }[]>
   presets: { name: string; color: string }[]
+  /** How the icons look, or why that couldn't be read */
+  look: Checked<IconLook>
+}
+
+/** The glass drawn behind desktop icons (a stylesheet only Desktop Icons NG's window uses), their size and the icon theme. */
+export interface IconLook {
+  style: IconStyle
+  /** Desktop Icons NG's icon size; null when it isn't installed */
+  size: string | null
+  sizes: string[]
+  /** GNOME's icon theme, for every app */
+  theme: string
+  defaultTheme: string
+  themes: { id: string; name: string }[]
+}
+
+export interface IconStyle {
+  material: 'system' | 'solid' | 'frosted' | 'liquid'
+  tint: string
+  opacity: number
+  artwork: 'original' | 'monochrome'
+  foreground_mode: 'auto' | 'custom'
+  foreground: string
 }
 
 export interface WidgetField {

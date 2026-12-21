@@ -293,6 +293,10 @@ test('desktop: a setting, a preset tried, undone and kept, a saved profile', asy
   await presets.getByRole('button', { name: 'Try Hyprland-inspired' }).click()
   const trying = page.getByRole('group', { name: 'Preset being tried' })
   await expect(trying).toContainText('Hyprland-inspired')
+  await expect(trying).toContainText(/Changed: Rounded corners, .* and \d+ more\./)
+  // pinned: still in sight with the end of the profile list scrolled into view
+  await presets.getByRole('button', { name: 'Try Gaming' }).scrollIntoViewIfNeeded()
+  await expect(trying).toBeInViewport()
   expect(stored().tiling.enabled).toBe(true)
   await trying.getByRole('button', { name: 'Undo now' }).click()
   await expect(result).toHaveText('Put back as it was.')
@@ -301,6 +305,11 @@ test('desktop: a setting, a preset tried, undone and kept, a saved profile', asy
   await trying.getByRole('button', { name: 'Keep it' }).click()
   await expect(result).toHaveText('Hyprland-inspired kept.')
   expect(stored().tiling.enabled).toBe(true)
+  // the desktop matches it now: in use, and trying it again would change nothing
+  await expect(presets.getByRole('listitem').filter({ hasText: 'Hyprland-inspired' })).toContainText('In use')
+  await expect(presets.getByRole('button', { name: 'Try Hyprland-inspired' })).toHaveText('Already like this')
+  await expect(presets.getByRole('button', { name: 'Try Hyprland-inspired' })).toBeDisabled()
+  await expect(presets.getByRole('button', { name: 'Try Gaming' })).toHaveText(/^Try \(\d+ changes\)$/)
 
   await page.getByLabel('Profile name').fill('Work')
   await page.getByRole('button', { name: 'Save', exact: true }).click()
@@ -346,6 +355,20 @@ test('desktop: icons for an app put on the desktop and taken off; a folder colou
   await there.getByRole('button', { name: 'Remove Pebble Notes from the desktop' }).click()
   await expect(page.getByRole('status', { name: 'Result' })).toHaveText('Pebble Notes is in the Trash.')
   expect(existsSync(path.join(desk, 'sm-e2e-app.desktop'))).toBe(false)
+
+  // How icons look: liquid glass with a yellow tint, saved and drawn (in the throwaway home), then nothing again
+  const look = page.getByRole('region', { name: 'How icons look' })
+  const own = path.join(process.env.XDG_CONFIG_HOME!, 'simple-manager-desktop')
+  await look.getByRole('radio', { name: 'Liquid glass' }).click()
+  await look.getByLabel('Tint').fill('#f9f06b')
+  // no GNOME Shell on this private bus to restart Desktop Icons NG
+  await expect(page.getByRole('status', { name: 'Result' })).toHaveText('Desktop icons look different now. Desktop Icons NG couldn’t be restarted: the new look shows after you log in again.')
+  expect(JSON.parse(readFileSync(path.join(own, 'config.json'), 'utf8')).desktop_icons).toMatchObject({ material: 'liquid', tint: '#f9f06b' })
+  expect(readFileSync(path.join(own, 'desktop-icons.css'), 'utf8')).toContain('249,240,107')
+  expect(readFileSync(path.join(process.env.XDG_CONFIG_HOME!, 'gtk-4.0', 'gtk.css'), 'utf8')).toContain('simple-manager-desktop/desktop-icons.css')
+  await expect(look.getByRole('radio', { name: 'Liquid glass' })).toHaveAttribute('aria-checked', 'true')
+  await look.getByRole('radio', { name: 'Nothing' }).click()
+  await expect.poll(() => existsSync(path.join(own, 'desktop-icons.css'))).toBe(false)
 
   // A folder coloured as Files shows it (GNOME's metadata, on this private session), put on the desktop, taken off, reset
   const photos = path.join(process.env.HOME!, 'Photos')

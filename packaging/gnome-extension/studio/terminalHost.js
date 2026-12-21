@@ -8,6 +8,9 @@ import St from 'gi://St';
 import {afterFirstFrame, unmaximizeAny} from './windowInfo.js';
 
 const RESTART_MS = 2000;
+// Simple Manager (local change): the window comes from Simple Manager's own copy of terminal.py, where the rpm and
+// deb put it, not from the desktop-studio program (removed with Desktop Studio).
+const PROGRAM = ['/usr/bin/python3', '-I', '-B', '/opt/Simple Manager/resources/py/terminal_widget.py'];
 const FLAPPING_US = 5 * GLib.USEC_PER_SEC;
 
 /** The real window stays in Mutter's window group; only its paint is cloned. */
@@ -51,7 +54,7 @@ class TerminalPreview extends St.Widget {
 
 /**
  * The Terminal cards' windows. GNOME Shell cannot draw a terminal, so each
- * card gets a `desktop-studio --terminal` process (desktop_studio/terminal.py)
+ * card gets a terminal_widget.py process (desktop_studio/terminal.py)
  * whose see-through window is pinned over the card: on every workspace,
  * under every other window, out of Alt+Tab and the overview.
  *
@@ -97,7 +100,7 @@ export class TerminalHost {
         const record = this._terminals.get(id);
         if (record?.window && !record.cancelWait)
             return null;
-        return record?.failed ? 'The terminal could not start. Is VTE for GTK 4 installed?'
+        return record?.failed ? 'The terminal could not start. It needs VTE for GTK 4 (vte291-gtk4 on Fedora, gir1.2-vte-3.91 on Debian and Ubuntu).'
             : 'Starting terminal…';
     }
 
@@ -181,13 +184,11 @@ export class TerminalHost {
     }
 
     _start(record) {
-        const command = GLib.find_program_in_path('desktop-studio') ??
-            GLib.build_filenamev([GLib.get_home_dir(), '.local', 'bin', 'desktop-studio']);
         const launcher = new Gio.SubprocessLauncher({flags: Gio.SubprocessFlags.NONE});
         let client;
         try {
             client = Meta.WaylandClient.new_subprocess(global.context,
-                launcher, [command, '--terminal', record.theme, record.id]);
+                launcher, [...PROGRAM, record.theme, record.id]);
         } catch (error) {
             logError(error, 'desktop-studio: could not start the terminal');
             record.failed = true;

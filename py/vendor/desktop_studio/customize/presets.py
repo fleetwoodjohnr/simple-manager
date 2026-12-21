@@ -34,7 +34,8 @@ PRESETS = (
                 "animations.window_open": "fade", "animations.window_close": "fade",
                 "animations.duration": 180, "notifications.timeout": 3}},
     {"id": "productivity", "name": "Productivity", "icon": "view-dual-symbolic",
-     "description": "Windows tile side by side with small gaps; snapping fills halves and quarters.",
+     "description": "Windows tile side by side with small gaps. Drag one to an edge or corner, or press "
+                    "Super+Left or Super+Right, to snap it to a half or a quarter.",
      "values": {"tiling.enabled": True, "tiling.layout": "master", "tiling.gaps_inner": 6,
                 "tiling.gaps_outer": 6, "snap.quarters": True, "snap.gaps": 6,
                 "animations.speed": 1.5, "animations.workspace": "fast", "windows.border_width": 2,

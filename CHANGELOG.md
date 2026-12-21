@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.0.2 — 2026-12-21
+
+Desktop & Customization fixed: window snapping, presets that change what they say, and desktop icon styles. **Log out
+and back in after updating**: the snapping fixes are in Simple Manager's GNOME extension, which GNOME loads at login.
+
+- **Window snapping works with tiling on.** In 1.0.1 a tiled window (the Productivity preset tiles) couldn't be
+  snapped: dragging it to an edge put it back in its tile or swapped it with another, and Super + Left/Right were
+  GNOME's own keys, so tiling pulled the window back to a random-looking place. Now a window dragged to an edge or
+  corner, or moved with **Super + Left** or **Super + Right**, leaves the tiles and snaps to that half or quarter with
+  the gaps; the other windows close up. Drag it off the edge, press the same key again, or **Super + Down**, and it gets
+  its size back and rejoins the tiles. Dropping a tiled window on another, away from the edges, still swaps the two.
+- **Presets show what they would change.** Each one's button says **Try (N changes)**; the one your desktop already
+  looks like says **Matches your desktop now** and is **In use**. 1.0.1 kept showing the profile you last kept as in
+  use, so trying the one you were already using changed nothing. The bar for a preset being tried stays at the top of
+  the page and names what changed.
+- **Every preset checked in a real GNOME Shell** (51, in a container): the top bar, animations, notification banners,
+  window corners and borders, tiling and Dash to Dock read back after Try and Keep. Found and fixed: the floating top
+  bar of Glass and Hyprland-inspired went back to the screen's edges whenever GNOME reloaded its style.
+- **How icons look** on Desktop Icons: size, glass behind each icon (solid, frosted, liquid) with its tint and
+  strength, pictures in colour or black and white, the colour of the names, and the icon theme, as in Desktop Studio.
+  The style you made there shows and can be changed.
+- **The Terminal widget starts again after Desktop Studio was removed.** It was started by Desktop Studio's program;
+  Simple Manager now has its own copy (rpm and deb).
+- Productivity's description says how to snap.
+
 ## 1.0.1 — 2026-12-21
 
 Fixes from the first day with 1.0.0, and Automation on the days and at the time you choose.

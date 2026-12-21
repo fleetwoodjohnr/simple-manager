@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import type { Checked, DesktopIcons, DesktopOutcome, DesktopOwner, DesktopPage, DesktopRules, DesktopSettings, DesktopShortcuts, DesktopWidgets, PlaceResult } from '../shared/ipc-types'
+import type { Checked, DesktopIcons, DesktopOutcome, IconLook, DesktopOwner, DesktopPage, DesktopRules, DesktopSettings, DesktopShortcuts, DesktopWidgets, PlaceResult } from '../shared/ipc-types'
 import { net } from 'electron'
 import * as activity from './activity'
 import { runTool } from './exec'
@@ -16,6 +16,9 @@ import { EXTENSION, extensionInstalled, formatStrv, parseStrv, shellFlag, shellS
 export const DESKTOP_STUDIO = 'desktop-studio@jrf.local'
 /** The first version of our extension that has the desktop parts. */
 const WITH_DESKTOP = 2
+/** The version this build installs (packaging/gnome-extension/metadata.json). GNOME keeps running the one it loaded at
+ * login, so an older one running means a login is due. */
+const CURRENT = 4
 
 const dataDirs = () => [process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local/share'), ...(process.env.XDG_DATA_DIRS || '/usr/local/share:/usr/share').split(':')].filter(Boolean)
 const studioInstalled = () => dataDirs().some((d) => existsSync(path.join(d, 'gnome-shell', 'extensions', DESKTOP_STUDIO, 'metadata.json')))
@@ -35,7 +38,11 @@ export function toOwner(s: { info: string | null; enabled: string[]; disabled: s
           ? 'GNOME’s extensions are turned off (Extensions app → Use Extensions).'
           : null
   const running = studioOn ? 'studio' : s.asked && on(EXTENSION) && !waiting ? 'manager' : 'none'
-  return { running, adopted: s.asked, studioInstalled: s.studio, waiting }
+  const outdated =
+    version >= WITH_DESKTOP && version < CURRENT
+      ? 'Log out and back in to finish the update: until then GNOME runs the previous version of Simple Manager’s extension, and window snapping works the old way.'
+      : null
+  return { running, adopted: s.asked, studioInstalled: s.studio, waiting, outdated }
 }
 
 async function owner(): Promise<DesktopOwner | null> {
@@ -163,6 +170,23 @@ export function toCall(c: unknown): [method: string, params: Record<string, unkn
   if (r.op === 'icon-add-own' && str(r.name, 80) && str(r.program, 1024) && str(r.icon, 1024) && typeof r.terminal === 'boolean')
     return ['icons.add_launcher', { name: r.name, program: r.program, icon: r.icon, terminal: r.terminal }, 'Made a desktop icon for a program']
   if (r.op === 'icon-remove' && str(r.file, 255)) return ['icons.remove', { file: r.file }, 'Took an icon off the desktop']
+  if (r.op === 'icon-style' && r.changes && typeof r.changes === 'object' && !Array.isArray(r.changes)) {
+    const changes = r.changes as Record<string, unknown>
+    const colour = (v: unknown) => str(v, 7) && /^#[0-9a-fA-F]{6}$/.test(v)
+    const fields: Record<string, (v: unknown) => boolean> = {
+      material: (v) => ['system', 'solid', 'frosted', 'liquid'].includes(v as string),
+      artwork: (v) => v === 'original' || v === 'monochrome',
+      foreground_mode: (v) => v === 'auto' || v === 'custom',
+      tint: colour,
+      foreground: colour,
+      opacity: (v) => typeof v === 'number' && v >= 0.05 && v <= 1,
+      size: (v) => str(v, 20),
+      theme: (v) => str(v, 200) // the sidecar takes only an installed theme
+    }
+    const keys = Object.keys(changes)
+    if (keys.length > 0 && keys.every((k) => Object.hasOwn(fields, k) && fields[k](changes[k])))
+      return ['icons.style_set', { changes: Object.fromEntries(keys.map((k) => [k, changes[k]])) }, 'Changed how desktop icons look']
+  }
   // folder colours: a new folder only as chosen in the folder picker (folders.py checks the rest)
   const uri = (v: unknown): v is string => str(v, 4096) && v.startsWith('file:///')
   if (r.op === 'folder-color' && str(r.path, 4096) && (pickedFolders.has(r.path) || listedFolders.has(r.path)) && str(r.color, 7) && /^#[0-9a-fA-F]{6}$/.test(r.color))
@@ -284,10 +308,11 @@ export async function icons(): Promise<Checked<DesktopIcons>> {
   try {
     type Raw = { desktop: string; apps: { id: string; name: string; about: string; icon: string | null }[]; icons: { file: string; name: string; icon: string | null; trusted: boolean }[] }
     type Folders = { folders: Extract<DesktopIcons['folders'], { ok: true }>['value']; presets: DesktopIcons['presets'] }
-    const [raw, info, folders] = await Promise.all([
+    const [raw, info, folders, look] = await Promise.all([
       call<Raw>('icons.state', {}, 30_000),
       runTool('gnome-extensions', ['info', DING], { timeoutMs: 5000 }),
-      call<Folders>('folders.state', {}, 30_000).catch((e: Error) => e)
+      call<Folders>('folders.state', {}, 30_000).catch((e: Error) => e),
+      call<IconLook>('icons.style_state', {}, 30_000).catch((e: Error) => e)
     ])
     const state = info?.code === 0 ? /State:\s*(\S+)/.exec(info.stdout)?.[1] : null
     if (!(folders instanceof Error)) folders.folders.forEach((f) => listedFolders.add(f.path))
@@ -299,7 +324,8 @@ export async function icons(): Promise<Checked<DesktopIcons>> {
         icons: await Promise.all(raw.icons.map(async ({ icon, ...a }) => ({ ...a, picture: await picture(icon) }))),
         ding: state === 'ACTIVE' ? 'on' : state ? 'off' : 'missing',
         folders: folders instanceof Error ? { ok: false, message: folders.message } : { ok: true, value: folders.folders },
-        presets: folders instanceof Error ? [] : folders.presets
+        presets: folders instanceof Error ? [] : folders.presets,
+        look: look instanceof Error ? { ok: false, message: look.message } : { ok: true, value: look }
       }
     }
   } catch (e) {

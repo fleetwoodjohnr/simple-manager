@@ -1424,7 +1424,8 @@ def _launchers(params, done, name, *keys):
         done(error=Error("refused", str(exc) or "That could not be done."))
 
 
-for _name, _keys in (("state", ()), ("add_app", ("app",)), ("add_launcher", ("name", "program", "icon", "terminal")), ("remove", ("file",))):
+for _name, _keys in (("state", ()), ("add_app", ("app",)), ("add_launcher", ("name", "program", "icon", "terminal")), ("remove", ("file",)),
+                     ("style_state", ()), ("style_set", ("changes",))):
     method("icons." + _name)(lambda params, done, fn=_name, keys=_keys: _launchers(params, done, fn, *keys))
 
 

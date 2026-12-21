@@ -3,8 +3,8 @@
 // as in Desktop Studio, and shortcuts to those folders on the desktop: py/folders.py.
 import { useEffect, useState } from 'react'
 import { Folder, Loader2, Plus, Trash2 } from 'lucide-react'
-import type { DesktopChange, DesktopIcons, DesktopOutcome } from '../../shared/ipc-types'
-import { Btn, Card, Field, Modal, PageHeader, Switch, cx, inputCls } from '../ui'
+import type { DesktopChange, DesktopIcons, DesktopOutcome, IconLook, IconStyle } from '../../shared/ipc-types'
+import { Btn, Card, Field, Modal, PageHeader, Segmented, Switch, cx, inputCls } from '../ui'
 
 function Picture({ src, name, size = 'size-10' }: { src: string | null; name: string; size?: string }) {
   return src ? (
@@ -13,6 +13,87 @@ function Picture({ src, name, size = 'size-10' }: { src: string | null; name: st
     <span aria-hidden="true" className={cx(size, 'grid shrink-0 place-items-center rounded-lg bg-accent/15 text-[15px] font-semibold text-accent')}>
       {name.trim().charAt(0).toUpperCase() || '?'}
     </span>
+  )
+}
+
+function Group({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div>
+      <span className="mb-1.5 block text-[12px] font-medium text-text-2">{label}</span>
+      {children}
+    </div>
+  )
+}
+
+type LookChanges = Partial<IconStyle> & { size?: string; theme?: string }
+
+/** Size, glass, tint, artwork and label colour of the desktop icons, and the icon theme. A change is sent once the
+ * controls have been still for a moment, so dragging the strength slider doesn't restart Desktop Icons NG each step. */
+function Look({ look, change }: { look: IconLook; change: (c: DesktopChange, done: string) => Promise<boolean> }) {
+  const [draft, setDraft] = useState<LookChanges>({})
+  useEffect(() => {
+    if (!Object.keys(draft).length) return
+    const sent = draft
+    const t = setTimeout(() => void change({ op: 'icon-style', changes: sent }, 'Desktop icons look different now.').then(() => setDraft((d) => (d === sent ? {} : d))), 600)
+    return () => clearTimeout(t)
+  }, [draft])
+  const style = { ...look.style, ...draft }
+  const set = (c: LookChanges) => setDraft((d) => ({ ...d, ...c }))
+  return (
+    <div className="grid gap-4 sm:grid-cols-2">
+      {look.size !== null && (
+        <Group label="Size">
+          <Segmented label="Icon size" value={draft.size ?? look.size} onChange={(size) => set({ size })} options={look.sizes.map((s) => ({ value: s, label: s.charAt(0).toUpperCase() + s.slice(1) }))} />
+        </Group>
+      )}
+      <Group label="Behind each icon">
+        <Segmented<IconStyle['material']>
+          label="Behind each icon"
+          value={style.material}
+          onChange={(material) => set({ material })}
+          options={[
+            { value: 'system', label: 'Nothing' },
+            { value: 'solid', label: 'Solid' },
+            { value: 'frosted', label: 'Frosted glass' },
+            { value: 'liquid', label: 'Liquid glass' }
+          ]}
+        />
+      </Group>
+      {style.material !== 'system' && (
+        <Group label="Tint and strength">
+          <span className="flex items-center gap-3">
+            <input type="color" aria-label="Tint" value={style.tint} onChange={(e) => set({ tint: e.target.value })} />
+            <input type="range" aria-label="Strength" className="flex-1" min={0.05} max={1} step={0.05} value={style.opacity} onChange={(e) => set({ opacity: Number(e.target.value) })} />
+            <span className="w-10 text-right text-[12px] text-text-2">{Math.round(style.opacity * 100)}%</span>
+          </span>
+        </Group>
+      )}
+      <Group label="Pictures">
+        <Segmented<IconStyle['artwork']> label="Pictures" value={style.artwork} onChange={(artwork) => set({ artwork })} options={[{ value: 'original', label: 'In colour' }, { value: 'monochrome', label: 'Black and white' }]} />
+      </Group>
+      <Group label="Names under the icons">
+        <span className="flex items-center gap-3">
+          <Segmented<IconStyle['foreground_mode']>
+            label="Name colour"
+            value={style.foreground_mode}
+            onChange={(foreground_mode) => set({ foreground_mode })}
+            options={[{ value: 'auto', label: 'As usual' }, { value: 'custom', label: 'A colour' }]}
+          />
+          {style.foreground_mode === 'custom' && <input type="color" aria-label="Name colour" value={style.foreground} onChange={(e) => set({ foreground: e.target.value })} />}
+        </span>
+      </Group>
+      <Field label="Icon theme" hint="Changes the icons in every app, not only on the desktop.">
+        <select className={inputCls} aria-label="Icon theme" value={draft.theme ?? look.theme} onChange={(e) => set({ theme: e.target.value })}>
+          {!look.themes.some((t) => t.id === look.theme) && <option value={look.theme}>{look.theme}</option>}
+          {look.themes.map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.name}
+              {t.id === look.defaultTheme ? ' (GNOME’s own)' : ''}
+            </option>
+          ))}
+        </select>
+      </Field>
+    </div>
   )
 }
 
@@ -35,7 +116,7 @@ export function DesktopIconsPage() {
     setBusy(true)
     try {
       const r = await action()
-      setResult(r.ok ? { ok: true, text: done } : { ok: false, text: r.message })
+      setResult(r.ok ? { ok: true, text: [done, ...r.problems].join(' ') } : { ok: false, text: r.message })
       return r.ok
     } catch (e) {
       setResult({ ok: false, text: (e as Error).message })
@@ -147,6 +228,9 @@ export function DesktopIconsPage() {
           <p className="text-[13px] text-text-2">No app icons on the desktop yet. Click an app above to add it.</p>
         )}
         <p className="mt-2 text-[12px] text-text-2">Saved in {data.desktop}. Removing one moves it to the Trash; the app itself stays installed.</p>
+      </Card>
+      <Card title="How icons look" className="mt-3">
+        {data.look.ok ? <Look look={data.look.value} change={change} /> : <p role="alert" className="text-[13px]">{data.look.message}</p>}
       </Card>
       <Card
         title="Folder colours"

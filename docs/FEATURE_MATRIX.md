@@ -39,7 +39,7 @@ Legend: **✅ Implemented** (tested on that platform) · **🧪 Implemented, CI-
 | Applications: remove Flatpak, cargo, pipx, npm (home) | ✅ cargo (e2e, stand-in tool) · Flatpak, pipx, npm: 🧪 | 🧪 cargo, pipx, npm | 🧪 cargo, pipx, npm |
 | Applications: Flatpak sandbox permissions (your overrides) | ✅ | — | — |
 | Applications: Flatpak runtimes no app uses | 🧪 libflatpak's list, removed after review (0.9.0; unit-tested, none unused on the test laptop) | — | — |
-| Desktop icons | ✅ GNOME with Desktop Icons NG: installed apps and your own programs, a sidebar page of its own and Add to desktop in Applications (0.9.0, 0.9.1; Python, private-session e2e) | — | — |
+| Desktop icons | ✅ GNOME with Desktop Icons NG: installed apps and your own programs, a sidebar page of its own and Add to desktop in Applications (0.9.0, 0.9.1; Python, private-session e2e); how they look: size, glass, tint, artwork, label colour, icon theme (1.0.2; Python, private-session e2e; Desktop Icons NG's redraw not run on a real login) | — | — |
 | Removing Fedora Firewall GUI and Desktop Studio | ✅ settings taken over and leftovers to the Trash (0.9.0; stand-in install in a throwaway home, GNOME Shell container for the data move); packages through Applications' review | — | — |
 | Applications: other removals | 🧪 Snap · AppImage to Trash | 🧪 winget | 🧪 Homebrew · app bundles to Trash |
 | Updates: system packages (PackageKit) | ✅ (Fedora/dnf5 and Debian/apt in containers) · other package managers (RHEL 9 dnf4, zypper, pacman): listed, but every update is blocked because Simple Manager can't confirm their repositories check signatures | — | — |

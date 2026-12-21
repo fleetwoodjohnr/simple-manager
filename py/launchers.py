@@ -169,3 +169,58 @@ def remove(file):
     name = entry.get_string(kf, "Name") if kf else file
     Gio.File.new_for_path(path).trash(None)
     return {"label": f"Moved {name} from the desktop to the Trash"}
+
+
+# -- how desktop icons look: their size and icon theme (GNOME's own settings, as Desktop Icons NG and GNOME read them)
+# and the glass behind them (a stylesheet scoped to Desktop Icons NG's window, desktop_icons.py from Desktop Studio).
+
+STYLE = {
+    "material": lambda v: v in ("system", "solid", "frosted", "liquid"),
+    "artwork": lambda v: v in ("original", "monochrome"),
+    "foreground_mode": lambda v: v in ("auto", "custom"),
+    "tint": lambda v: isinstance(v, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", v) is not None,
+    "foreground": lambda v: isinstance(v, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", v) is not None,
+    "opacity": lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and 0.05 <= v <= 1,
+}
+
+
+def style_state():
+    from desktop_studio import config
+    from desktop_studio.backend.desktop_icons import ICON_SIZES, DesktopIcons
+
+    icons = DesktopIcons.find()
+    return {"style": config.load().desktop_icon_options(), "size": icons.icon_size() if icons.ding_available else None,
+            "sizes": list(ICON_SIZES), "theme": icons.icon_theme(), "defaultTheme": icons.default_icon_theme(),
+            "themes": [{"id": t.identifier, "name": t.name[:80]} for t in icons.themes()][:300]}
+
+
+def style_set(changes):
+    """Each change checked first; nothing is written if one is wrong. Desktop Icons NG is reloaded only when its
+    stylesheet changed (it reads it when it starts); size and theme apply at once."""
+    from desktop_studio import config
+    from desktop_studio.backend.desktop_icons import ICON_SIZES, DesktopIcons, restart_ding, sync_stylesheet
+
+    if not isinstance(changes, dict) or not changes:
+        raise ValueError("Nothing to change.")
+    icons = DesktopIcons.find()
+    for key, value in changes.items():
+        if key == "size":
+            if value not in ICON_SIZES or not icons.ding_available:
+                raise ValueError("That icon size can't be used here.")
+        elif key == "theme":
+            if value != "" and value not in [t.identifier for t in icons.themes()]:
+                raise ValueError("That icon theme isn't installed.")
+        elif key not in STYLE or not STYLE[key](value):
+            raise ValueError("That isn't a desktop icon style.")
+    if "size" in changes:
+        icons.set_icon_size(changes["size"])
+    if "theme" in changes:
+        icons.set_icon_theme(changes["theme"] or None)
+    style = {k: v for k, v in changes.items() if k in STYLE}
+    if style:
+        cfg = config.load()
+        cfg.desktop_icons = {**(cfg.desktop_icons if isinstance(cfg.desktop_icons, dict) else {}), **style}
+        config.save(cfg)
+        if sync_stylesheet(cfg.desktop_icon_options()) and not restart_ding():
+            return {"problems": ["Desktop Icons NG couldn’t be restarted: the new look shows after you log in again."]}
+    return {"problems": []}
