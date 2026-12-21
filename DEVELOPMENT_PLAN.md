@@ -67,7 +67,8 @@ Every built-in preset is tried and kept in that shell and read back; the floatin
 reload was found and fixed there. Desktop icon styles from Desktop Studio's `desktop_icons.py` (Python, unit and
 private-session e2e). The Terminal widget no longer needs Desktop Studio's program (container: its window comes from
 `terminal_widget.py`). Not run on a real login: snapping with a physical mouse, and Desktop Icons NG redrawn with a new
-style.
+style. Released 2026-12-21: CI all green (run 50903716018), lifecycle 1.0.1 → 1.0.2 (Fedora 45, Debian 13), signed
+(stable, Latest), real AppImage update 1.0.1 → 1.0.2.
 
 ## 1.0.1 (2026-12-21)
 

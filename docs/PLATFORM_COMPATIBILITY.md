@@ -2,6 +2,16 @@
 
 What has actually been run. Built-but-unrun is listed as such. Newest runs first.
 
+## 1.0.2 validation, 2026-12-21
+
+| Environment | Classification | Observations and limits |
+|---|---|---|
+| Fedora 45 x86_64, GNOME 51.2 host | Verified for the tests listed | Typecheck; 271 Vitest passes with one skip; 232 Python tests; full e2e 55 passed, 21 skipped (dev) and 57 passed, 19 skipped (packaged); update rehearsal 4/4. Only read on this laptop: profiles and the icon look. |
+| Private D-Bus session, Xvfb and GNOME schemas on that host, throwaway home | Verified for the tests listed | 14 desktop tests on the dev and the packaged build, now with the icon look written and taken out again. |
+| Headless GNOME Shell 51.2 in a Fedora 45 container, Dash to Dock 110 | Verified for the tests listed | Snapping by drag and by Super + arrows, with and without tiling; every built-in preset read back from the shell; the Terminal widget's window. Driven by virtual input devices, not a physical mouse. |
+| Fedora 45 and Debian 13 containers | Lifecycle | 1.0.1 → 1.0.2 (published packages to the release's), repair and uninstall keep a user's data. A real AppImage updated itself 1.0.1 → 1.0.2 from GitHub. |
+| A real login | Not tested | Snapping with a physical mouse, Desktop Icons NG redrawn with a new style, and the Terminal widget on a real desktop wait for the owner. |
+
 ## 1.0 validation, 2026-12-21
 
 1.0.0 is a Linux release. Windows and macOS stay Experimental.
