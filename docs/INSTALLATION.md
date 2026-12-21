@@ -1,7 +1,7 @@
 # Installing Simple Manager
 
 Download the file for your system from the [releases page](https://github.com/fleetwoodjohnr/simple-manager/releases).
-Until 1.0 every release is a beta.
+From 1.0.0 releases are stable; betas (such as `v1.1.0-rc.1`) are marked as pre-releases.
 
 ## Which file
 

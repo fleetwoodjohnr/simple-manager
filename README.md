@@ -4,7 +4,7 @@ Manage, secure, update and maintain your computer from one place. Simple Manager
 
 It is being built to replace a drawer of single-purpose tools: a firewall manager, a package uninstaller, a desktop customizer, an update checker, a cleanup tool and a task manager. It brings together three earlier projects ([Fedora Firewall GUI](https://github.com/fleetwoodjohnr/fedora_firewall_gui), [Package Uninstaller GUI](https://github.com/fleetwoodjohnr/package-uninstaller-gui), [Desktop Studio](https://github.com/fleetwoodjohnr/desktop-studio)) into one app, for Linux, Windows and macOS.
 
-> **Status — 0.10 beta.** Includes desktop settings, widgets, security checks, applications, storage, performance, System Checkup and scheduled checks. See the [development tracker](DEVELOPMENT_PLAN.md) for remaining work and [platform compatibility](docs/PLATFORM_COMPATIBILITY.md) for test coverage.
+> **Status — 1.0.** For Linux: desktop settings, widgets, desktop icons and folder colours, security checks, applications, updates, storage, performance, System Checkup and scheduled checks. Windows and macOS builds are Experimental (tested only on CI runners). See [platform compatibility](docs/PLATFORM_COMPATIBILITY.md) for what has been tested and what hasn't, and the [development tracker](DEVELOPMENT_PLAN.md) for remaining work.
 
 ## What it does today
 
@@ -25,7 +25,7 @@ It is being built to replace a drawer of single-purpose tools: a firewall manage
 
 ## Install
 
-Download the file for your system from the [releases page](https://github.com/fleetwoodjohnr/simple-manager/releases). Until 1.0 these are beta pre-releases. [docs/INSTALLATION.md](docs/INSTALLATION.md) covers what each file can change, first start, upgrading, repairing and uninstalling.
+Download the file for your system from the [releases page](https://github.com/fleetwoodjohnr/simple-manager/releases). [docs/INSTALLATION.md](docs/INSTALLATION.md) covers what each file can change, first start, upgrading, repairing and uninstalling.
 
 | System | File | How to install |
 |---|---|---|

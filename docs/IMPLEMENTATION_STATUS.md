@@ -234,7 +234,11 @@ Moved to later: changing UFW and nftables rules; the Windows Defender Firewall a
 - ✅ **Automation, two more tasks** (0.8.0): security audit, cleanup scan (AC power only), opt-in safe maintenance (unit; units verified on a real systemd in the container).
 - ⬜ Not done in M8: unused Flatpak runtimes and leftover packages (needs a reviewed list that matches what Flatpak removes), snapshots before disruptive fixes (helper verb), Windows Defender scans, confidence on findings.
 
-## M9 — v1.0 hardening ⬜
+## M9 — v1.0 hardening 🟡 (1.0.0 for Linux)
+
+1.0.0 (2026-12-21) fixes 0.10.0's freezes (Trash through GVFS, the Trash's 50,000-entry limit, updates held by their
+dialog), deletes caches instead of trashing them, and adds folder colours and folder shortcuts with Desktop Studio's
+colours carried over. Which release gates are met and which stay open: [DEVELOPMENT_PLAN](../DEVELOPMENT_PLAN.md).
 
 The plan's milestone contents are summarized in [REPOSITORY_MIGRATION.md](REPOSITORY_MIGRATION.md) (what comes from where) and [FEATURE_MATRIX.md](FEATURE_MATRIX.md).
 

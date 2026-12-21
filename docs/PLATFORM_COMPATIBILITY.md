@@ -1,6 +1,19 @@
 # Platform compatibility
 
-What has actually been run. Built-but-unrun is listed as such. This page is rewritten from real runs at 1.0 (M9).
+What has actually been run. Built-but-unrun is listed as such. Newest runs first.
+
+## 1.0 validation, 2026-12-21
+
+1.0.0 is a Linux release. Windows and macOS stay Experimental.
+
+| Environment | Classification | Observations and limits |
+|---|---|---|
+| Fedora 45 x86_64, GNOME 51.2 host | Verified for the tests listed | Typecheck; 264 Vitest passes with one skip; 226 Python tests; full e2e 54 passed, 21 skipped (dev) and 56 passed, 19 skipped (packaged); update rehearsal 4/4; idle cost within budgets. The home scan read this laptop's 955,306 files in 44.5 s with a 448 MB peak. Nothing that changes the system was run on it. |
+| Private D-Bus session, Xvfb and GNOME schemas on that host, throwaway home | Verified for the tests listed | 14 desktop tests on the dev and the packaged build, now with folder colours on GNOME's real metadata and Desktop Studio's colours carried over on removal. GNOME Shell itself doesn't run there. |
+| Fedora 45 and Debian 13 containers | Lifecycle | 0.7.2 → 0.9.0 → 0.9.1 → 0.10.0 → 1.0.0 upgrades, repair and uninstall: see docs/TESTING.md. |
+| Windows Server 2025, macOS (Apple Silicon) GitHub runners | Experimental | CI only. The desktop, restore point, package-leftover and drive-scan features are Linux only. |
+| A real login | Not tested | The widget takeover and Desktop Studio's removal run only in containers and the private session. Desktop Icons NG drawing a folder shortcut's colour hasn't been seen on a real desktop. An interrupted upgrade hasn't been tested. |
+| Real snapper, Timeshift, Windows and macOS hardware, ARM64 hardware | Not tested | |
 
 ## 0.9 validation, 2026-12-20
 
@@ -24,7 +37,7 @@ What has actually been run. Built-but-unrun is listed as such. This page is rewr
 | Fedora 45 x86_64 container, user systemd | Experimental | Widget data appeared with no Electron process. The conflicting stand-in stopped. It could be restarted after the Manager unit stopped. Real session migration and package removal remain unverified. |
 | Windows, macOS, other Linux distributions and ARM64 | Not tested | New features have no current hardware validation. The widget system service targets systemd on Linux. |
 
-These results apply to individual checks. They do not qualify a 1.0 release. See [the development tracker](../DEVELOPMENT_PLAN.md) for timeouts and open gates.
+These 0.8 results applied to individual checks. See [the development tracker](../DEVELOPMENT_PLAN.md) for the 1.0 gates.
 
 ## Earlier runs
 

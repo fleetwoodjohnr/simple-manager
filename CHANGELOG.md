@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.0.0 — 2026-12-21
+
+The first full release, for Linux (Fedora, Debian and Ubuntu, with GNOME for the desktop features). Windows and macOS
+stay Experimental: tested only on CI runners. What hasn't been run against a real install is listed in
+[PLATFORM_COMPATIBILITY](docs/PLATFORM_COMPATIBILITY.md).
+
+- **No more freezes after a large cleanup.** 0.10.0 moved files to the Trash through GNOME's file services, which
+  stall for 25 seconds per call when they are busy (after a million files went to the Trash), so the window stopped
+  responding. Simple Manager now moves files to the Trash itself, as the freedesktop specification says, and doesn't
+  use those services in its main process. If the window is ever blocked for more than two seconds, one line in the
+  journal says what it was doing.
+- **Caches and build folders are deleted, not moved to the Trash.** Their programs make them again, and they only
+  filled the Trash. The review says which items are deleted and which go to the Trash; your own files still go to the
+  Trash.
+- **A Trash of any size can be emptied.** 0.10.0 refused one of more than 50,000 files and folders without saying why.
+  **Empty the Trash…** now checks it first, in the background with progress (you can leave the page), and anything
+  that changed since, or can't be checked safely, stays and is named.
+- **The cleanup review's button is always in reach**, however long the list: every dialog now scrolls its contents and
+  keeps its buttons in view.
+- **Updates go on while you use other pages.** Close the review while it runs; a spinner beside Updates shows it's
+  going, and Updates shows how each source went when you come back. Each source is checked and recorded as soon as it
+  finishes, instead of after a full check of everything.
+- **Folder colours and folder shortcuts**, as in Desktop Studio: Desktop Icons → **Folder colours** gives a folder one
+  of nine colours or your own (its icon in Files and on the desktop), puts a shortcut to it on the desktop, and resets
+  it. Colours you gave folders in Desktop Studio are listed, and **Remove Desktop Studio's files…** carries them over
+  with your widgets, profiles, reminders and to-dos.
+
 ## 0.10.0 — 2026-12-20 (beta)
 
 - **A change you didn't keep in time is undone even if Simple Manager closes first.** Firewall, DNS and other changes that could cut a connection go back after 60 seconds unless you press Keep. Quitting now undoes them first, and after a crash the next start does.
