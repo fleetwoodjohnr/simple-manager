@@ -36,7 +36,7 @@ linux:
   extraResources:
     - from: py
       to: py
-      filter: ['*.py', 'vendor/**/*.py']
+      filter: ['*.py', 'vendor/**/*.py', 'vendor/desktop_studio/assets/*.svg']
 deb:
   # electron-builder's default list plus ALSA and GBM, which Electron links against (absent on minimal installs);
   # then the sidecar (python3, GObject) and the administrator helper (pkexec)

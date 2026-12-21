@@ -2,7 +2,7 @@
 // made again before anything is moved.
 import { spawn } from 'node:child_process'
 import { EventEmitter } from 'node:events'
-import { promises as fs, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { promises as fs, existsSync, mkdirSync, readdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -191,6 +191,24 @@ describe('moving to the Trash', () => {
     expect(r.ok && r.run.items[0]).toMatchObject({ ok: false, message: expect.stringMatching(/symbolic link/) })
     expect(existsSync(path.join(home, 'elsewhere/target/debug/app'))).toBe(true)
   })
+  it('a build folder is deleted for good, not moved to the Trash, and a link inside it takes nothing of yours', async () => {
+    big('project/tool/target/release/tool', 2)
+    tag('project/tool/target')
+    symlinkSync(path.join(home, 'Documents'), path.join(home, 'project/tool/target/docs'))
+    expect(await storage.scanHome()).toEqual({ ok: true })
+    const build = (await storage.items()).find((i) => i.name === 'project/tool/target')!
+    expect(build.class).toBe('regenerable')
+    expect(build.recovery).toMatch(/^Deleted for good/)
+    const inTrash = () => (existsSync(path.join(trash, 'files')) ? readdirSync(path.join(trash, 'files')) : [])
+    const before = inTrash()
+    const r = await storage.clean([{ id: build.id, stamp: build.stamp }])
+    expect(r.ok && r.run.items[0]).toMatchObject({ ok: true, deleted: true, name: 'project/tool/target' })
+    expect(existsSync(path.join(home, 'project/tool/target'))).toBe(false)
+    expect(existsSync(path.join(home, 'project/tool'))).toBe(true)
+    expect(inTrash()).toEqual(before)
+    expect(existsSync(path.join(home, 'Documents/thesis.pdf'))).toBe(true)
+    expect(r.ok && storage.cleanSummary(r.run)).toBe('1 deleted for good (made again when needed), of 1')
+  })
   it('a reviewed file swapped for a link to one of yours is refused, and yours stays', async () => {
     big('Downloads/swap.zip')
     age('Downloads/swap.zip', 200)
@@ -206,14 +224,14 @@ describe('moving to the Trash', () => {
     for (const n of ['a', 'b', 'c']) big(`Downloads/stop-${n}.zip`), age(`Downloads/stop-${n}.zip`, 200)
     const chosen = (await storage.items()).filter((i) => /^stop-/.test(i.name)).sort((x, y) => x.name.localeCompare(y.name))
     expect(chosen).toHaveLength(3)
-    const { shell } = await import('electron')
-    const trashItem = shell.trashItem
-    shell.trashItem = async (p: string) => (await trashItem(p), storage.stopClean()) // Stop pressed while the first moves
+    const { promises } = await import('node:fs')
+    const rename = promises.rename
+    promises.rename = async (a, b) => (await rename(a, b), storage.stopClean()) // Stop pressed while the first moves
     try {
       const r = await storage.clean(chosen.map((i) => ({ id: i.id, stamp: i.stamp })))
       expect(r.ok && r.run.items.map((i) => [i.name, i.ok, i.message])).toEqual([['stop-a.zip', true, null], ['stop-b.zip', false, 'Stopped before it was moved.'], ['stop-c.zip', false, 'Stopped before it was moved.']])
     } finally {
-      shell.trashItem = trashItem
+      promises.rename = rename
     }
     expect([existsSync(chosen[0].path), existsSync(chosen[1].path), existsSync(chosen[2].path)]).toEqual([false, true, true])
     // the next cleanup isn't stopped by the last Stop
@@ -228,16 +246,22 @@ describe('moving to the Trash', () => {
 })
 
 describe('emptying the Trash', () => {
-  it('only after reviewing the current tree; nothing outside the Trash goes', async () => {
+  it('only after a review of the current Trash; an item added since stays; nothing outside the Trash goes', async () => {
     const s = await storage.status()
     expect(s.trash!.items).toBeGreaterThan(0)
-    expect(await storage.emptyTrash(s.trash!.items + 1)).toMatchObject({ ok: false })
-    big('.local/share/Trash/files/target/x', 2, 9)
-    expect(await storage.emptyTrash(s.trash!.review)).toMatchObject({ ok: false })
-    expect(existsSync(path.join(trash, 'files/target/x'))).toBe(true)
-    const reviewed = (await storage.status()).trash!
-    expect(await storage.emptyTrash(reviewed.review)).toEqual({ ok: true, freed: null })
-    expect((await storage.status()).trash).toEqual({ items: 0, bytes: 0 })
+    expect(await storage.emptyTrash('0'.repeat(64))).toMatchObject({ ok: false, message: 'Review the current Trash before emptying it.' })
+    const r = await storage.reviewTrash()
+    expect(r.ok && r.value.items).toBe(s.trash!.items)
+    big('.local/share/Trash/files/added-later/x', 2, 9)
+    writeFileSync(path.join(trash, 'info/added-later.trashinfo'), '[Trash Info]\nPath=/x\n')
+    const done = await storage.emptyTrash(r.ok ? r.value.review : '')
+    expect(done).toMatchObject({ ok: true, message: expect.stringMatching(/^All \d+ items deleted, /) })
+    expect(await storage.emptyTrash(r.ok ? r.value.review : '')).toMatchObject({ ok: false }) // a review is used once
+    expect(readdirSync(path.join(trash, 'files'))).toEqual(['added-later'])
+    expect((await storage.status()).trash).toEqual({ items: 1, result: done.message })
+    const again = await storage.reviewTrash()
+    expect(await storage.emptyTrash(again.ok ? again.value.review : '')).toMatchObject({ ok: true, message: expect.stringMatching(/^All 1 items deleted/) })
+    expect((await storage.status()).trash).toMatchObject({ items: 0 })
     expect(existsSync(path.join(home, 'Documents/thesis.pdf'))).toBe(true)
   })
 })
@@ -266,20 +290,21 @@ describe('duplicates', () => {
 describe('unsafe home Trash layouts', () => {
   it('refuses linked files and info directories even when a previous review exists', async () => {
     big('.local/share/Trash/files/report')
-    writeFileSync(path.join(trash,'info/report.trashinfo'),'[Trash Info]\n')
-    const review=(await storage.status()).trash!.review
-    expect(review).toBeTruthy()
-    for(const sub of ['files','info']){
-      const dir=path.join(trash,sub)
-      renameSync(dir,dir+'.real')
-      symlinkSync(path.join(home,'Documents'),dir)
-      try{
-        expect((await storage.status()).trash).toBeNull()
-        expect(await storage.emptyTrash(review)).toMatchObject({ok:false})
-        expect(existsSync(path.join(home,'Documents/thesis.pdf'))).toBe(true)
-      }finally{
+    writeFileSync(path.join(trash, 'info/report.trashinfo'), '[Trash Info]\n')
+    const r = await storage.reviewTrash()
+    expect(r.ok).toBe(true)
+    for (const sub of ['files', 'info']) {
+      const dir = path.join(trash, sub)
+      renameSync(dir, dir + '.real')
+      symlinkSync(path.join(home, 'Documents'), dir)
+      try {
+        expect((await storage.status()).trash).toMatchObject({ items: null, result: expect.stringMatching(/couldn’t be checked/) })
+        expect(await storage.reviewTrash()).toMatchObject({ ok: false })
+        expect(await storage.emptyTrash(r.ok ? r.value.review : '')).toMatchObject({ ok: false })
+        expect(existsSync(path.join(home, 'Documents/thesis.pdf'))).toBe(true)
+      } finally {
         rmSync(dir)
-        renameSync(dir+'.real',dir)
+        renameSync(dir + '.real', dir)
       }
     }
   })

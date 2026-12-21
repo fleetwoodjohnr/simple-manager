@@ -84,12 +84,29 @@ it doesn't leak. If a VPN stops resolving names after a change, reconnect it. If
 connection gets back the DNS its network offers. The **Websites won't load by name** check on the Troubleshooting page
 shows which servers each connection asks, and the VPN's.
 
+## "Simple Manager is not responding"
+
+**After moving a lot to the Trash, or during updates (0.10.0).** Fixed in 1.0.0. In 0.10.0 Simple Manager moved files
+to the Trash through GNOME's file services (GVFS). After a large cleanup (Rust `target` folders and npm or Cargo
+caches can hold a million files), GVFS's metadata service stays busy for minutes, and each call to it waited 25
+seconds, so the window froze. You may see `Error: Timeout was reached` in the journal (`journalctl --user -t simple-manager`),
+and the desktop icons can freeze for a while too. Since 1.0.0 Simple Manager moves files to the Trash itself, deletes
+caches and build folders instead of trashing them, and doesn't use GVFS in its main process. Wait for
+`gvfsd-metadata` to finish (it shows in System Monitor), or log out and back in.
+
+**The Trash couldn't be emptied (0.10.0).** Fixed in 1.0.0: a Trash of more than 50,000 files and folders was refused
+without a reason. **Empty the Trash…** now checks a Trash of any size first (up to 5 million entries), and names
+anything it leaves.
+
+If the window still stops responding, Simple Manager writes one line to the journal saying for how long and what it
+was doing: `journalctl --user -t simple-manager.desktop | grep blocked`. Please attach it to a report.
+
 ## Where to look
 
 | What | Where |
 |---|---|
 | Everything Simple Manager did, with results | **Activity & History** (export as CSV or JSON) |
-| The app's own messages | start it from a terminal: `"/opt/Simple Manager/simple-manager"` |
+| The app's own messages | `journalctl --user -t simple-manager.desktop -t simple-manager`, or start it from a terminal: `"/opt/Simple Manager/simple-manager"` |
 | Desktop widgets | `journalctl --user -u simple-manager-widgets` |
 | Package removals and updates | `journalctl -u packagekit` |
 | SELinux | `journalctl -t setroubleshoot`, or SELinux Alert Browser |

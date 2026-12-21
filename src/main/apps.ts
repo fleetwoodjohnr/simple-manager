@@ -2,6 +2,7 @@
 // Linux system packages are removed by PackageKit through the sidecar, after its simulated plan was shown; everything
 // else runs a fixed argv as the user. Nothing here runs as root (docs/PRIVILEGE_MODEL.md).
 import { app, shell } from 'electron'
+import { toTrash } from './trash'
 import { randomUUID } from 'node:crypto'
 import os from 'node:os'
 import path from 'node:path'
@@ -357,7 +358,7 @@ async function execute(p: Pending): Promise<RemovalResult | null> {
   }
   if (plan.how === 'trash') {
     try {
-      await shell.trashItem(a.path!)
+      await toTrash(a.path!)
       await appimage.moved(a.path!, null)
       return null
     } catch (e) {

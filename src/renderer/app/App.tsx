@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Search } from 'lucide-react'
+import { Loader2, Search } from 'lucide-react'
 import { TooltipProvider, Kbd, cx, formatShortcut } from '../ui'
 import { useApp, go, takeOpened } from './store'
 import { SECTIONS, sectionById } from './sections'
@@ -89,6 +89,13 @@ function TitleBar() {
 
 function Sidebar() {
   const section = useApp((s) => s.section)
+  const updating = useApp((s) => s.updating)
+  // Follows an update run while you're on other pages; Updates itself sets `updating` when one starts
+  useEffect(() => {
+    if (!updating || section === 'updates') return
+    const t = setInterval(() => void window.simpleManager.updatesRun().then((r) => !r || r.done ? useApp.setState({ updating: false }) : null), 3000)
+    return () => clearInterval(t)
+  }, [updating, section])
   return (
     <nav aria-label="Sections" className="flex w-[232px] shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-border bg-panel-2 p-2">
       {SECTIONS.map((s) => (
@@ -104,6 +111,12 @@ function Sidebar() {
         >
           <s.icon className="size-4 shrink-0" aria-hidden="true" />
           <span className="flex-1 truncate">{s.label}</span>
+          {s.id === 'updates' && updating && (
+            <>
+              <Loader2 className="size-3.5 shrink-0 animate-spin" aria-hidden="true" />
+              <span className="sr-only">(updating)</span>
+            </>
+          )}
           {!s.available && <span className="sr-only">(not available yet)</span>}
         </button>
       ))}

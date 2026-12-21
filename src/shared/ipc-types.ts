@@ -335,7 +335,8 @@ export interface CleanupItem {
 
 export interface CleanupRun {
   at: number
-  items: { name: string; path: string; class: CleanupClass; bytes: number; ok: boolean; message: string | null }[]
+  /** deleted: removed for good (a cache or build folder), not moved to the Trash */
+  items: { name: string; path: string; class: CleanupClass; bytes: number; ok: boolean; message: string | null; deleted?: boolean }[]
 }
 
 export interface DirView {
@@ -371,14 +372,24 @@ export interface StorageStatus {
   /** The last scan of another drive (Linux). */
   drive: StorageScan | null
   insights: { name: string; bytes: number; where: string[] }[]
-  /** Your Trash in your home folder; null where it isn't checked (Windows, macOS). bytes null: too many items to count. */
-  trash: { items: number; bytes: number | null; review?: string } | null
+  /** Your Trash in your home folder: its top-level items (null if it couldn't be read), and what the last emptying did.
+   * null where it isn't checked (Windows, macOS). */
+  trash: { items: number | null; result: string | null } | null
   runs: CleanupRun[]
   /** A /.snapshots folder (snapper): space held by snapshots isn't measured. */
   snapshots: boolean
   /** Cleanup suggestions and the duplicate finder: Linux only for now. */
   cleanupHere: boolean
-  progress: { kind: 'scan' | 'dups'; done: number; of: number } | null
+  /** A scan, the duplicate finder, a cleanup or the Trash, still running in main (it carries on when you leave). */
+  progress: { kind: 'scan' | 'dups' | 'clean' | 'trash-review' | 'trash-empty'; done: number; of: number; name?: string } | null
+}
+
+/** The Trash walked before emptying: what would be deleted, and what stays (name, why). */
+export interface TrashReview {
+  review: string
+  items: number
+  bytes: number
+  left: [string, string][]
 }
 
 export type Outcome = 'ok' | 'failed' | 'cancelled' | 'info'
@@ -657,6 +668,11 @@ export type DesktopChange =
   | { op: 'icon-add-app'; app: string }
   | { op: 'icon-add-own'; name: string; program: string; icon: string; terminal: boolean }
   | { op: 'icon-remove'; file: string }
+  /** Folder colours: `path` is a folder you chose in the folder picker, or one already listed */
+  | { op: 'folder-color'; path: string; color: string }
+  | { op: 'folder-reset' | 'folder-forget'; uri: string }
+  | { op: 'folder-locate'; uri: string; path: string }
+  | { op: 'folder-shortcut'; uri: string; on: boolean }
   /** accelerator '' clears it; with replace false a clash comes back in `clashes` and nothing changes. */
   | { op: 'shortcut'; schema: string; key: string; accelerator: string; replace?: boolean }
   | { op: 'shortcut-reset'; schema: string; key: string }
@@ -718,6 +734,9 @@ export interface DesktopIcons {
   icons: { file: string; name: string; picture: string | null; trusted: boolean }[]
   /** Desktop Icons NG, which shows them on GNOME: running, installed but off, or missing */
   ding: 'on' | 'off' | 'missing'
+  /** Folders given a colour (as in Files), and whether a shortcut to each is on the desktop; or why they couldn't be read */
+  folders: Checked<{ uri: string; path: string; name: string; color: string; exists: boolean; shortcut: boolean }[]>
+  presets: { name: string; color: string }[]
 }
 
 export interface WidgetField {
@@ -1159,6 +1178,13 @@ export interface UpdateResult {
   /** What is still offered afterwards: the check that the updates are installed. */
   list: Checked<UpdateList>
 }
+/** An update run, kept by the main process: it goes on when you leave Updates, which shows it when you come back. */
+export interface UpdateRun {
+  started: number
+  /** Every source has finished (the full list may still be being checked again). */
+  done: boolean
+  sources: { source: UpdateSource; title: string; names: string[]; state: 'waiting' | 'running' | 'done'; outcome: UpdateOutcome | null }[]
+}
 
 /** A Flatpak sandbox permission list; `revoked` entries are `!`-negated in the keyfile. */
 export interface PermList {
@@ -1471,7 +1497,7 @@ export interface SimpleManagerApi {
   replacedRemoveStudio(): Promise<Checked<string>>
   replacedRemoveFirewallFiles(): Promise<Checked<string>>
   /** The system's file dialog: a program for a launcher, or its picture. Null when cancelled. */
-  desktopPick(kind: 'program' | 'picture'): Promise<string | null>
+  desktopPick(kind: 'program' | 'picture' | 'folder'): Promise<string | null>
   desktopDingOn(): Promise<DesktopOutcome>
   desktopProfileExport(profile: string): Promise<DesktopOutcome>
   desktopProfileImport(): Promise<DesktopOutcome & { name?: string; dropped?: string[]; clamped?: string[] }>
@@ -1532,7 +1558,10 @@ export interface SimpleManagerApi {
   /** One of the last scan's largest files: open it, show it in its folder, or move it to the Trash. */
   storageLargest(op: 'open' | 'show' | 'trash', path: string): Promise<{ ok: true } | { ok: false; message: string }>
   /** Permanent: expectItems is the count you reviewed, refused if the Trash changed. */
-  storageEmptyTrash(review: string): Promise<{ ok: true; freed: number | null } | { ok: false; message: string }>
+  storageReviewTrash(): Promise<Checked<TrashReview>>
+  storageEmptyTrash(review: string): Promise<{ ok: true; message: string } | { ok: false; message: string }>
+  /** The running job's progress and the Trash's state: light, for following a job. */
+  storageProgress(): Promise<{ progress: StorageStatus['progress'] }>
   storageDuplicates(): Promise<{ ok: true; groups: DupGroupView[] } | { ok: false; message: string }>
   /** Moves one copy to the Trash after a byte-for-byte check against the copy you keep. */
   storageTrashCopy(req: { path: string; keep: string }): Promise<{ ok: true } | { ok: false; message: string }>
@@ -1578,6 +1607,8 @@ export interface SimpleManagerApi {
   updatesPlan(ids: string[]): Promise<Checked<UpdatePlan>>
   /** Runs a reviewed plan, one source at a time; a failure in one doesn't stop the others. Then checks again. */
   updatesApply(token: string): Promise<UpdateResult>
+  /** The update run going now, or the last one until `seen` (you've seen how it went). */
+  updatesRun(seen?: boolean): Promise<UpdateRun | null>
   /** Skips this version of an update (`skip: false` offers it again). */
   updatesSkip(id: string, skip: boolean): Promise<Checked<UpdateList>>
   updatesDetail(id: string): Promise<Checked<UpdateItem>>

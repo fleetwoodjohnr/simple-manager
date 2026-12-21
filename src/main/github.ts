@@ -5,7 +5,8 @@
 // after it matches GitHub's digest or the release's checksum list. Linux packages install through PackageKit (which
 // asks for an administrator password and refuses any package but the installed one, py/packagekit.py); AppImages are
 // replaced as the user.
-import { app, net, safeStorage, shell } from 'electron'
+import { app, net, safeStorage } from 'electron'
+import { toTrash } from './trash'
 import { createHash } from 'node:crypto'
 import { createReadStream, promises as fs } from 'node:fs'
 import path from 'node:path'
@@ -606,7 +607,7 @@ export async function install(steps: Step[]): Promise<string | null> {
         await fs.rename(tmp, s.dest)
         if ((await sha256Of(s.dest)) !== s.sha256) throw new Error(`${s.dest} isn’t the checked file.`)
         await (s.found.custom?.follow ?? follow)(s.found.app, s.dest, s.found.choice.tag)
-        if (s.dest !== old) await shell.trashItem(old)
+        if (s.dest !== old) await toTrash(old)
         await appimage.moved(old, s.dest)
       }
       cache.delete(s.found.repo) // the check that follows reads the releases again

@@ -7,9 +7,11 @@ interface AppState {
   paletteOpen: boolean
   /** A file Simple Manager was opened with, read for review: the install dialog takes it */
   opened: Checked<InstallPlan> | null
+  /** An update run is going on (Updates shows a spinner in the sidebar, which follows it). */
+  updating: boolean
 }
 
-export const useApp = create<AppState>(() => ({ section: 'overview', settings: DEFAULT_SETTINGS, paletteOpen: false, opened: null }))
+export const useApp = create<AppState>(() => ({ section: 'overview', settings: DEFAULT_SETTINGS, paletteOpen: false, opened: null, updating: false }))
 
 /** Files' "Open With": the file's install review, in Applications */
 export async function takeOpened() {

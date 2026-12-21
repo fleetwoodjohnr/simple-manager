@@ -5,7 +5,8 @@
 import { constants, promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { app, shell } from 'electron'
+import { app } from 'electron'
+import { toTrash } from './trash'
 import type { Checked, ReplacedApps } from '../shared/ipc-types'
 import * as activity from './activity'
 import * as apps from './apps'
@@ -25,7 +26,7 @@ const STUDIO_BUS = 'org.jrf.DesktopStudio.Shell'
 const CHOOSES_FOLDER = 3
 // What Simple Manager reads from Desktop Studio's folders; the rest (CLIVE, its Python and Ollama, Desktop Studio's own
 // copy of its code, old backups) is left behind and goes to the Trash with them.
-const KEEP = { config: ['config.json', 'desktop.json', 'desktop-icons.css', 'profiles'], data: ['state', 'reminders.json', 'todos.json'] }
+const KEEP = { config: ['config.json', 'desktop.json', 'desktop-icons.css', 'profiles'], data: ['state', 'reminders.json', 'todos.json', 'folder-colors.json', 'folder-icons'] }
 const MAX_FILE = 8 * 1024 * 1024
 const CSS_BEGIN = '/* Desktop Forge desktop-icon styles: begin */'
 const CSS_END = '/* Desktop Forge desktop-icon styles: end */'
@@ -97,7 +98,7 @@ export async function removeFirewallGuiFiles(): Promise<Checked<string>> {
   const st = await fs.lstat(folder).catch(() => null)
   if (!st) return { ok: true, value: 'Nothing was left.' }
   if (!st.isDirectory() || st.uid !== process.getuid?.()) return { ok: false, message: `${folder} isn’t a folder of yours, so it was left alone.` }
-  await shell.trashItem(folder)
+  await toTrash(folder)
   activity.record('settings', 'Moved Fedora Firewall GUI’s settings file to the Trash', 'ok', folder)
   return { ok: true, value: 'Its settings file is in the Trash.' }
 }
@@ -232,6 +233,12 @@ export async function removeDesktopStudio(): Promise<Checked<string>> {
       }
       if (!(await exists(path.join(desktopBase('data'), OWN_FOLDER)))) return fail('Your desktop data couldn’t be copied, so nothing of Desktop Studio was removed.')
     }
+    // Coloured folders show Desktop Studio's icon files, which go to the Trash below: each is pointed at the copy first
+    const studioData = path.join(desktopBase('data'), STUDIO_FOLDER)
+    if (await exists(studioData)) {
+      const r = await call('folders.repoint', { old: studioData, new: path.join(desktopBase('data'), OWN_FOLDER) }, 60_000).then(() => null, (e: Error) => e.message)
+      if (r) return fail(`Your folder colours couldn’t be carried over (${r}), so nothing of Desktop Studio was removed.`)
+    }
 
     // Its services: stopped and disabled; the unit files its own installer put in your home go to the Trash
     for (const u of await loadedUnits()) await runTool('systemctl', ['--user', 'disable', '--now', '--', `${u}.service`], { timeoutMs: 45000 })
@@ -250,7 +257,7 @@ export async function removeDesktopStudio(): Promise<Checked<string>> {
     for (const f of files) {
       const st = await fs.lstat(f)
       if (st.uid !== process.getuid?.()) continue
-      await shell.trashItem(f)
+      await toTrash(f)
     }
     await runTool('systemctl', ['--user', 'daemon-reload'], { timeoutMs: 15000 })
     activity.record('settings', label, 'ok', `Your desktop data is in Simple Manager’s folders. In the Trash: ${files.join(', ')}`.slice(0, 900))

@@ -1,5 +1,10 @@
 import { defineConfig } from '@playwright/test'
 
+// Every app the tests start (and every one they spawn) uses the display xvfb-run gives them: with the desktop's
+// WAYLAND_DISPLAY still set, Electron opens its windows on the real Wayland desktop instead.
+delete process.env.WAYLAND_DISPLAY
+process.env.XDG_SESSION_TYPE = 'x11'
+
 export default defineConfig({
   testDir: 'tests/e2e',
   timeout: 120_000,

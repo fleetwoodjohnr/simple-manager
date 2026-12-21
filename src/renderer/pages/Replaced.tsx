@@ -83,8 +83,8 @@ export function ReplacedCard() {
           <ul className="mt-1 list-disc space-y-1 pl-5 text-[12.5px] leading-relaxed text-text-2">
             {(ds.files.length > 0 || ds.services.length > 0) && (
               <li>
-                Its files in your home folder{ds.services.length > 0 && <> and its background services ({ds.services.join(', ')})</>}. Your widgets, profiles, to-dos and reminders
-                move into Simple Manager’s own folders first, and your desktop icons keep their look.
+                Its files in your home folder{ds.services.length > 0 && <> and its background services ({ds.services.join(', ')})</>}. Your widgets, profiles, to-dos, reminders and
+                folder colours move into Simple Manager’s own folders first, and your desktop icons and coloured folders keep their look.
               </li>
             )}
             {ds.package && <li>The app itself ({ds.package.name}), removed through the package manager.</li>}

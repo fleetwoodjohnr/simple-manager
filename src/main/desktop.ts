@@ -163,6 +163,15 @@ export function toCall(c: unknown): [method: string, params: Record<string, unkn
   if (r.op === 'icon-add-own' && str(r.name, 80) && str(r.program, 1024) && str(r.icon, 1024) && typeof r.terminal === 'boolean')
     return ['icons.add_launcher', { name: r.name, program: r.program, icon: r.icon, terminal: r.terminal }, 'Made a desktop icon for a program']
   if (r.op === 'icon-remove' && str(r.file, 255)) return ['icons.remove', { file: r.file }, 'Took an icon off the desktop']
+  // folder colours: a new folder only as chosen in the folder picker (folders.py checks the rest)
+  const uri = (v: unknown): v is string => str(v, 4096) && v.startsWith('file:///')
+  if (r.op === 'folder-color' && str(r.path, 4096) && (pickedFolders.has(r.path) || listedFolders.has(r.path)) && str(r.color, 7) && /^#[0-9a-fA-F]{6}$/.test(r.color))
+    return ['folders.apply', { path: r.path, color: r.color }, 'Coloured a folder']
+  if (r.op === 'folder-reset' && uri(r.uri)) return ['folders.reset', { uri: r.uri }, 'Reset a folder’s colour']
+  if (r.op === 'folder-forget' && uri(r.uri)) return ['folders.forget', { uri: r.uri }, 'Forgot a moved folder’s colour']
+  if (r.op === 'folder-locate' && uri(r.uri) && str(r.path, 4096) && pickedFolders.has(r.path)) return ['folders.relocate', { uri: r.uri, path: r.path }, 'Found a moved folder again']
+  if (r.op === 'folder-shortcut' && uri(r.uri) && typeof r.on === 'boolean')
+    return ['folders.shortcut', { uri: r.uri, on: r.on }, r.on ? 'Put a folder on the desktop' : 'Took a folder off the desktop']
   const replace = r.replace === true
   if (r.op === 'shortcut' && str(r.schema, 120) && str(r.key, 80) && str(r.accelerator, 80))
     return ['desktop.shortcut.set', { schema: r.schema, key: r.key, accelerator: r.accelerator, replace }, r.accelerator ? 'Changed a keyboard shortcut' : 'Cleared a keyboard shortcut']
@@ -229,6 +238,9 @@ export async function change(c: unknown): Promise<DesktopOutcome> {
 }
 
 const DING = 'ding@rastersoft.com'
+/** Folders chosen in the folder picker this session, and those already coloured: the only ones the page may colour. */
+export const pickedFolders = new Set<string>()
+const listedFolders = new Set<string>()
 const pictures = new Map<string, string | null>()
 /** A small PNG or SVG the sidecar found for an app (launchers.py icon_file) as a data: URL, read once. */
 async function picture(file: string | null): Promise<string | null> {
@@ -271,15 +283,23 @@ export async function icons(): Promise<Checked<DesktopIcons>> {
   if (reason) return { ok: false, message: reason }
   try {
     type Raw = { desktop: string; apps: { id: string; name: string; about: string; icon: string | null }[]; icons: { file: string; name: string; icon: string | null; trusted: boolean }[] }
-    const [raw, info] = await Promise.all([call<Raw>('icons.state', {}, 30_000), runTool('gnome-extensions', ['info', DING], { timeoutMs: 5000 })])
+    type Folders = { folders: Extract<DesktopIcons['folders'], { ok: true }>['value']; presets: DesktopIcons['presets'] }
+    const [raw, info, folders] = await Promise.all([
+      call<Raw>('icons.state', {}, 30_000),
+      runTool('gnome-extensions', ['info', DING], { timeoutMs: 5000 }),
+      call<Folders>('folders.state', {}, 30_000).catch((e: Error) => e)
+    ])
     const state = info?.code === 0 ? /State:\s*(\S+)/.exec(info.stdout)?.[1] : null
+    if (!(folders instanceof Error)) folders.folders.forEach((f) => listedFolders.add(f.path))
     return {
       ok: true,
       value: {
         desktop: raw.desktop,
         apps: await Promise.all(raw.apps.map(async ({ icon, ...a }) => ({ ...a, picture: await picture(icon) }))),
         icons: await Promise.all(raw.icons.map(async ({ icon, ...a }) => ({ ...a, picture: await picture(icon) }))),
-        ding: state === 'ACTIVE' ? 'on' : state ? 'off' : 'missing'
+        ding: state === 'ACTIVE' ? 'on' : state ? 'off' : 'missing',
+        folders: folders instanceof Error ? { ok: false, message: folders.message } : { ok: true, value: folders.folders },
+        presets: folders instanceof Error ? [] : folders.presets
       }
     }
   } catch (e) {

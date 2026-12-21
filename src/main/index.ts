@@ -1,3 +1,4 @@
+import './gio-local'
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, session, shell, type IpcMainInvokeEvent, type MenuItemConstructorOptions } from 'electron'
 import path from 'node:path'
 import { nativeImage } from 'electron'
@@ -221,11 +222,15 @@ function registerIpc() {
   handle('replaced:remove-firewall-files', () => replaced.removeFirewallGuiFiles())
   handle('desktop:ding-on', () => desktop.dingOn())
   handle('desktop:pick', async (_e, kind: unknown) => {
-    if (kind !== 'program' && kind !== 'picture') throw new Error('Invalid request')
+    if (kind !== 'program' && kind !== 'picture' && kind !== 'folder') throw new Error('Invalid request')
     const choice = await dialog.showOpenDialog(mainWindow!, kind === 'program'
       ? { title: 'Choose the program, script or AppImage the icon opens', properties: ['openFile'] }
-      : { title: 'Choose a picture for the icon', properties: ['openFile'], filters: [{ name: 'Pictures', extensions: ['png', 'svg', 'jpg', 'jpeg', 'xpm'] }] })
-    return choice.canceled ? null : choice.filePaths[0] ?? null
+      : kind === 'folder'
+        ? { title: 'Choose a folder to colour', properties: ['openDirectory'] }
+        : { title: 'Choose a picture for the icon', properties: ['openFile'], filters: [{ name: 'Pictures', extensions: ['png', 'svg', 'jpg', 'jpeg', 'xpm'] }] })
+    const file = choice.canceled ? null : choice.filePaths[0] ?? null
+    if (file && kind === 'folder') desktop.pickedFolders.add(file)
+    return file
   })
   handle('desktop:profile-export', async (_e, profile: unknown) => {
     if (typeof profile !== 'string' || !/^[a-z0-9-]{1,40}$/.test(profile)) throw new Error('Invalid request')
@@ -306,7 +311,9 @@ function registerIpc() {
   handle('storage:clean', (_e, req: unknown) => storage.clean(req))
   handle('storage:clean-stop', () => storage.stopClean())
   handle('storage:largest', (_e, req: unknown) => storage.largestAction(req))
+  handle('storage:review-trash', () => storage.reviewTrash())
   handle('storage:empty-trash', (_e, n: unknown) => storage.emptyTrash(n))
+  handle('storage:progress', () => ({ progress: storage.progress() }))
   handle('storage:duplicates', () => storage.findDuplicates())
   handle('storage:trash-copy', (_e, req: unknown) => storage.trashCopy(req))
   handle('malware:engine', () => malware.engine())
@@ -333,6 +340,7 @@ function registerIpc() {
   handle('updates:list', (_e, refresh: unknown, force: unknown) => updates.list(refresh === true, force === true))
   handle('updates:plan', (_e, ids: unknown) => updates.plan(ids))
   handle('updates:apply', (_e, token: unknown) => updates.apply(token))
+  handle('updates:run', (_e, seen: unknown) => updates.runNow(seen === true))
   handle('updates:skip', (_e, id: unknown, skip: unknown) => (typeof id === 'string' ? updates.skip(id, skip === true) : { ok: false as const, message: 'bad request' }))
   handle('updates:detail', (_e, id: unknown) => (typeof id === 'string' ? updates.detail(id) : { ok: false as const, message: 'bad request' }))
   handle('apps:flatpak-permissions', (_e, id: unknown, change: unknown) => (typeof id === 'string' ? apps.flatpakPermissions(id, change) : { ok: false as const, message: 'bad request' }))
@@ -380,6 +388,21 @@ function registerIpc() {
       /* platform without overlay support */
     }
   })
+}
+
+/** The window stops responding when this process is blocked: one line in the journal (stderr) when it was for more
+ * than two seconds, with what was running, to find the cause next time. */
+function watchLag() {
+  let last = Date.now()
+  setInterval(() => {
+    const blocked = Date.now() - last - 1000
+    last = Date.now()
+    if (blocked < 2000) return
+    const job = storage.progress()
+    const run = updates.runNow(false)
+    const doing = [job && `storage: ${job.kind}`, run && !run.done && 'an update run'].filter(Boolean)
+    console.warn(`Simple Manager was blocked for ${(blocked / 1000).toFixed(1)} s${doing.length ? ` during ${doing.join(', ')}` : ''}`)
+  }, 1000).unref()
 }
 
 // ---------- lifecycle ----------
@@ -431,6 +454,7 @@ if (task) {
     void automation.repoint().catch(() => undefined)
     void changes.revertLeftOver().catch(() => undefined)
     scheduleUpdateCheck(() => mainWindow)
+    watchLag()
     app.on('activate', async () => {
       if (!mainWindow) createWindow(await store.getSettings())
     })

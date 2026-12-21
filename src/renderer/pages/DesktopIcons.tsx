@@ -1,7 +1,8 @@
 // Desktop icons: put an installed app, or a program you chose, on the desktop, and take icons off again (to the Trash).
-// GNOME shows them through Desktop Icons NG; the launchers are written by the sidecar (py/launchers.py).
+// GNOME shows them through Desktop Icons NG; the launchers are written by the sidecar (py/launchers.py). Folder colours,
+// as in Desktop Studio, and shortcuts to those folders on the desktop: py/folders.py.
 import { useEffect, useState } from 'react'
-import { Loader2, Plus, Trash2 } from 'lucide-react'
+import { Folder, Loader2, Plus, Trash2 } from 'lucide-react'
 import type { DesktopChange, DesktopIcons, DesktopOutcome } from '../../shared/ipc-types'
 import { Btn, Card, Field, Modal, PageHeader, Switch, cx, inputCls } from '../ui'
 
@@ -21,6 +22,8 @@ export function DesktopIconsPage() {
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null)
   const [search, setSearch] = useState('')
   const [own, setOwn] = useState<{ name: string; program: string; icon: string; terminal: boolean } | null>(null)
+  /** The folder whose colour is being chosen: one just picked (`path`), or one listed */
+  const [colour, setColour] = useState<{ path: string; name: string; color: string } | null>(null)
 
   async function load() {
     const r = await window.simpleManager.desktopIcons()
@@ -55,6 +58,14 @@ export function DesktopIconsPage() {
   const onDesktop = new Set(data.icons.map((i) => i.file))
   const words = search.trim().toLowerCase()
   const apps = data.apps.filter((a) => !words || `${a.name} ${a.about}`.toLowerCase().includes(words))
+  const addFolder = async () => {
+    const path = await window.simpleManager.desktopPick('folder')
+    if (path) setColour({ path, name: path.split('/').pop() || path, color: data.presets[0]?.color ?? '#3584e4' })
+  }
+  const locate = async (uri: string, name: string) => {
+    const path = await window.simpleManager.desktopPick('folder')
+    if (path) await change({ op: 'folder-locate', uri, path }, `${name} found again.`)
+  }
   const pick = async (kind: 'program' | 'picture') => {
     const file = await window.simpleManager.desktopPick(kind)
     if (file && own) setOwn({ ...own, ...(kind === 'program' ? { program: file, name: own.name || file.split('/').pop()!.replace(/\.(AppImage|sh|py)$/i, '') } : { icon: file }) })
@@ -137,6 +148,104 @@ export function DesktopIconsPage() {
         )}
         <p className="mt-2 text-[12px] text-text-2">Saved in {data.desktop}. Removing one moves it to the Trash; the app itself stays installed.</p>
       </Card>
+      <Card
+        title="Folder colours"
+        className="mt-3"
+        actions={
+          <Btn size="sm" disabled={busy} onClick={() => void addFolder()}>
+            <Plus className="size-3.5" aria-hidden="true" /> Add a folder…
+          </Btn>
+        }
+      >
+        {!data.folders.ok ? (
+          <p role="alert" className="text-[13px]">{data.folders.message}</p>
+        ) : data.folders.value.length ? (
+          <ul aria-label="Coloured folders" className="space-y-1.5">
+            {data.folders.value.map((f) => (
+              <li key={f.uri} className="flex flex-wrap items-center gap-2 rounded-lg border border-border p-2">
+                <Folder className="size-7 shrink-0" style={{ color: f.color, fill: f.color }} aria-hidden="true" />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[13px]" title={f.path}>{f.name}</span>
+                  <span className="block truncate text-[11.5px] text-text-2">{f.exists ? f.path : `Not found at ${f.path}: moved or renamed?`}</span>
+                </span>
+                {f.exists ? (
+                  <>
+                    <Btn size="sm" disabled={busy} onClick={() => setColour({ path: f.path, name: f.name, color: f.color })}>
+                      Change colour
+                    </Btn>
+                    <Btn size="sm" disabled={busy} onClick={() => change({ op: 'folder-shortcut', uri: f.uri, on: !f.shortcut }, f.shortcut ? `${f.name} is off the desktop.` : `${f.name} is on the desktop.`)}>
+                      {f.shortcut ? 'Take off the desktop' : 'Put on the desktop'}
+                    </Btn>
+                    <Btn size="sm" aria-label={`Reset ${f.name}`} disabled={busy} onClick={() => change({ op: 'folder-reset', uri: f.uri }, `${f.name} has its usual icon again.`)}>
+                      Reset
+                    </Btn>
+                  </>
+                ) : (
+                  <>
+                    <Btn size="sm" disabled={busy} onClick={() => void locate(f.uri, f.name)}>
+                      Locate…
+                    </Btn>
+                    <Btn size="sm" aria-label={`Forget ${f.name}`} disabled={busy} onClick={() => change({ op: 'folder-forget', uri: f.uri }, `${f.name} is forgotten.`)}>
+                      Forget
+                    </Btn>
+                  </>
+                )}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-[13px] text-text-2">No coloured folders yet. Add a folder to give it a colour in Files and on the desktop.</p>
+        )}
+        <p className="mt-2 text-[12px] text-text-2">
+          The colour is the folder’s icon in Files (Reset puts the one it had back). A shortcut on the desktop is a link to the folder: taking it off leaves the folder as it is.
+        </p>
+      </Card>
+      <Modal
+        open={!!colour}
+        onOpenChange={(o) => !o && setColour(null)}
+        title={colour ? `A colour for ${colour.name}` : ''}
+        footer={
+          <>
+            <Btn onClick={() => setColour(null)}>Cancel</Btn>
+            <Btn
+              variant="primary"
+              disabled={busy}
+              onClick={async () => {
+                if (colour && (await change({ op: 'folder-color', path: colour.path, color: colour.color }, `${colour.name} is coloured.`))) setColour(null)
+              }}
+            >
+              Use this colour
+            </Btn>
+          </>
+        }
+      >
+        {colour && (
+          <div className="flex items-start gap-4">
+            <Folder className="size-16 shrink-0" style={{ color: colour.color, fill: colour.color }} aria-label="Preview" />
+            <div className="space-y-3">
+              <div role="radiogroup" aria-label="Colours" className="flex flex-wrap gap-1.5">
+                {data.presets.map((p) => (
+                  <button
+                    key={p.color}
+                    type="button"
+                    role="radio"
+                    aria-checked={colour.color.toLowerCase() === p.color}
+                    aria-label={p.name}
+                    title={p.name}
+                    onClick={() => setColour({ ...colour, color: p.color })}
+                    className={cx('size-7 rounded-full border-2', colour.color.toLowerCase() === p.color ? 'border-text' : 'border-transparent')}
+                    style={{ background: p.color }}
+                  />
+                ))}
+              </div>
+              <label className="flex items-center gap-2 text-[13px]">
+                Your own:
+                <input type="color" aria-label="Your own colour" value={colour.color} onChange={(e) => setColour({ ...colour, color: e.target.value })} />
+              </label>
+            </div>
+          </div>
+        )}
+      </Modal>
       <Modal
         open={!!own}
         onOpenChange={(o) => !o && setOwn(null)}
@@ -185,7 +294,7 @@ export function DesktopIconsPage() {
 export function DesktopIconsSection() {
   return (
     <div className="mx-auto max-w-[1050px]">
-      <PageHeader title="Desktop Icons" description="Put an app, or a program of your own, on the desktop. Click an app to add it; nothing is run when you do." />
+      <PageHeader title="Desktop Icons" description="Put an app, a program of your own or a folder on the desktop, and give folders a colour. Click an app to add it; nothing is run when you do." />
       {window.simpleManager.platform === 'linux' ? <DesktopIconsPage /> : <Card title="Not available here">Desktop icons are made for GNOME on Linux for now.</Card>}
     </div>
   )

@@ -1428,6 +1428,21 @@ for _name, _keys in (("state", ()), ("add_app", ("app",)), ("add_launcher", ("na
     method("icons." + _name)(lambda params, done, fn=_name, keys=_keys: _launchers(params, done, fn, *keys))
 
 
+def _folders(params, done, name, *keys):
+    """folders.py's functions (folder colours, folder shortcuts); what they refuse is said in words."""
+    import folders
+
+    try:
+        done(getattr(folders, name)(*[params[k] for k in keys]))
+    except (ValueError, KeyError, TypeError, OSError, GLib.Error) as exc:
+        done(error=Error("refused", str(exc) or "That could not be done."))
+
+
+for _name, _keys in (("state", ()), ("apply", ("path", "color")), ("reset", ("uri",)), ("forget", ("uri",)),
+                     ("relocate", ("uri", "path")), ("shortcut", ("uri", "on")), ("repoint", ("old", "new"))):
+    method("folders." + _name)(lambda params, done, fn=_name, keys=_keys: _folders(params, done, fn, *keys))
+
+
 def _widgets(params, done, name, *keys):
     """widgets.py's functions; what they refuse is said in words."""
     import widgets

@@ -7,12 +7,13 @@
 // Nothing is deleted outright: items go to the Trash (restorable from Files until it is emptied), each checked again
 // just before. Emptying the Trash is the one irreversible step, asked for separately. Every run is kept in a manifest.
 import { app, shell } from 'electron'
+import { toTrash } from './trash'
 import { runTool } from './exec'
 import { promises as fs, type Stats } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { Worker } from 'node:worker_threads'
-import type { CleanupItem, CleanupRun, DirView, DupGroupView, StorageStatus } from '../shared/ipc-types'
+import type { CleanupItem, CleanupRun, DirView, DupGroupView, StorageStatus, TrashReview } from '../shared/ipc-types'
 import * as activity from './activity'
 import { downloads as ownDownloads } from './github'
 import { type DupGroup, type ScanResult, sameBytes, stampOf, validCacheTag } from './storage-scan'
@@ -87,7 +88,11 @@ function inWorker<T>(data: unknown, kind: 'scan' | 'dups'): Promise<T> {
   })
 }
 
-export const progress = () => (running ? { kind: running.kind, ...running.progress } : null)
+/** A cleanup or the Trash, running on in main after you leave the page. */
+type Job = { kind: 'clean' | 'trash-review' | 'trash-empty'; done: number; of: number; name?: string }
+let cleanJob: Job | null = null
+let trashJob: Job | null = null
+export const progress = (): StorageStatus['progress'] => (running ? { kind: running.kind, ...running.progress } : cleanJob ? { ...cleanJob } : trashJob ? { ...trashJob } : null)
 export function stop(): void {
   running?.worker.postMessage('stop')
 }
@@ -246,7 +251,7 @@ async function found(): Promise<CleanupItem[]> {
   const found: CleanupItem[] = []
   for (const k of KNOWN) {
     const b = last.dirs[k.rel]?.alloc
-    if (b) found.push({ id: `cache:${k.key}`, class: 'regenerable', name: k.name, path: path.join(home(), k.rel), bytes: b, found: k.what, why: 'A cache: the program that made it makes it again when it needs it.', performance: k.performance, functionality: k.functionality, recovery: 'Moved to the Trash; the program starts a new one.', blockedBy: null, stamp: null })
+    if (b) found.push({ id: `cache:${k.key}`, class: 'regenerable', name: k.name, path: path.join(home(), k.rel), bytes: b, found: k.what, why: 'A cache: the program that made it makes it again when it needs it.', performance: k.performance, functionality: k.functionality, recovery: 'Deleted for good (not to the Trash); the program makes a new one when it needs it.', blockedBy: null, stamp: null })
   }
   const tagged: [string, number][] = []
   for (const [r, n] of Object.entries(last.dirs)) {
@@ -255,13 +260,13 @@ async function found(): Promise<CleanupItem[]> {
     if (!browser) continue
     if (procs === undefined) procs = await processNames()
     const open = procs && [...procs].some((p) => browser[2].test(p))
-    found.push({ id: `browser:${r}`, class: 'regenerable', name: `${browser[1]} cache (${path.basename(r)})`, path: path.join(home(), r), bytes: n.alloc, found: `Copies of web pages and files ${browser[1]} downloaded, kept to load sites faster.`, why: 'A cache: the browser fills it again as you browse. Your bookmarks, passwords, history and sign-ins are kept elsewhere and aren’t touched.', performance: 'Sites you visit load a little more slowly the first time again.', functionality: 'None.', recovery: 'Moved to the Trash; the browser starts a new one.', blockedBy: procs === null ? 'Could not verify that the browser is closed.' : open ? `${browser[1]} is open: close it first, so it isn’t using the cache while it’s moved.` : null, stamp: null })
+    found.push({ id: `browser:${r}`, class: 'regenerable', name: `${browser[1]} cache (${path.basename(r)})`, path: path.join(home(), r), bytes: n.alloc, found: `Copies of web pages and files ${browser[1]} downloaded, kept to load sites faster.`, why: 'A cache: the browser fills it again as you browse. Your bookmarks, passwords, history and sign-ins are kept elsewhere and aren’t touched.', performance: 'Sites you visit load a little more slowly the first time again.', functionality: 'None.', recovery: 'Deleted for good (not to the Trash); the browser starts a new one.', blockedBy: procs === null ? 'Could not verify that the browser is closed.' : open ? `${browser[1]} is open: close it first, so it isn’t using the cache while it’s moved.` : null, stamp: null })
   }
   // The outermost tagged folders, not overlapping anything listed already.
   const near = (a: string, b: string) => a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`)
   for (const [r, b] of tagged) {
     if (found.some((o) => near(rel(o.path), r)) || tagged.some(([t]) => t !== r && r.startsWith(`${t}/`))) continue
-    found.push({ id: `tag:${r}`, class: 'regenerable', name: r, path: path.join(home(), r), bytes: b, found: 'A folder its program marked as a cache (CACHEDIR.TAG), such as a project’s build output.', why: 'The program that made it declares it can be made again.', performance: 'The next build in that project takes longer.', functionality: 'Programs built into this folder stop working until you build them again.', recovery: 'Moved to the Trash.', blockedBy: null, stamp: null })
+    found.push({ id: `tag:${r}`, class: 'regenerable', name: r, path: path.join(home(), r), bytes: b, found: 'A folder its program marked as a cache (CACHEDIR.TAG), such as a project’s build output.', why: 'The program that made it declares it can be made again.', performance: 'The next build in that project takes longer.', functionality: 'Programs built into this folder stop working until you build them again.', recovery: 'Deleted for good (not to the Trash): build the project again to get it back.', blockedBy: null, stamp: null })
   }
   // The scan may be older than the last cleanup: list only folders still there.
   const there = await Promise.all(found.map((o) => fs.lstat(o.path).then((st) => st.isDirectory(), () => false)))
@@ -353,9 +358,13 @@ export async function clean(req: unknown): Promise<{ ok: true; run: CleanupRun }
 async function cleanList(list: { id: string; stamp: string | null }[]): Promise<{ ok: true; run: CleanupRun }> {
   const now = await items()
   const run: CleanupRun = { at: Date.now(), items: [] }
+  cleanJob = { kind: 'clean', done: 0, of: list.length }
   for (const want of list) {
     const it = now.find((i) => i.id === want.id)
-    const done = (ok: boolean, message: string | null) => run.items.push({ name: it?.name ?? want.id, path: it?.path ?? '', class: it?.class ?? 'review', bytes: ok ? (it?.bytes ?? 0) : 0, ok, message })
+    cleanJob = { kind: 'clean', done: run.items.length, of: list.length, name: it?.name }
+    // Caches and build output are made again by their program: deleted, not left to fill the Trash
+    const deletes = it?.class === 'regenerable'
+    const done = (ok: boolean, message: string | null) => run.items.push({ name: it?.name ?? want.id, path: it?.path ?? '', class: it?.class ?? 'review', bytes: ok ? (it?.bytes ?? 0) : 0, ok, message, ...(deletes ? { deleted: true } : {}) })
     if (stopping) {
       done(false, 'Stopped before it was moved.')
       continue
@@ -378,16 +387,69 @@ async function cleanList(list: { id: string; stamp: string | null }[]): Promise<
       continue
     }
     try {
-      await shell.trashItem(it.path)
-      done(true, null)
+      if (deletes) {
+        const r = await homeFiles(['delete', it.path])
+        if (r.ok) done(true, null)
+        else done(false, `Not deleted: ${r.reason}.`)
+      } else {
+        await toTrash(it.path)
+        done(true, null)
+      }
     } catch (e) {
       done(false, (e as Error).message)
     }
   }
+  cleanJob = null
   await keepRun(run)
-  const moved = run.items.filter((i) => i.ok)
-  activity.record('storage', stopping ? 'Clean up (stopped)' : 'Clean up', moved.length === run.items.length ? 'ok' : moved.length ? 'info' : 'failed', `${moved.length} of ${run.items.length} moved to the Trash (the space comes back when the Trash is emptied): ${run.items.map((i) => `${i.name}${i.ok ? '' : ` (not moved: ${i.message})`}`).join('; ')}`.slice(0, 2000))
+  const ok = run.items.filter((i) => i.ok)
+  activity.record('storage', stopping ? 'Clean up (stopped)' : 'Clean up', ok.length === run.items.length ? 'ok' : ok.length ? 'info' : 'failed', `${cleanSummary(run)}: ${run.items.map((i) => `${i.name}${i.ok ? (i.deleted ? ' (deleted)' : '') : ` (not done: ${i.message})`}`).join('; ')}`.slice(0, 2000))
   return { ok: true, run }
+}
+
+/** "3 moved to the Trash, 2 deleted for good of 6", as said in the activity log. */
+export function cleanSummary(run: CleanupRun): string {
+  const trashed = run.items.filter((i) => i.ok && !i.deleted).length
+  const deleted = run.items.filter((i) => i.ok && i.deleted).length
+  const parts = [trashed ? `${trashed} moved to the Trash (the space comes back when the Trash is emptied)` : '', deleted ? `${deleted} deleted for good (made again when needed)` : ''].filter(Boolean)
+  return `${parts.join(', ') || 'nothing done'}, of ${run.items.length}`
+}
+
+// ---------- Files in home, through py/home_trash.py ----------
+
+const REFUSED: Record<string, string> = {
+  'too-many': 'it holds more than 5 million files and folders',
+  mount: 'another drive is mounted inside it',
+  'not-yours': 'something in it isn’t yours',
+  changed: 'it changed while it was being read',
+  odd: 'something in it isn’t a file, folder or link',
+  deep: 'it’s nested too deep',
+  error: 'it couldn’t be read safely (a link where a folder should be, or no permission)'
+}
+
+/** home_trash.py in a fresh process, which never follows a link: its last line is the answer, the lines before are
+ * progress. No time limit worth the name: a build folder or a Trash can hold millions of files. */
+async function homeFiles(args: string[], opts: { input?: string; onProgress?: (o: Record<string, unknown>) => void } = {}): Promise<{ ok: true; value: Record<string, unknown> } | { ok: false; reason: string }> {
+  const script = path.join(app.isPackaged ? process.resourcesPath : app.getAppPath(), 'py', 'home_trash.py')
+  const onLine = opts.onProgress
+    ? (l: string) => {
+        try {
+          opts.onProgress!(JSON.parse(l))
+        } catch {
+          // not progress
+        }
+      }
+    : undefined
+  const r = await runTool('python3', ['-I', '-B', script, ...args], { timeoutMs: 6 * 60 * 60_000, maxBytes: 256 * 1024 * 1024, input: opts.input, onLine })
+  if (!r) return { ok: false, reason: 'python3 isn’t installed' }
+  let out: Record<string, unknown> | null = null
+  try {
+    out = JSON.parse(r.stdout.trim().split('\n').pop() ?? '')
+  } catch {
+    // no answer
+  }
+  if (r.code === 0 && out && !('refused' in out)) return { ok: true, value: out }
+  if (r.timedOut) return { ok: false, reason: 'it took more than six hours' }
+  return { ok: false, reason: REFUSED[String(out?.refused)] ?? REFUSED.error }
 }
 
 /** One of the largest files of the last home scan: open it, show it in its folder, or move it to the Trash. Only a
@@ -408,7 +470,7 @@ export async function largestAction(req: unknown): Promise<{ ok: true } | { ok: 
     return err ? { ok: false, message: err } : { ok: true }
   }
   try {
-    await shell.trashItem(f.path)
+    await toTrash(f.path)
   } catch (e) {
     return { ok: false, message: (e as Error).message }
   }
@@ -420,37 +482,69 @@ export async function largestAction(req: unknown): Promise<{ ok: true } | { ok: 
 
 // ---------- Trash ----------
 
-// No renderer-supplied paths. A fresh process reopens the home Trash without following links,
-// verifies the entire snapshot before removal and rechecks each entry under its parent descriptor.
-async function trashSnapshot(review?: string): Promise<StorageStatus['trash']> {
+// No renderer-supplied paths: home_trash.py opens the home Trash from home without following links. The page only
+// counts the top-level items (cheap); every entry is walked when you ask to empty it, with progress, and emptying
+// removes only the items still as reviewed (one changed or added since stays, named).
+
+const GB = 1024 ** 3
+const size = (n: number) => (n >= GB ? `${(n / GB).toFixed(1)} GB` : `${Math.round(n / 1024 ** 2)} MB`)
+
+/** The last review, kept here: the page gets its digest and summary, never the list itself. */
+let reviewed: { review: string; list: unknown[]; items: number; bytes: number; left: [string, string][] } | null = null
+/** What the last emptying did, until the next review. */
+let trashResult: string | null = null
+
+async function trashStatus(): Promise<StorageStatus['trash']> {
   if (process.platform !== 'linux') return null
-  const script = path.join(app.isPackaged ? process.resourcesPath : app.getAppPath(), 'py', 'home_trash.py')
-  const r = await runTool('python3', ['-I', '-B', script, ...(review ? [review] : [])], { timeoutMs: 60_000 })
-  if (r?.code !== 0) return null
+  if (trashJob) return { items: trashJob.of, result: null }
+  const r = await homeFiles(['count'])
+  if (!r.ok || !Number.isSafeInteger(r.value.items)) return { items: null, result: `The Trash couldn’t be checked: ${r.ok ? REFUSED.error : r.reason}.` }
+  return { items: r.value.items as number, result: trashResult }
+}
+
+const pairs = (x: unknown): [string, string][] => (Array.isArray(x) ? x.filter((p): p is [string, string] => Array.isArray(p) && typeof p[0] === 'string' && typeof p[1] === 'string') : [])
+
+export async function reviewTrash(): Promise<{ ok: true; value: TrashReview } | { ok: false; message: string }> {
+  if (process.platform !== 'linux') return { ok: false, message: 'The Trash is emptied here on Linux only.' }
+  if (trashJob) return { ok: false, message: 'The Trash is already being checked or emptied.' }
+  trashJob = { kind: 'trash-review', done: 0, of: 0 }
+  trashResult = null
+  reviewed = null
   try {
-    const result = JSON.parse(r.stdout)
-    return Number.isSafeInteger(result?.items) && result.items >= 0 && Number.isSafeInteger(result.bytes) ? result : null
-  } catch {
-    return null
+    const r = await homeFiles(['review'], { onProgress: (o) => typeof o.progress === 'number' && trashJob && (trashJob.done = o.progress) })
+    if (!r.ok) return { ok: false, message: `The Trash wasn’t checked: ${r.reason}.` }
+    const v = r.value
+    if (typeof v.review !== 'string' || !/^[0-9a-f]{64}$/.test(v.review) || !Array.isArray(v.list) || !Number.isSafeInteger(v.items) || !Number.isSafeInteger(v.bytes)) {
+      return { ok: false, message: `The Trash wasn’t checked: ${REFUSED.error}.` }
+    }
+    reviewed = { review: v.review, list: v.list, items: v.items as number, bytes: v.bytes as number, left: pairs(v.left) }
+    return { ok: true, value: { review: reviewed.review, items: reviewed.items, bytes: reviewed.bytes, left: reviewed.left.slice(0, 50) } }
+  } finally {
+    trashJob = null
   }
 }
 
-let emptying = false
-export async function emptyTrash(review: unknown): Promise<{ ok: true; freed: null } | { ok: false; message: string }> {
-  if (emptying || typeof review !== 'string' || !/^[0-9a-f]{64}$/.test(review)) {
+export async function emptyTrash(review: unknown): Promise<{ ok: true; message: string } | { ok: false; message: string }> {
+  if (trashJob || !reviewed || typeof review !== 'string' || review !== reviewed.review) {
     return { ok: false, message: 'Review the current Trash before emptying it.' }
   }
-  emptying = true
+  const lot = reviewed
+  reviewed = null
+  trashJob = { kind: 'trash-empty', done: 0, of: lot.items }
   try {
-    const result = await trashSnapshot(review)
-    if (result?.items !== 0) {
-      activity.record('storage', 'Empty the Trash', 'failed')
-      return { ok: false, message: 'The contents changed or could not be verified. Some items may already be gone. Review the Trash in Files.' }
+    const r = await homeFiles(['empty'], { input: JSON.stringify({ review: lot.review, list: lot.list }), onProgress: (o) => typeof o.removed === 'number' && trashJob && (trashJob.done = o.removed) })
+    if (!r.ok) {
+      trashResult = `The Trash wasn’t emptied: ${r.reason}. Nothing was deleted.`
+      activity.record('storage', 'Empty the Trash', 'failed', trashResult)
+      return { ok: false, message: trashResult }
     }
-    activity.record('storage', 'Empty the Trash', 'ok')
-    return { ok: true, freed: null }
+    const removed = Number(r.value.removed) || 0
+    const left = pairs(r.value.left)
+    trashResult = `${removed === lot.items ? `All ${removed} items` : `${removed} of ${lot.items} items`} deleted, ${size(Number(r.value.bytes) || 0)} freed.${left.length ? ` Left in the Trash: ${left.slice(0, 10).map(([n, why]) => `${n} (${why})`).join('; ')}${left.length > 10 ? ` and ${left.length - 10} more` : ''}.` : ''}`
+    activity.record('storage', 'Empty the Trash', left.length ? 'info' : 'ok', trashResult)
+    return { ok: true, message: trashResult }
   } finally {
-    emptying = false
+    trashJob = null
   }
 }
 
@@ -490,7 +584,7 @@ export async function trashCopy(req: unknown): Promise<{ ok: true } | { ok: fals
   }
   if (!(await sameBytes(r.path, r.keep))) return { ok: false, message: 'They’re no longer identical. Search again.' }
   try {
-    await shell.trashItem(r.path)
+    await toTrash(r.path)
   } catch (e) {
     return { ok: false, message: (e as Error).message }
   }
@@ -517,7 +611,7 @@ export async function status(): Promise<StorageStatus> {
     scan: last ? summary(last) : null,
     drive: drive ? summary(drive) : null,
     insights,
-    trash: await trashSnapshot(),
+    trash: await trashStatus(),
     runs: (await runs()).slice(0, 10),
     snapshots: process.platform === 'linux' ? await fs.access('/.snapshots').then(() => true, () => false) : false,
     cleanupHere: process.platform === 'linux',

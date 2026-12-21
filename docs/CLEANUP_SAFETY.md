@@ -5,17 +5,33 @@ This document describes what it does and how that is tested. The code is in `src
 `src/main/storage-scan.ts` (the scanner); the tests are `tests/unit/storage.test.ts`,
 `tests/unit/storage-scan.test.ts` and the `storage:` test in `tests/e2e/smoke.spec.ts`.
 
-## Nothing is deleted outright
+## Your files go to the Trash; caches are deleted
 
-- Every cleanup moves items to the Trash with Electron's `shell.trashItem`, the desktop's own Trash. You can restore
-  them from Files until the Trash is emptied.
+- Your own files (installers, old downloads, duplicates, large files) are moved to the Trash. You can restore them
+  from Files until the Trash is emptied. On Linux Simple Manager moves them itself, as the freedesktop Trash
+  specification says (`src/main/trash.ts`: the `.trashinfo` written first, with a unique name, then one rename into
+  `~/.local/share/Trash/files`). It doesn't go through GNOME's file services (GVFS) for this: in 0.10.0 they stalled
+  for 25 seconds per call after a large cleanup, and the window stopped responding. An item on another filesystem
+  goes through Electron's `shell.trashItem`, as before.
+- Caches and build folders (the Regenerable class below) are deleted after the same review, not moved to the Trash:
+  their programs make them again, and a few Rust `target` folders can hold a million files that would only fill the
+  Trash. The review says which items are deleted and which go to the Trash; results and the activity log say
+  "deleted for good (made again when needed)". The deletion runs in `py/home_trash.py` (`delete`): it opens each folder
+  from your home folder down without following links, stays on the same filesystem, and refuses a folder with a mount
+  point inside it.
 - Moving something to the Trash frees no space. The page, the result message and the activity log all say so:
   "moved to the Trash", never "freed".
-- Emptying the home Trash is permanent and requires a separate confirmation. The Linux helper hashes a snapshot of names, identities, modes, timestamps, sizes and corresponding trashinfo entries. A changed snapshot invalidates the confirmation even if the item count is unchanged. File contents are not hashed.
-- The helper opens directories relative to parent descriptors without following links. It checks mount IDs in procfs, ownership and per-entry identity, rejects special files, limits the walk to 50,000 entries and 100 nested levels, and leaves unrelated metadata and expunged items alone. An unreadable tree disables the button. Review it in Files.
+- Emptying the home Trash is permanent and requires a separate confirmation. **Empty the Trash…** first checks every
+  file in it, in the background (you can leave the page), and hashes as it goes: names, identities, modes, timestamps,
+  sizes and the `.trashinfo` entries. Emptying walks each item again and must reach the same hash; an item that
+  changed since the review stays, and the result names it and why. File contents are not hashed.
+- The helper opens directories relative to parent descriptors without following links. It checks mount IDs in procfs,
+  ownership and per-entry identity, rejects special files, limits the walk to 5 million entries and 200 nested
+  levels, and leaves unrelated metadata and expunged items alone. An item it can't check stays in the Trash, with the
+  reason; the rest is emptied.
 - Concurrent edits or an interruption during removal can leave some items already deleted. The final name check and unlink are separate operations. This cannot guarantee protection against another process acting with your user privileges. Storage figures are estimates of allocated bytes. No measured reclaim amount is reported.
 - Every cleanup is recorded in a manifest (`cleanup-history.json`, the last 50 runs, shown as Cleanup history) and in
-  the activity log. Each entry records what was chosen, its path, its class, its size, and whether it was moved or why
+  the activity log. Each entry records what was chosen, its path, its class, its size, and whether it was moved (or deleted) or why
   it wasn't.
 
 ## The four classes (spec §19)
@@ -23,7 +39,7 @@ This document describes what it does and how that is tested. The code is in `src
 | Class | What is in it | Why it is safe |
 |---|---|---|
 | Verified safe | Only Simple Manager's own leftover downloads (`<userData>/downloads`) older than a day. | Simple Manager deletes these itself after installing, or after 15 minutes unused. A leftover means it was closed in between. |
-| Regenerable | A fixed list of caches: thumbnails, Mesa and NVIDIA shader caches, and the download caches of pip, npm, Yarn and Cargo, plus Go's build cache. Also browser caches (Firefox `cache2`; Chrome, Chromium, Brave and Edge `Cache`, `Code Cache` and `GPUCache`), and folders their program marked as a cache with a valid `CACHEDIR.TAG`. | Their programs make them again when needed. Each item says what it costs: slower first loads, or a slower next build. |
+| Regenerable | A fixed list of caches: thumbnails, Mesa and NVIDIA shader caches, and the download caches of pip, npm, Yarn and Cargo, plus Go's build cache. Also browser caches (Firefox `cache2`; Chrome, Chromium, Brave and Edge `Cache`, `Code Cache` and `GPUCache`), and folders their program marked as a cache with a valid `CACHEDIR.TAG`. Deleted, not moved to the Trash. | Their programs make them again when needed. Each item says what it costs: slower first loads, or a slower next build. |
 | Requires review | Files in the top level of your Downloads folder that are installers or disk images (`.rpm .deb .iso .exe .msi .dmg .pkg .flatpakref .run`), or that haven't changed for 90 days. | Never chosen for you. Only you know whether you still need them. |
 | Protected | Everything else: documents, settings, app data, keyrings, the system. | Never listed. |
 
@@ -65,7 +81,8 @@ The page sends only item ids, plus, for files, the identity you reviewed. It nev
    - its real path equals home's real path joined with the item's place (home may itself sit behind a link, as on
      Fedora Atomic).
 
-   A tagged cache must still carry its valid marker. Directory identity alone cannot detect every nested edit. Review contents before moving a folder to the Trash.
+   A tagged cache must still carry its valid marker. Directory identity alone cannot detect every nested edit: a file
+   you put inside a cache folder after the scan is deleted with it.
 
 A symbolic link swapped in on the way after the scan is caught by step 4. The unit tests rename a project folder,
 put a link in its place, and check that the move is refused and the target untouched.

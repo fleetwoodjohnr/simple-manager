@@ -2,7 +2,7 @@
 // Flatpak, and Homebrew (macOS, experimental). The same path as removals: list → plan (bound to a token, 15 minutes,
 // used once) → run one source at a time → check again, which is what decides whether each update is installed.
 import { randomUUID } from 'node:crypto'
-import type { Checked, UpdateItem, UpdateList, UpdateOutcome, UpdatePlan, UpdatePlanGroup, UpdatePlanPackage, UpdateResult, UpdateSource } from '../shared/ipc-types'
+import type { Checked, UpdateItem, UpdateList, UpdateOutcome, UpdatePlan, UpdatePlanGroup, UpdatePlanPackage, UpdateResult, UpdateRun, UpdateSource } from '../shared/ipc-types'
 import * as activity from './activity'
 import * as devtools from './devtools'
 import { inventory, safeArg } from './apps'
@@ -226,7 +226,9 @@ export function list(refresh = false, force = refresh): Promise<Checked<UpdateLi
   return listing
 }
 
-async function check(force: boolean, refresh: boolean): Promise<Checked<UpdateList>> {
+/** Every source, or only those given (after an update: just the ones that ran, which is quicker). */
+async function check(force: boolean, refresh: boolean, only?: ReadonlySet<UpdateSource>): Promise<Checked<UpdateList>> {
+  const want = (s: UpdateSource) => !only || only.has(s)
   const items: UpdateItem[] = []
   const problems: string[] = []
   const checked: string[] = []
@@ -234,7 +236,7 @@ async function check(force: boolean, refresh: boolean): Promise<Checked<UpdateLi
   const byHand: UpdateList['byHand'] = []
   if (process.platform === 'linux') {
     const [pk, fp] = await Promise.all([
-      call<{ updates: unknown; refresh_problem: string | null }>('packages.updates', { force }, 10 * 60_000).then(
+      !want('packagekit') ? [] : call<{ updates: unknown; refresh_problem: string | null }>('packages.updates', { force }, 10 * 60_000).then(
         (r) => {
           if (r.refresh_problem) problems.push(`System packages: ${r.refresh_problem}`)
           checked.push('system packages')
@@ -245,13 +247,13 @@ async function check(force: boolean, refresh: boolean): Promise<Checked<UpdateLi
           return []
         }
       ),
-      flatpakItems()
+      want('flatpak') ? flatpakItems() : { items: [], problems: [], checked: false }
     ])
     items.push(...pk, ...fp.items)
     problems.push(...fp.problems)
     if (fp.checked) checked.push('Flatpak')
     notChecked.push('Snaps', 'AppImages and apps installed by hand that aren’t GitHub apps')
-  } else if (process.platform === 'darwin') {
+  } else if (process.platform === 'darwin' && want('brew')) {
     const brew = systemTool('brew')
     if (brew) {
       const r = await run(brew, ['outdated', '--json=v2'], { timeoutMs: 180_000 })
@@ -261,7 +263,7 @@ async function check(force: boolean, refresh: boolean): Promise<Checked<UpdateLi
       } else problems.push(`Homebrew: ${(r.stderr || r.stdout).trim().split('\n').pop()}`)
     }
     notChecked.push('App Store apps', 'apps installed by hand', 'macOS itself')
-  } else if (process.platform === 'win32') {
+  } else if (process.platform === 'win32' && want('winget')) {
     const winget = anyTool('winget')
     if (winget) {
       const r = await run(winget.path, ['upgrade', '--source', 'winget', '--disable-interactivity'], { timeoutMs: 180_000 })
@@ -274,24 +276,30 @@ async function check(force: boolean, refresh: boolean): Promise<Checked<UpdateLi
       } else problems.push(`winget: ${(r.stderr || r.stdout).trim().split('\n').pop()}`)
     }
     notChecked.push('apps from installers winget doesn’t know', 'Microsoft Store apps', 'Windows itself')
-  } else notChecked.push('apps installed by hand')
+  } else if (!only) notChecked.push('apps installed by hand')
   // GitHub apps need the installed versions: a fresh scan when checking again (after an update, too)
-  const inv = await inventory(refresh)
-  if (inv.ok) {
-    const gh = await github.items(inv.value.apps, force) // only when you ask: a recheck after updating uses the cache
-    items.push(...gh.items)
-    problems.push(...gh.problems)
-    checked.push('GitHub and Simple Suite apps')
-    const dt = await devtools.check(inv.value.apps)
-    items.push(...dt.items)
-    problems.push(...dt.problems)
-    checked.push('developer tools (cargo, pipx, npm)')
-    const cs = await custom.items(inv.value.apps)
-    items.push(...cs.items)
-    problems.push(...cs.problems)
-    byHand.push(...cs.byHand)
-    if (cs.count) checked.push('apps with their own update sources')
-  } else problems.push(`GitHub apps: ${inv.message}`)
+  const inv = want('github') || want('tools') || want('custom') ? await inventory(refresh) : null
+  if (inv?.ok) {
+    if (want('github')) {
+      const gh = await github.items(inv.value.apps, force) // only when you ask: a recheck after updating uses the cache
+      items.push(...gh.items)
+      problems.push(...gh.problems)
+      checked.push('GitHub and Simple Suite apps')
+    }
+    if (want('tools')) {
+      const dt = await devtools.check(inv.value.apps)
+      items.push(...dt.items)
+      problems.push(...dt.problems)
+      checked.push('developer tools (cargo, pipx, npm)')
+    }
+    if (want('custom')) {
+      const cs = await custom.items(inv.value.apps)
+      items.push(...cs.items)
+      problems.push(...cs.problems)
+      byHand.push(...cs.byHand)
+      if (cs.count) checked.push('apps with their own update sources')
+    }
+  } else if (inv) problems.push(`GitHub apps: ${inv.message}`)
   const skipped = new Set((await getSettings()).skippedUpdates)
   for (const i of items) i.skipped = skipped.has(`${i.key}@${i.available}`)
   return { ok: true, value: { items, problems, checked, notChecked, byHand, checkedAt: Date.now() } }
@@ -477,41 +485,63 @@ async function execute(r: Run): Promise<UpdateOutcome | null> {
 }
 
 let applying = false
+/** The run going now, or the last one until you've seen it: Updates reads it when you come back to it. */
+let current: UpdateRun | null = null
+export function runNow(seen: boolean): UpdateRun | null {
+  if (seen && current?.done) current = null
+  return current
+}
+
 /** One install run at a time, yours or an automatic one: they would compete for the same package manager locks. */
 export async function apply(token: unknown): Promise<UpdateResult> {
   if (applying) return { outcomes: [], list: { ok: false, message: 'Other updates are being installed (perhaps automatic ones). Review again when they finish.' } }
   applying = true
+  let outcomes: UpdateOutcome[] | string
   try {
-    return await applyNow(token)
+    outcomes = await applyNow(token)
   } finally {
     applying = false
+    if (current) current.done = true
   }
+  if (typeof outcomes === 'string') return { outcomes: [], list: { ok: false, message: outcomes } }
+  // The whole list again, after each source has been checked and recorded: you may be elsewhere by then
+  listing = check(false, false)
+  return { outcomes, list: await listing }
 }
 
-async function applyNow(token: unknown): Promise<UpdateResult> {
+async function applyNow(token: unknown): Promise<UpdateOutcome[] | string> {
   const p = typeof token === 'string' ? pending.get(token) : undefined
   if (typeof token === 'string') pending.delete(token)
-  if (!p || p.expires < Date.now()) return { outcomes: [], list: { ok: false, message: 'That review has expired. Review the updates again.' } }
-  const failed = new Map<Run, UpdateOutcome>()
-  for (const r of p.runs) {
+  if (!p || p.expires < Date.now()) return 'That review has expired. Review the updates again.'
+  const run: UpdateRun = { started: Date.now(), done: false, sources: p.runs.map((r) => ({ source: r.group.source, title: r.group.title, names: r.items.map((i) => i.name), state: 'waiting', outcome: null })) }
+  current = run
+  const outcomes: UpdateOutcome[] = []
+  for (const [n, r] of p.runs.entries()) {
     // One source at a time: they would otherwise compete for the same package manager locks.
-    const out = r.group.blocked.length ? { source: r.group.source, title: r.group.title, outcome: 'blocked' as const, message: r.group.blocked.join(' ') } : await execute(r)
-    if (out) failed.set(r, out)
-  }
-  const after = await list(true, false)
-  const still = new Set(after.ok ? after.value.items.map((i) => i.id) : [])
-  const outcomes = p.runs.map((r): UpdateOutcome => {
-    const left = r.items.filter((i) => still.has(i.id))
-    const f = failed.get(r)
-    let o: UpdateOutcome
-    if (!after.ok) o = f ?? { source: r.group.source, title: r.group.title, outcome: 'failed', message: `It finished, but Simple Manager could not check the result: ${after.message}` }
-    // A failure the run reported stands: an update missing from the new list isn't proof it was installed
-    else if (f) o = left.length > 0 && left.length < r.items.length ? { ...f, outcome: 'partly', message: `Still offered: ${left.map((i) => i.name).join(', ')}. ${f.message}` } : f
-    else if (left.length === 0) o = { source: r.group.source, title: r.group.title, outcome: 'updated', message: `${r.items.length === 1 ? r.items[0].name : `${r.items.length} updates`}: installed.` }
-    else if (left.length < r.items.length) o = { source: r.group.source, title: r.group.title, outcome: 'partly', message: `Still offered: ${left.map((i) => i.name).join(', ')}.` }
-    else o = { source: r.group.source, title: r.group.title, outcome: 'failed', message: 'It finished, but these updates are still offered.' }
+    const step = run.sources[n]
+    step.state = 'running'
+    const f = r.group.blocked.length ? { source: r.group.source, title: r.group.title, outcome: 'blocked' as const, message: r.group.blocked.join(' ') } : await execute(r)
+    // Checked at once, this source only, and recorded: a run cut short still says what it did
+    const after = f?.outcome === 'blocked' ? null : await check(false, true, new Set([r.group.source]))
+    const o = verdict(r, f, after)
     activity.record('updates', o.outcome === 'updated' ? `Updated ${r.group.title}: ${r.items.map((i) => i.name).join(', ')}` : `Update ${r.group.title}`, o.outcome === 'updated' ? 'ok' : o.outcome === 'cancelled' ? 'cancelled' : 'failed', o.message)
-    return o
-  })
-  return { outcomes, list: after }
+    outcomes.push(o)
+    step.state = 'done'
+    step.outcome = o
+  }
+  return outcomes
+}
+
+/** What became of one source: its own failure stands (an update missing from the new list isn't proof it was
+ * installed); otherwise what is still offered says. */
+function verdict(r: Run, f: UpdateOutcome | null, after: Checked<UpdateList> | null): UpdateOutcome {
+  const base = { source: r.group.source, title: r.group.title }
+  if (!after) return f ?? { ...base, outcome: 'failed', message: 'It didn’t run.' }
+  if (!after.ok) return f ?? { ...base, outcome: 'failed', message: `It finished, but Simple Manager could not check the result: ${after.message}` }
+  const still = new Set(after.value.items.map((i) => i.id))
+  const left = r.items.filter((i) => still.has(i.id))
+  if (f) return left.length > 0 && left.length < r.items.length ? { ...f, outcome: 'partly', message: `Still offered: ${left.map((i) => i.name).join(', ')}. ${f.message}` } : f
+  if (left.length === 0) return { ...base, outcome: 'updated', message: `${r.items.length === 1 ? r.items[0].name : `${r.items.length} updates`}: installed.` }
+  if (left.length < r.items.length) return { ...base, outcome: 'partly', message: `Still offered: ${left.map((i) => i.name).join(', ')}.` }
+  return { ...base, outcome: 'failed', message: 'It finished, but these updates are still offered.' }
 }

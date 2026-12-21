@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ExternalLink, FlaskConical, Loader2, RefreshCw } from 'lucide-react'
-import type { PermCategory, UpdateItem, UpdateList, UpdatePlan, UpdateResult, UpdateSource } from '../../shared/ipc-types'
+import type { PermCategory, UpdateItem, UpdateList, UpdatePlan, UpdateRun, UpdateSource } from '../../shared/ipc-types'
 import { permLabel } from './Applications'
 import { CustomSourcesDialog } from './CustomSources'
 import { GithubAppsDialog } from './GithubApps'
@@ -28,6 +28,7 @@ export function UpdatesPage() {
   const [planning, setPlanning] = useState(false)
   const [githubOpen, setGithubOpen] = useState(false)
   const [customOpen, setCustomOpen] = useState(false)
+  const [run, setRun] = useState<UpdateRun | null>(null)
 
   const load = async (refresh: boolean, force = refresh) => {
     setBusy(true)
@@ -40,6 +41,44 @@ export function UpdatesPage() {
     } else setError(r.message)
   }
   useEffect(() => void load(false), [])
+
+  // An update run lives in the main process: it goes on when you leave this page, and is shown when you come back
+  const running = !!run && !run.done
+  useEffect(() => {
+    let live = true
+    const read = async () => {
+      const r = await window.simpleManager.updatesRun()
+      if (!live) return
+      setRun(r)
+      if (r?.done) {
+        useApp.setState({ updating: false })
+        setChosen(new Set())
+        void load(false) // the full list, checked again once every source finished
+      } else if (r) useApp.setState({ updating: true })
+    }
+    void read()
+    if (!running) return () => void (live = false)
+    const t = setInterval(() => void read(), 1500)
+    return () => {
+      live = false
+      clearInterval(t)
+    }
+  }, [running])
+  const update = (p: UpdatePlan) => {
+    setRun({ started: Date.now(), done: false, sources: p.groups.map((g) => ({ source: g.source, title: g.title, names: g.packages.map((x) => x.name), state: 'waiting', outcome: null })) })
+    useApp.setState({ updating: true })
+    void window.simpleManager.updatesApply(p.token).then((r) => {
+      if (!r.outcomes.length && !r.list.ok) {
+        setError(r.list.message)
+        setRun(null)
+        useApp.setState({ updating: false })
+      }
+    })
+  }
+  const seen = () => {
+    setRun(null)
+    void window.simpleManager.updatesRun(true)
+  }
 
   const shown = useMemo(
     () =>
@@ -87,6 +126,7 @@ export function UpdatesPage() {
           {error}
         </p>
       )}
+      {run && !plan && <RunCard run={run} onDone={seen} />}
       {!list && !error && (
         <p role="status" className="flex items-center gap-2 text-[13px] text-text-2">
           <Loader2 className="size-4 animate-spin" /> Checking for updates… this can take a minute.
@@ -189,12 +229,11 @@ export function UpdatesPage() {
       {plan && (
         <UpdateDialog
           plan={plan}
-          onClose={(after) => {
+          run={run}
+          onUpdate={() => update(plan)}
+          onClose={() => {
             setPlan(null)
-            if (after?.list.ok) {
-              setList(after.list.value)
-              setChosen(new Set())
-            }
+            if (run?.done) seen()
           }}
         />
       )}
@@ -314,35 +353,57 @@ function UpdateDetails({ u: listed, onSkip }: { u: UpdateItem; onSkip: (l: Updat
 const ACTION = { update: 'update', install: 'install', remove: 'remove' }
 const OUTCOME = { updated: 'Installed', partly: 'Partly installed', 'not-updated': 'Not updated', cancelled: 'Cancelled', failed: 'Failed', blocked: 'Not run' }
 
-function UpdateDialog({ plan, onClose }: { plan: UpdatePlan; onClose: (after: UpdateResult | null) => void }) {
-  const [running, setRunning] = useState(false)
-  const [result, setResult] = useState<UpdateResult | null>(null)
+/** The run going on (or the last one, until you say you've seen it), shown on the page when its dialog is closed. */
+function RunCard({ run, onDone }: { run: UpdateRun; onDone: () => void }) {
+  return (
+    <section aria-label={run.done ? 'Last update run' : 'Updates being installed'} className="mb-3 rounded-lg border border-border bg-panel p-3 text-[13px]">
+      <div className="flex items-center gap-2">
+        {!run.done && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}
+        <p role="status" className="flex-1 font-medium">
+          {run.done ? 'Updates finished.' : 'Installing updates. It keeps going if you leave this page; your system may ask for your password.'}
+        </p>
+        {run.done && <Btn onClick={onDone}>Done</Btn>}
+      </div>
+      <ul className="mt-2 space-y-1">
+        {run.sources.map((s) => (
+          <li key={s.source}>
+            <span className="font-medium">{s.title}</span>{' '}
+            {s.outcome ? (
+              <span className={s.outcome.outcome === 'updated' ? 'text-[var(--st-good)]' : 'text-[var(--st-bad)]'}>
+                {OUTCOME[s.outcome.outcome]}: {s.outcome.message}
+              </span>
+            ) : (
+              <span className="text-text-2">{s.state === 'running' ? `updating ${s.names.length === 1 ? s.names[0] : `${s.names.length} updates`}…` : 'waiting'}</span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+function UpdateDialog({ plan, run, onUpdate, onClose }: { plan: UpdatePlan; run: UpdateRun | null; onUpdate: () => void; onClose: () => void }) {
+  const running = !!run && !run.done
   const runnable = plan.groups.filter((g) => g.blocked.length === 0)
-  const go = async () => {
-    setRunning(true)
-    setResult(await window.simpleManager.updatesApply(plan.token))
-    setRunning(false)
-  }
   return (
     <Modal
       open
-      onOpenChange={(o) => !o && !running && onClose(result)}
+      onOpenChange={(o) => !o && onClose()}
       title="Review updates"
       description="Each source runs on its own, one after another. If one fails, the others still run."
       width={560}
       footer={
-        result ? (
-          <Btn variant="primary" onClick={() => onClose(result)}>
+        run ? (
+          <Btn variant={run.done ? 'primary' : 'ghost'} onClick={onClose}>
             Close
           </Btn>
         ) : (
           <>
-            <Btn variant="ghost" disabled={running} onClick={() => onClose(null)}>
+            <Btn variant="ghost" onClick={onClose}>
               Cancel
             </Btn>
-            <Btn variant="primary" disabled={running || runnable.length === 0} onClick={() => void go()}>
-              {running && <Loader2 className="size-3.5 animate-spin" />}
-              {running ? 'Updating…' : 'Update'}
+            <Btn variant="primary" disabled={runnable.length === 0} onClick={onUpdate}>
+              Update
             </Btn>
           </>
         )
@@ -350,7 +411,7 @@ function UpdateDialog({ plan, onClose }: { plan: UpdatePlan; onClose: (after: Up
     >
       <div className="max-h-[52vh] space-y-4 overflow-auto px-6 pb-2 text-[12.5px]">
         {plan.groups.map((g) => {
-          const outcome = result?.outcomes.find((o) => o.source === g.source)
+          const outcome = run?.sources.find((s) => s.source === g.source)?.outcome
           return (
             <section key={g.source} aria-label={g.title}>
               <h3 className="font-medium">
@@ -402,7 +463,12 @@ function UpdateDialog({ plan, onClose }: { plan: UpdatePlan; onClose: (after: Up
             </section>
           )
         })}
-        {running && <p role="status">Updating. Keep Simple Manager open; your system may ask for your password. If another program is installing updates (dnf-automatic or Software), this waits for it to finish, up to ten minutes.</p>}
+        {running && (
+          <p role="status" className="flex items-center gap-2">
+            <Loader2 className="size-3.5 shrink-0 animate-spin" aria-hidden="true" />
+            Updating. You can close this and use the rest of Simple Manager: it keeps going, and Updates shows how it went. Your system may ask for your password. If another program is installing updates (dnf-automatic or Software), this waits for it, up to ten minutes.
+          </p>
+        )}
       </div>
     </Modal>
   )

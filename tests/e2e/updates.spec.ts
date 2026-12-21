@@ -137,7 +137,7 @@ test('flatpak update: review, update, confirm by checking again (throwaway home,
     expect(flatpak('remote-ls', '--updates', '--user', '--columns=application')).not.toContain('org.smtest.SmUpdateTest')
     expect(flatpak('remote-ls', '--updates', '--user', '--columns=application')).toContain('org.smtest.SmUnsignedTest') // never touched
     await dialog.getByRole('button', { name: 'Close' }).last().click()
-    await expect(mine).toHaveCount(0)
+    await expect(mine).toHaveCount(0, { timeout: 300_000 }) // the full list is checked again after the run, in the background
     const history = await page.evaluate(() => window.simpleManager.activityList())
     expect(history[0]).toMatchObject({ module: 'updates', action: expect.stringMatching(/^Updated Flatpak: (org\.smtest\.)?SmUpdateTest$/), outcome: 'ok' })
     if (shots) await page.screenshot({ path: path.join(shots, 'updates.png') })
@@ -249,7 +249,7 @@ test('github app: add, refuse a file that fails its checksum, update an AppImage
   expect(existsSync(entryFor(path.join(apps, 'SmGhTest-1.0.0.AppImage')))).toBe(false)
   expect(readFileSync(entryFor(now), 'utf8')).toBe(`[Desktop Entry]\nType=Application\nName=SmGhTest\nExec="${now}" %U\n`)
   await dialog.getByRole('button', { name: 'Close' }).last().click()
-  await expect(page.getByRole('button', { name: /^SmGhTest/ })).toContainText('1.1.0 → v1.2.0') // still tracked, new version read from the new file
+  await expect(page.getByRole('button', { name: /^SmGhTest/ })).toContainText('1.1.0 → v1.2.0', { timeout: 300_000 }) // still tracked, new version read from the new file
   const history = await page.evaluate(() => window.simpleManager.activityList())
   expect(history[0]).toMatchObject({ module: 'updates', action: 'Updated GitHub: SmGhTest', outcome: 'ok' })
   expect(readdirSync(path.join(userData, 'downloads'))).toEqual([]) // the checked download is gone once installed
@@ -444,7 +444,7 @@ test('github token: saved in a real keyring, kept across restarts, removed', asy
   await run.quit()
 })
 
-test('developer tools: a cargo tool updated to exactly the reviewed version', async () => {
+test('developer tools: a cargo tool updated to exactly the reviewed version, going on while you use other pages', async () => {
   test.skip(process.platform !== 'linux', 'a stand-in cargo, found in the throwaway home (a system cargo would come first)')
   test.setTimeout(600_000)
   const home = tempDir('sm-home-')
@@ -457,7 +457,7 @@ test('developer tools: a cargo tool updated to exactly the reviewed version', as
 echo "$*" >> "$HOME/cargo-calls"
 case "$1" in
   search) [ "$5" = smtool ] && echo 'smtool = "1.1.0"    # a test tool'; exit 0 ;;
-  install) [ "$*" = "install --version 1.1.0 -- smtool" ] || exit 3; printf '%s' '${record('1.1.0')}' > "$HOME/.cargo/.crates2.json"; exit 0 ;;
+  install) [ "$*" = "install --version 1.1.0 -- smtool" ] || exit 3; sleep 6; printf '%s' '${record('1.1.0')}' > "$HOME/.cargo/.crates2.json"; exit 0 ;;
 esac
 exit 1
 `, { mode: 0o755 })
@@ -474,12 +474,26 @@ exit 1
   await expect(group).toContainText('the registry’s checksum is the only check')
   await expect(group).toContainText('cargo builds from source')
   await dialog.getByRole('button', { name: 'Update', exact: true }).click()
-  await expect(dialog.getByRole('status').first()).toHaveText(/^Installed: /, { timeout: 300_000 })
-  expect(readFileSync(path.join(home, 'cargo-calls'), 'utf8')).toContain('install --version 1.1.0 -- smtool\n')
+  // Closed while it runs, and other pages used: it goes on
+  await expect(dialog.getByRole('status').last()).toContainText('it keeps going')
   await dialog.getByRole('button', { name: 'Close' }).last().click()
-  await expect(page.getByRole('button', { name: /^smtool / })).toHaveCount(0)
+  await expect(dialog).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Updates being installed' })).toContainText('Developer tools updating smtool…')
+  const nav = page.getByRole('navigation', { name: 'Sections' })
+  await nav.getByRole('button', { name: /^Overview/ }).click()
+  await expect(nav.getByRole('button', { name: /^Updates/ })).toHaveAccessibleName(/updating/)
+  await expect(nav.getByRole('button', { name: /^Updates/ })).not.toHaveAccessibleName(/updating/, { timeout: 300_000 })
+  expect(readFileSync(path.join(home, 'cargo-calls'), 'utf8')).toContain('install --version 1.1.0 -- smtool\n')
   const history = await page.evaluate(() => window.simpleManager.activityList())
   expect(history[0]).toMatchObject({ module: 'updates', action: 'Updated Developer tools: smtool', outcome: 'ok' })
+  // Back on Updates: how it went, until you say you've seen it
+  await nav.getByRole('button', { name: /^Updates/ }).click()
+  const last = page.getByRole('region', { name: 'Last update run' })
+  await expect(last).toContainText('Installed: smtool: installed.')
+  await expect(page.getByRole('button', { name: /^smtool / })).toHaveCount(0, { timeout: 300_000 })
+  await last.getByRole('button', { name: 'Done' }).click()
+  await expect(last).toHaveCount(0)
+  expect(await page.evaluate(() => window.simpleManager.updatesRun())).toBeNull()
   await app.close()
 })
 
@@ -853,7 +867,7 @@ test('other sources: a page to check by hand, a signed manifest, and an electron
   expect(saved.map((s) => s.appId)).toEqual([expect.stringMatching(new RegExp(`${fileName.replace(/\./g, '\\.')}$`))]) // still followed
   await dialog.getByRole('button', { name: 'Close' }).last().click()
   await expect(page.getByText(/available · checked|No updates from .+ · checked/)).toBeVisible({ timeout: 300_000 })
-  await expect(mine).toHaveCount(0)
+  await expect(mine).toHaveCount(0, { timeout: 300_000 })
   await expect(page.getByText(/SmFeed \(https:\/\/dl\.example\.org/)).toHaveCount(0) // not "isn't on this computer any more"
   await app.close()
 })

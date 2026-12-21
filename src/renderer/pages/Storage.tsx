@@ -2,7 +2,7 @@
 // classes with a review of each item, the Trash, and duplicate files. Nothing is deleted outright: items go to the Trash.
 import { useEffect, useState } from 'react'
 import { ChevronRight, RefreshCw } from 'lucide-react'
-import type { CleanupClass, CleanupItem, DirView, DupGroupView, StorageStatus } from '../../shared/ipc-types'
+import type { CleanupClass, CleanupItem, DirView, DupGroupView, StorageStatus, TrashReview } from '../../shared/ipc-types'
 import { Btn, Card, Modal, PageHeader, StatusChip, cx } from '../ui'
 import { bytes } from './format'
 import { updateSettings, useApp } from '../app/store'
@@ -156,6 +156,14 @@ function LargestFiles({ files, home, onDone }: { files: { path: string; alloc: n
   )
 }
 
+/** "2 of 3 moved to the Trash", "1 deleted for good", or both. */
+function runSummary(r: StorageStatus['runs'][number]): string {
+  const moved = r.items.filter((i) => i.ok && !i.deleted).length
+  const deleted = r.items.filter((i) => i.ok && i.deleted).length
+  const parts = [moved || !deleted ? `${moved} of ${r.items.length} moved to the Trash` : '', deleted ? `${deleted} of ${r.items.length} deleted for good` : ''].filter(Boolean)
+  return parts.join(', ')
+}
+
 export function StoragePage() {
   const [s, setS] = useState<StorageStatus | { error: string } | null>(null)
   const [view, setView] = useState<DirView | null>(null)
@@ -165,7 +173,7 @@ export function StoragePage() {
   const [items, setItems] = useState<CleanupItem[] | null>(null)
   const [chosen, setChosen] = useState<Set<string>>(new Set())
   const [confirm, setConfirm] = useState<'clean' | 'trash' | { path: string; keep: string } | null>(null)
-  const [trashReview, setTrashReview] = useState<StorageStatus['trash']>(null)
+  const [trashReview, setTrashReview] = useState<TrashReview | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const [dups, setDups] = useState<DupGroupView[] | null>(null)
   const [busy, setBusy] = useState(false)
@@ -189,12 +197,21 @@ export function StoragePage() {
   }
   useEffect(() => void load(), [])
   const d = s && 'drives' in s ? s : null
-  // While a scan runs, follow its progress.
+  // While a scan, cleanup or the Trash runs (in main: it carries on if you leave), follow its progress; when it ends,
+  // read the page again.
   useEffect(() => {
     if (!d?.progress) return
-    const t = setTimeout(() => void window.simpleManager.storageStatus().then(setS), 800)
+    const t = setTimeout(
+      () =>
+        void window.simpleManager.storageProgress().then(({ progress }) => {
+          if (progress) setS((x) => (x && 'drives' in x ? { ...x, progress } : x))
+          else void load()
+        }),
+      800
+    )
     return () => clearTimeout(t)
   }, [d])
+  const started = (progress: StorageStatus['progress']) => setS((x) => (x && 'drives' in x ? { ...x, progress } : x))
 
   async function scan() {
     setMessage(null)
@@ -220,25 +237,47 @@ export function StoragePage() {
   async function clean() {
     setBusy(true)
     const list = (items ?? []).filter((i) => chosen.has(i.id)).map((i) => ({ id: i.id, stamp: i.stamp }))
-    const r = await window.simpleManager.storageClean(list)
+    const run = window.simpleManager.storageClean(list)
+    started({ kind: 'clean', done: 0, of: list.length })
+    const r = await run
     setBusy(false)
     setConfirm(null)
     setChosen(new Set())
     if (!r.ok) setMessage(r.message)
     else {
-      const moved = r.run.items.filter((i) => i.ok)
+      const moved = r.run.items.filter((i) => i.ok && !i.deleted)
+      const deleted = r.run.items.filter((i) => i.ok && i.deleted)
       const not = r.run.items.filter((i) => !i.ok)
-      setMessage(`${moved.length ? `${moved.length} moved to the Trash (${bytes(moved.reduce((a, i) => a + i.bytes, 0))}): restore from Files, or empty the Trash to get the space back.` : 'Nothing was moved.'}${not.length ? ` Not moved: ${not.map((i) => `${i.name} (${i.message})`).join('; ')}` : ''}`)
+      const said = [
+        moved.length ? `${moved.length} moved to the Trash (${bytes(moved.reduce((a, i) => a + i.bytes, 0))}): restore from Files, or empty the Trash to get the space back.` : '',
+        deleted.length ? `${deleted.length} deleted for good, ${bytes(deleted.reduce((a, i) => a + i.bytes, 0))} freed: their programs make them again when needed.` : ''
+      ].filter(Boolean)
+      setMessage(`${said.join(' ') || 'Nothing was moved or deleted.'}${not.length ? ` Not done: ${not.map((i) => `${i.name} (${i.message})`).join('; ')}` : ''}`)
     }
     await load()
   }
+  /** Every entry in the Trash walked first (it can take a while; it carries on if you leave), then the review. */
+  async function reviewTrash() {
+    setMessage(null)
+    const run = window.simpleManager.storageReviewTrash()
+    started({ kind: 'trash-review', done: 0, of: 0 })
+    const r = await run
+    if (!r.ok) setMessage(r.message)
+    else if (r.value.items === 0) setMessage(r.value.left.length ? `Nothing in the Trash can be emptied here: ${r.value.left.map(([n, why]) => `${n} (${why})`).join('; ')}. Empty it in Files.` : 'The Trash is empty.')
+    else {
+      setTrashReview(r.value)
+      setConfirm('trash')
+    }
+  }
   async function emptyTrash() {
-    if (!trashReview?.review) return
-    setBusy(true)
-    const r = await window.simpleManager.storageEmptyTrash(trashReview.review)
-    setBusy(false)
+    if (!trashReview) return
+    const { review, items: n } = trashReview
     setConfirm(null)
-    setMessage(r.ok ? `The Trash is empty${r.freed ? `: ${bytes(r.freed)} freed` : ''}.` : `The Trash wasn’t emptied: ${r.message}`)
+    setTrashReview(null)
+    const run = window.simpleManager.storageEmptyTrash(review)
+    started({ kind: 'trash-empty', done: 0, of: n })
+    const r = await run
+    setMessage(r.message)
     await load()
   }
   async function findDups() {
@@ -263,6 +302,9 @@ export function StoragePage() {
 
   const crumbs = view && d ? ['', ...view.rel.split('/').filter(Boolean).map((_, i, a) => a.slice(0, i + 1).join('/'))] : []
   const picked = (items ?? []).filter((i) => chosen.has(i.id))
+  // Caches and build folders are deleted for good (their programs make them again); the rest go to the Trash
+  const deleting = picked.filter((i) => i.class === 'regenerable').length
+  const cleanLabel = deleting ? `Clean up ${picked.length}` : `Move ${picked.length} to the Trash`
   const eligible = (items ?? []).filter((i) => !i.blockedBy)
   // Recommended: Simple Manager's own leftovers and caches programs rebuild. What needs your review is never in it.
   const recommended = eligible.filter((i) => i.class !== 'review')
@@ -472,7 +514,7 @@ export function StoragePage() {
                   )}
                   {picked.length > 0 && (
                     <Btn size="sm" variant="primary" onClick={() => setConfirm('clean')}>
-                      Move {picked.length} to the Trash…
+                      {cleanLabel}…
                     </Btn>
                   )}
                 </div>
@@ -579,19 +621,36 @@ export function StoragePage() {
             )}
           </Card>
 
-          {d.cleanupHere && !d.trash && <Card title="Trash"><p>The home Trash could not be checked safely. Review it in Files.</p></Card>}
           {d.trash && (
             <Card
               title="Trash"
               actions={
-                d.trash.items > 0 && d.trash.review && (
-                  <Btn size="sm" variant="danger" onClick={() => { setTrashReview(d.trash); setConfirm('trash') }}>
+                !!d.trash.items &&
+                !d.progress?.kind.startsWith('trash') && (
+                  <Btn size="sm" variant="danger" onClick={() => void reviewTrash()}>
                     Empty the Trash…
                   </Btn>
                 )
               }
             >
-              <p className="text-[13px]">{d.trash.items === 0 ? 'The Trash in your home folder is empty.' : `${d.trash.items} items${d.trash.bytes !== null ? `, ${bytes(d.trash.bytes)}` : ' (too many to add up here)'}. Shared data and open files can still take up space after emptying.`}</p>
+              <p className="text-[13px]">
+                {d.trash.items === null ? '' : d.trash.items === 0 ? 'The Trash in your home folder is empty.' : `${d.trash.items.toLocaleString()} ${d.trash.items === 1 ? 'item' : 'items'}. Shared data and open files can still take up space after emptying.`}
+              </p>
+              {d.progress?.kind === 'trash-review' && (
+                <p role="status" className="mt-1 text-[12.5px] text-text-2">
+                  Checking every file in the Trash: {d.progress.done.toLocaleString()} so far… It carries on if you leave this page.
+                </p>
+              )}
+              {d.progress?.kind === 'trash-empty' && (
+                <p role="status" className="mt-1 text-[12.5px] text-text-2">
+                  Emptying the Trash: {d.progress.done.toLocaleString()} of {d.progress.of.toLocaleString()} items deleted… It carries on if you leave this page.
+                </p>
+              )}
+              {d.trash.result && !d.progress?.kind.startsWith('trash') && (
+                <p role="status" className="mt-1 text-[12.5px] text-text-2">
+                  {d.trash.result}
+                </p>
+              )}
             </Card>
           )}
 
@@ -648,7 +707,7 @@ export function StoragePage() {
               <ul aria-label="Cleanup history" className="text-[13px]">
                 {d.runs.map((r) => (
                   <li key={r.at} className="border-b border-border py-1">
-                    {new Date(r.at).toLocaleString()}: {r.items.filter((i) => i.ok).length} of {r.items.length} moved to the Trash
+                    {new Date(r.at).toLocaleString()}: {runSummary(r)}
                     <span className="text-text-3"> ({r.items.map((i) => i.name).join(', ')})</span>
                   </li>
                 ))}
@@ -661,26 +720,40 @@ export function StoragePage() {
       <Modal
         open={confirm === 'clean'}
         onOpenChange={(o) => !o && setConfirm(null)}
-        title={`Move ${picked.length} to the Trash?`}
-        description="Each is checked again just before it’s moved. You can restore them from the Trash in Files until it’s emptied; the space comes back then."
+        title={`${cleanLabel}?`}
+        description={
+          deleting === picked.length
+            ? 'They’re deleted for good, not moved to the Trash: their programs make them again when needed. Each is checked again just before.'
+            : deleting
+              ? 'Caches and build folders are deleted for good: their programs make them again when needed. The rest go to the Trash, where you can restore them until it’s emptied. Each is checked again just before.'
+              : 'Each is checked again just before it’s moved. You can restore them from the Trash in Files until it’s emptied; the space comes back then.'
+        }
         footer={
           <>
+            {busy && d?.progress?.kind === 'clean' && (
+              <span role="status" className="mr-auto min-w-0 truncate text-[12.5px] text-text-2">
+                {d.progress.done + 1} of {d.progress.of}
+                {d.progress.name ? `: ${d.progress.name}` : ''}
+              </span>
+            )}
             {busy ? (
               <Btn onClick={() => void window.simpleManager.storageCleanStop()}>Stop</Btn>
             ) : (
               <Btn onClick={() => setConfirm(null)}>Cancel</Btn>
             )}
             <Btn variant="primary" onClick={() => void clean()} disabled={busy}>
-              {busy ? 'Moving…' : 'Move to the Trash'}
+              {busy ? 'Working…' : deleting ? 'Clean up' : 'Move to the Trash'}
             </Btn>
           </>
         }
       >
-        <ul className="text-[13px]">
+        <ul className="text-[13px]" aria-label="Chosen">
           {picked.map((i) => (
             <li key={i.id} className="flex justify-between gap-3 border-b border-border py-1">
-              <span className="truncate">{i.name}</span>
-              <span className="shrink-0 text-text-2">{bytes(i.bytes)}</span>
+              <span className="min-w-0 truncate">{i.name}</span>
+              <span className="shrink-0 text-text-2">
+                {bytes(i.bytes)} · {i.class === 'regenerable' ? 'deleted' : 'to the Trash'}
+              </span>
             </li>
           ))}
         </ul>
@@ -689,7 +762,7 @@ export function StoragePage() {
         open={confirm === 'trash'}
         onOpenChange={(o) => !o && setConfirm(null)}
         title="Empty the Trash?"
-        description={`The ${trashReview?.items ?? 0} items in the Trash are deleted for good: they can’t be restored afterwards.`}
+        description={trashReview ? `${trashReview.items.toLocaleString()} ${trashReview.items === 1 ? 'item' : 'items'}, ${bytes(trashReview.bytes)}, deleted for good: they can’t be restored afterwards. One added or changed from now on stays in the Trash.` : ''}
         footer={
           <>
             <Btn onClick={() => setConfirm(null)}>Cancel</Btn>
@@ -698,7 +771,20 @@ export function StoragePage() {
             </Btn>
           </>
         }
-      />
+      >
+        {trashReview && trashReview.left.length > 0 && (
+          <>
+            <p className="text-[13px]">These stay in the Trash (empty them in Files if you want them gone):</p>
+            <ul className="mt-1 list-disc pl-5 text-[12.5px] text-text-2">
+              {trashReview.left.map(([n, why]) => (
+                <li key={n}>
+                  {n}: {why}
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </Modal>
       <Modal
         open={typeof confirm === 'object' && confirm !== null}
         onOpenChange={(o) => !o && setConfirm(null)}

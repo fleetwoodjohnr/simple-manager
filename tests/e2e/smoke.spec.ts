@@ -321,7 +321,7 @@ test('desktop: a setting, a preset tried, undone and kept, a saved profile', asy
   await quit(app)
 })
 
-test('desktop: icons for an app put on the desktop and taken off; a profile copied, renamed and compared', async () => {
+test('desktop: icons for an app put on the desktop and taken off; a folder coloured and put on the desktop; a profile copied, renamed and compared', async () => {
   test.skip(!process.env.SM_PRIVATE_DESKTOP, 'changes GNOME settings: scripts/test-desktop-settings.sh runs it on a private session bus with a throwaway home')
   const apps = path.join(process.env.XDG_DATA_HOME!, 'applications')
   mkdirSync(apps, { recursive: true })
@@ -346,6 +346,32 @@ test('desktop: icons for an app put on the desktop and taken off; a profile copi
   await there.getByRole('button', { name: 'Remove Pebble Notes from the desktop' }).click()
   await expect(page.getByRole('status', { name: 'Result' })).toHaveText('Pebble Notes is in the Trash.')
   expect(existsSync(path.join(desk, 'sm-e2e-app.desktop'))).toBe(false)
+
+  // A folder coloured as Files shows it (GNOME's metadata, on this private session), put on the desktop, taken off, reset
+  const photos = path.join(process.env.HOME!, 'Photos')
+  mkdirSync(photos, { recursive: true })
+  const icon = (p: string, link = false) => /metadata::custom-icon: (\S+)/.exec(execFileSync('gio', ['info', ...(link ? ['-n'] : []), '-a', 'metadata::custom-icon', p], { encoding: 'utf8' }))?.[1] ?? null
+  await app.evaluate(({ dialog }, f) => void (dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [f] })) as never), photos)
+  const folders = page.getByRole('region', { name: 'Folder colours' })
+  await folders.getByRole('button', { name: 'Add a folder…' }).click()
+  const chooser = page.getByRole('dialog', { name: 'A colour for Photos' })
+  await chooser.getByRole('radio', { name: 'Green' }).click()
+  await chooser.getByRole('button', { name: 'Use this colour' }).click()
+  await expect(page.getByRole('status', { name: 'Result' })).toHaveText('Photos is coloured.')
+  expect(icon(photos)).toMatch(/\/folder-icons\/folder-33a65c\.svg$/)
+  await folders.getByRole('button', { name: 'Put on the desktop' }).click()
+  await expect(page.getByRole('status', { name: 'Result' })).toHaveText('Photos is on the desktop.')
+  expect(readlinkSync(path.join(desk, 'Photos'))).toBe(photos)
+  expect(icon(path.join(desk, 'Photos'), true)).toBe(icon(photos))
+  if (shots) await page.screenshot({ path: path.join(shots, 'desktop-folders.png') })
+  await folders.getByRole('button', { name: 'Take off the desktop' }).click()
+  await expect(page.getByRole('status', { name: 'Result' })).toHaveText('Photos is off the desktop.')
+  expect(readdirSync(desk)).not.toContain('Photos')
+  await folders.getByRole('button', { name: 'Reset Photos' }).click()
+  await expect(page.getByRole('status', { name: 'Result' })).toHaveText('Photos has its usual icon again.')
+  expect(icon(photos)).toBeNull()
+  await expect(folders).toContainText('No coloured folders yet')
+  expect(existsSync(photos)).toBe(true)
 
   // Applications: an installed package with a desktop entry (GNOME Calculator here) offers Add to desktop
   if (existsSync('/usr/share/applications/org.gnome.Calculator.desktop')) {
@@ -494,6 +520,14 @@ test('desktop: Desktop Studio removed from Settings; the desktop data kept in Si
   put(path.join(config, 'desktop-studio', 'desktop-icons.css'), '/* icon look */\n')
   put(path.join(config, 'desktop-studio', 'profiles', 'mine.json'), '{}')
   put(path.join(data, 'desktop-studio', 'todos.json'), '[{"text":"keep me"}]')
+  // a folder Desktop Studio coloured: its icon file, its record, and the folder's icon (GNOME's metadata) pointing at it
+  const music = path.join(home, 'Music')
+  mkdirSync(music, { recursive: true })
+  const studioIcon = `file://${path.join(data, 'desktop-studio', 'folder-icons', 'folder-df69a0.svg')}`
+  put(path.join(data, 'desktop-studio', 'folder-icons', 'folder-df69a0.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>')
+  put(path.join(data, 'desktop-studio', 'folder-colors.json'), JSON.stringify({ version: 1, folders: [{ uri: `file://${music}`, color: '#df69a0', icon_uri: studioIcon, previous_icon: null }] }))
+  execFileSync('gio', ['set', music, 'metadata::custom-icon', studioIcon], { env: { ...process.env, ...env } })
+  const musicIcon = () => /metadata::custom-icon: (\S+)/.exec(execFileSync('gio', ['info', '-a', 'metadata::custom-icon', music], { encoding: 'utf8', env: { ...process.env, ...env } }))?.[1]
   put(path.join(data, 'desktop-studio', 'state', 'weather.json'), '{}')
   put(path.join(data, 'desktop-studio', 'clive-venv', 'model.bin'), 'big')
   put(path.join(data, 'desktop-studio', 'bin', 'desktop-studio'), '#!/bin/sh\n')
@@ -538,6 +572,10 @@ test('desktop: Desktop Studio removed from Settings; the desktop data kept in Si
   expect(existsSync(path.join(config, 'simple-manager-desktop', 'profiles', 'mine.json'))).toBe(true)
   expect(existsSync(path.join(data, 'simple-manager-desktop', 'state', 'weather.json'))).toBe(true)
   expect(existsSync(path.join(data, 'simple-manager-desktop', 'clive-venv'))).toBe(false)
+  // the coloured folder shows the copied icon, and its record says so
+  const ownIcon = `file://${path.join(data, 'simple-manager-desktop', 'folder-icons', 'folder-df69a0.svg')}`
+  expect(musicIcon()).toBe(ownIcon)
+  expect(JSON.parse(readFileSync(path.join(data, 'simple-manager-desktop', 'folder-colors.json'), 'utf8')).folders).toEqual([{ uri: `file://${music}`, color: '#df69a0', icon_uri: ownIcon, previous_icon: null }])
   expect(readFileSync(css, 'utf8')).toContain(`file://${config}/simple-manager-desktop/desktop-icons.css`)
   // gone to the Trash, not deleted
   for (const f of [path.join(data, 'desktop-studio'), path.join(config, 'desktop-studio'), path.join(data, 'gnome-shell', 'extensions', 'desktop-studio@jrf.local'), path.join(config, 'systemd', 'user', 'desktop-studiod.service'), path.join(bin, 'desktop-studio')])
@@ -897,7 +935,7 @@ test('startup: a login app of yours turned off after review, then restored (thro
   await quit(app)
 })
 
-test('storage: home scanned, a cache and an installer moved to the Trash after review, the Trash emptied (throwaway home)', async () => {
+test('storage: home scanned, a cache deleted and an installer moved to the Trash after review, the Trash emptied (throwaway home)', async () => {
   test.skip(process.platform !== 'linux', 'cleanup suggestions are made on Linux only')
   const home = tempDir('sm-home-')
   const put = (rel: string, mb: number) => {
@@ -973,23 +1011,43 @@ test('storage: home scanned, a cache and an installer moved to the Trash after r
   await cleanup.getByRole('button', { name: 'Clear', exact: true }).click()
   await cleanup.getByRole('checkbox', { name: /Thumbnails/ }).check()
   await cleanup.getByRole('checkbox', { name: /setup\.rpm/ }).check()
-  await cleanup.getByRole('button', { name: 'Move 2 to the Trash…' }).click()
-  const dialog = page.getByRole('dialog', { name: 'Move 2 to the Trash?' })
-  await expect(dialog).toContainText('setup.rpm')
+  // A cache is deleted for good (its program makes it again); the installer goes to the Trash
+  await cleanup.getByRole('button', { name: 'Clean up 2…' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Clean up 2?' })
+  await expect(dialog.getByRole('list', { name: 'Chosen' })).toContainText('setup.rpm')
+  await expect(dialog.getByRole('list', { name: 'Chosen' }).getByRole('listitem').filter({ hasText: 'Thumbnails' })).toContainText('deleted')
   expect(existsSync(path.join(home, 'Downloads/setup.rpm'))).toBe(true) // reviewing changes nothing
-  await dialog.getByRole('button', { name: 'Move to the Trash' }).click()
-  await expect(page.getByRole('status').filter({ hasText: 'moved to the Trash' })).toContainText('2 moved to the Trash', { timeout: 30_000 })
+  await dialog.getByRole('button', { name: 'Clean up' }).click()
+  const said = page.getByRole('status').filter({ hasText: 'moved to the Trash' })
+  await expect(said).toContainText('1 moved to the Trash', { timeout: 30_000 })
+  await expect(said).toContainText('1 deleted for good')
   expect(existsSync(path.join(home, 'Downloads/setup.rpm'))).toBe(false)
   expect(existsSync(path.join(home, '.cache/thumbnails'))).toBe(false)
-  expect(readdirSync(path.join(home, '.local/share/Trash/files')).sort()).toEqual(['notes.txt', 'setup.rpm', 'thumbnails'])
+  expect(readdirSync(path.join(home, '.local/share/Trash/files')).sort()).toEqual(['notes.txt', 'setup.rpm'])
+  await expect(page.getByRole('list', { name: 'Cleanup history' })).toContainText('1 of 2 moved to the Trash, 1 of 2 deleted for good')
+  // The Trash: every file checked first, then emptied
   const trash = page.getByRole('region', { name: 'Trash' })
-  await expect(trash).toContainText('3 items')
+  await expect(trash).toContainText('2 items')
   await trash.getByRole('button', { name: 'Empty the Trash…' }).click()
-  await page.getByRole('dialog', { name: 'Empty the Trash?' }).getByRole('button', { name: 'Empty the Trash' }).click()
+  const empty = page.getByRole('dialog', { name: 'Empty the Trash?' })
+  await expect(empty).toContainText('2 items')
+  await empty.getByRole('button', { name: 'Empty the Trash' }).click()
   await expect(trash).toContainText('is empty', { timeout: 30_000 })
+  await expect(trash).toContainText('All 2 items deleted')
   expect(readdirSync(path.join(home, '.local/share/Trash/files'))).toEqual([])
   expect(existsSync(path.join(home, 'Documents/thesis.pdf'))).toBe(true)
-  await expect(page.getByRole('list', { name: 'Cleanup history' })).toContainText('2 of 2 moved to the Trash')
+  // A long list in a small window: the dialog scrolls and its buttons stay in reach
+  for (let n = 0; n < 40; n++) put(`Downloads/package-${n}.rpm`, 1)
+  await homeCard.getByRole('button', { name: 'Scan again' }).click()
+  await expect(cleanup.getByRole('checkbox', { name: /package-39\.rpm/ })).toBeVisible({ timeout: 30_000 })
+  await cleanup.getByRole('checkbox', { name: 'Select all: Requires your review' }).check()
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(900, 480))
+  await cleanup.getByRole('button', { name: /^Move \d+ to the Trash…$/ }).click()
+  const long = page.getByRole('dialog', { name: /^Move \d+ to the Trash\?$/ })
+  await expect(long.getByRole('button', { name: 'Move to the Trash' })).toBeInViewport()
+  await expect(long.getByRole('button', { name: 'Cancel' })).toBeInViewport()
+  await long.getByRole('button', { name: 'Cancel' }).click()
+  expect(existsSync(path.join(home, 'Downloads/package-0.rpm'))).toBe(true)
   await quit(app)
 })
 

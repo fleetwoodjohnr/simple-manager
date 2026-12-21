@@ -93,8 +93,16 @@ export interface RunResult {
   timedOut: boolean
 }
 
+export interface RunOptions {
+  timeoutMs?: number
+  maxBytes?: number
+  input?: string
+  /** Each line of output as it comes (progress); the whole output is still in `stdout` at the end. */
+  onLine?: (line: string) => void
+}
+
 /** Runs an absolute program path with fixed arguments. Never throws for a non-zero exit; check `code`. */
-export function run(file: string, args: string[], { timeoutMs = 15_000, maxBytes = 16 * 1024 * 1024, input }: { timeoutMs?: number; maxBytes?: number; input?: string } = {}): Promise<RunResult> {
+export function run(file: string, args: string[], { timeoutMs = 15_000, maxBytes = 16 * 1024 * 1024, input, onLine }: RunOptions = {}): Promise<RunResult> {
   if (!path.isAbsolute(file)) return Promise.reject(new Error(`Refusing to run a program without an absolute path: ${file}`))
   return new Promise((resolve) => {
     const child = execFile(file, args, { env: cleanEnv(), timeout: timeoutMs, maxBuffer: maxBytes, windowsHide: true, shell: false, encoding: 'utf8' }, (err, stdout, stderr) => {
@@ -102,13 +110,21 @@ export function run(file: string, args: string[], { timeoutMs = 15_000, maxBytes
       const code = e ? (typeof e.code === 'number' ? e.code : null) : 0
       resolve({ code, stdout: stdout ?? '', stderr: stderr ?? '', timedOut: !!e?.killed })
     })
+    if (onLine) {
+      let rest = ''
+      child.stdout?.on('data', (d: string) => {
+        const lines = (rest + d).split('\n')
+        rest = lines.pop() ?? ''
+        for (const l of lines) onLine(l)
+      })
+    }
     child.stdin?.on('error', () => {}) // a program that exits without reading its input
     child.stdin?.end(input ?? '')
   })
 }
 
 /** Runs a system tool by name; null when it isn't installed. */
-export async function runTool(name: string, args: string[], opts?: { timeoutMs?: number }): Promise<RunResult | null> {
+export async function runTool(name: string, args: string[], opts?: RunOptions): Promise<RunResult | null> {
   const p = systemTool(name)
   return p ? run(p, args, opts) : null
 }

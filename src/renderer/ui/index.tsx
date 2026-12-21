@@ -235,9 +235,9 @@ export function Modal({
         <Dialog.Overlay className="fade-in fixed inset-0 z-[80] bg-black/25 backdrop-blur-[2px] dark:bg-black/50" />
         <Dialog.Content
           style={{ width }}
-          className="dialog-in fixed left-1/2 top-1/2 z-[81] max-h-[86vh] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-2xl border border-border bg-elev text-text shadow-[var(--shadow-pop)] outline-none"
+          className="dialog-in fixed left-1/2 top-1/2 z-[81] flex max-h-[86vh] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border border-border bg-elev text-text shadow-[var(--shadow-pop)] outline-none"
         >
-          <div className="flex items-start justify-between gap-4 px-6 pb-2 pt-5">
+          <div className="flex shrink-0 items-start justify-between gap-4 px-6 pb-2 pt-5">
             <div>
               <Dialog.Title className="text-[16px] font-semibold tracking-[-0.01em]">{title}</Dialog.Title>
               {description ? <Dialog.Description className="mt-1 text-[13px] leading-relaxed text-text-2">{description}</Dialog.Description> : <Dialog.Description className="sr-only">{title}</Dialog.Description>}
@@ -248,8 +248,9 @@ export function Modal({
               </IconBtn>
             </Dialog.Close>
           </div>
-          {children && <div className="max-h-[calc(86vh-140px)] overflow-y-auto px-6 py-3">{children}</div>}
-          {footer && <div className="flex items-center justify-end gap-2 border-t border-border bg-panel-2 px-6 py-3">{footer}</div>}
+          {/* The body takes what the header and buttons leave, and scrolls: the buttons always stay in view */}
+          {children && <div className="min-h-0 flex-1 overflow-y-auto px-6 py-3">{children}</div>}
+          {footer && <div className="flex shrink-0 items-center justify-end gap-2 border-t border-border bg-panel-2 px-6 py-3">{footer}</div>}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
