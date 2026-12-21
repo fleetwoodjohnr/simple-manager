@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
 const security = vi.hoisted(() => ({ report: vi.fn(), fix: vi.fn(), verifyCheckupFix: vi.fn() }))
-const storage = vi.hoisted(() => ({ items: vi.fn(), clean: vi.fn(), scanned: () => true }))
+const storage = vi.hoisted(() => ({ items: vi.fn(), clean: vi.fn(), scanned: () => true, cleanSummary: (r: { items: { deleted?: boolean }[] }) => `${r.items.filter((i) => i.deleted).length} deleted for good (made again when needed), of ${r.items.length}` }))
 vi.mock('../../src/main/security', () => security)
 vi.mock('../../src/main/malware', () => ({ status: () => null }))
 vi.mock('../../src/main/backup', () => ({}))
@@ -131,14 +131,14 @@ describe('cleanup in the checkup', () => {
     expect(r.detail).toContain('pip, own.')
   })
 
-  it('Fix recommended moves only what is recommended now, and says the space comes back when the Trash is emptied', async () => {
+  it('Fix recommended cleans up only what is recommended now, and says what was deleted and what went to the Trash', async () => {
     const { fix } = await import('../../src/main/checkup')
     security.report.mockResolvedValue({ findings: [] })
     storage.items.mockResolvedValueOnce([item('pip', 'regenerable', 60), item('old.iso', 'review', 4000)]).mockResolvedValueOnce([item('old.iso', 'review', 4000)])
-    storage.clean.mockResolvedValue({ ok: true, run: { at: 1, items: [{ name: 'pip', path: '/home/u/pip', class: 'regenerable', bytes: 60 * 1024 ** 2, ok: true, message: null }] } })
+    storage.clean.mockResolvedValue({ ok: true, run: { at: 1, items: [{ name: 'pip', path: '/home/u/pip', class: 'regenerable', bytes: 60 * 1024 ** 2, ok: true, message: null, deleted: true }] } })
     const [r] = await fix(['cleanup:recommended'])
     expect(storage.clean).toHaveBeenCalledWith([{ id: 'pip', stamp: 's' }])
-    expect(r).toMatchObject({ ok: true, message: expect.stringContaining('empty the Trash to get the space back') })
+    expect(r).toMatchObject({ ok: true, message: '1 deleted for good (made again when needed), of 1 (60 MB by the scan\'s estimate).' })
   })
 })
 

@@ -205,6 +205,11 @@ function registerIpc() {
   handle('automation:status', () => automation.status())
   handle('automation:set', (_e, id: unknown, schedule: unknown) => automation.setSchedule(id, schedule))
   handle('automation:run', (_e, id: unknown) => automation.runTask(id, true))
+  handle('app:shown-section', () => {
+    const s = shownSection
+    shownSection = null
+    return s
+  })
   handle('desktop:profile-schedules', () => automation.profileSchedules())
   handle('desktop:profile-schedule', (_e, profile: unknown, time: unknown) => automation.setProfileSchedule(profile, time))
   handle('troubleshoot:flows', () => troubleshoot.FLOWS)
@@ -409,6 +414,8 @@ function watchLag() {
 if (process.env.SIMPLE_MANAGER_USER_DATA) app.setPath('userData', process.env.SIMPLE_MANAGER_USER_DATA)
 
 const task = automation.taskArg(process.argv)
+/** The page to open, from `--show` (a scheduled run's notification), until the window has asked for it. */
+let shownSection: string | null = null
 if (task) {
   // A scheduled task (--task <id>): no window and no single-instance lock, so it runs while the app is open too
   void app.whenReady().then(async () => {
@@ -419,6 +426,7 @@ if (task) {
       const r = await ('profile' in task ? automation.runProfile(task.profile) : automation.runTask(task.id)).catch(() => ({ ok: false }))
       code = r.ok ? 0 : 1
       await new Promise((done) => setTimeout(done, 1500)) // the notification is handed to the desktop
+      if (!('profile' in task)) await automation.waitForClick() // a profile's notice has nothing to open
     }
     app.exit(code)
   })
@@ -436,9 +444,11 @@ if (task) {
     void Promise.race([changes.revertWaiting(), new Promise((done) => setTimeout(done, 180_000))]).finally(() => app.quit())
   })
   install.openWith(process.argv)
+  shownSection = automation.showArg(process.argv)
   app.on('second-instance', (_e, argv) => {
     if (!mainWindow) return
     if (install.openWith(argv)) mainWindow.webContents.send('install:opened')
+    if ((shownSection = automation.showArg(argv))) mainWindow.webContents.send('app:show-section')
     if (mainWindow.isMinimized()) mainWindow.restore()
     mainWindow.show() // focus() alone doesn't raise a window on every desktop
     mainWindow.focus()

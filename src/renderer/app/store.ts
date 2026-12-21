@@ -21,6 +21,12 @@ export async function takeOpened() {
 
 export const go = (section: string) => useApp.setState({ section, paletteOpen: false })
 
+/** A page Simple Manager was asked to open (a scheduled run's notification). */
+export async function takeShown() {
+  const section = await window.simpleManager.shownSection()
+  if (section) go(section)
+}
+
 /** Shown at once (a busy main process mustn't make a switch spring back), then replaced by what main saved, which
  * it sanitized; if saving fails, by what is actually saved. */
 export async function updateSettings(patch: Partial<Settings>) {

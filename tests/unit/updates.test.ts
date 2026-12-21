@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
-import { fromBrew, fromFlatpak, fromPackageKit, fromWinget, infoField } from '../../src/main/updates'
+import { flatpakCommand, fromBrew, fromFlatpak, fromPackageKit, fromWinget, infoField, sameBuild } from '../../src/main/updates'
 
 describe('update sources', () => {
   it('maps the sidecar’s PackageKit list (Fedora 45, container)', () => {
@@ -49,10 +49,31 @@ describe('update sources', () => {
 })
 
 describe('flatpak info fields', () => {
-  it('reads the build date that tells a registry’s builds apart', () => {
-    const text = '\nThunderbird - Email client\n\n          ID: net.thunderbird.Thunderbird\n     Version: 161.0\n      Commit: 44e00f86\n        Date: 2026-12-02 15:38:25 +0000\n'
-    expect(infoField(text, 'Date')).toBe('2026-12-02 15:38:25 +0000')
+  it('reads the Alt-id that names a registry’s build (Thunderbird from Fedora’s registry, this laptop)', () => {
+    const text = '\nThunderbird - Email client\n\n          ID: net.thunderbird.Thunderbird\n     Version: 161.0\n      Commit: 44e00f86bedc2bf077cfc13e74f82bd5d076e6f3868bb7438a1deb2b4be87399\n        Date: 2026-12-02 15:38:25 +0000\n      Alt-id: eb5b267b14610838fc6cd834d43d038300ed9d892669478f34952b1c2f6984b2\n'
+    expect(infoField(text, 'Alt-id')).toBe('eb5b267b14610838fc6cd834d43d038300ed9d892669478f34952b1c2f6984b2')
     expect(infoField(text, 'Version')).toBe('161.0')
     expect(infoField(text, 'Subject')).toBeNull()
+    // remote-ls --updates lists it with the registry's id cut to 12 characters: the same build, so not offered
+    expect(sameBuild(infoField(text, 'Alt-id'), 'eb5b267b1461')).toBe(true)
+    expect(sameBuild(infoField(text, 'Alt-id'), 'e10a582b8000')).toBe(false)
+    expect(sameBuild(null, 'eb5b267b1461')).toBe(false)
+    expect(sameBuild('161.0', '161.0')).toBe(false) // a version, when remote-ls gave no commit, is never taken for one
+  })
+})
+
+describe('flatpak update commands', () => {
+  const ref = 'app/com.brave.Browser/x86_64/stable'
+  it('pins the reviewed commit only for your own installs', () => {
+    expect(flatpakCommand('/usr/bin/flatpak', 'user', ref, 'flathub', 'abc', false, 'Brave')).toMatchObject({ args: ['update', '-y', '--noninteractive', '--user', '--commit=abc', '--', ref], verify: { pinned: true, registry: false } })
+  })
+  it('never pins for system-wide installs, which Flatpak refuses from anyone but root (1.0.0 on this laptop: Brave, GNOME runtime)', () => {
+    const c = flatpakCommand('/usr/bin/flatpak', 'system', ref, 'flathub', 'abc', false, 'Brave')
+    expect(c.args).toEqual(['update', '-y', '--noninteractive', '--system', '--', ref])
+    expect(c.args.some((a) => a.startsWith('--commit'))).toBe(false)
+    expect(c.verify).toMatchObject({ scope: 'system', remote: 'flathub', commit: 'abc', pinned: false, registry: false })
+  })
+  it('never pins for a registry, checked by its Alt-id', () => {
+    expect(flatpakCommand('/usr/bin/flatpak', 'user', 'app/net.thunderbird.Thunderbird/x86_64/stable', 'fedora', 'eb5b', true, 'Thunderbird')).toMatchObject({ args: ['update', '-y', '--noninteractive', '--user', '--', 'app/net.thunderbird.Thunderbird/x86_64/stable'], verify: { pinned: false, registry: true } })
   })
 })

@@ -91,9 +91,29 @@ async function ociRemotes(flatpak: string, scope: Scope): Promise<Set<string>> {
 }
 
 /** The build date Flatpak shows for a ref: installed (remote null) or offered by a remote. */
-async function buildDate(flatpak: string, scope: Scope, ref: string, remote: string | null): Promise<string | null> {
-  const r = await run(flatpak, remote ? ['remote-info', `--${scope}`, '--', remote, ref] : ['info', `--${scope}`, '--', ref.replace(/^(app|runtime)\//, '')], { timeoutMs: 60_000 })
-  return r.code === 0 ? infoField(r.stdout, 'Date') : null
+/** For a build installed from a registry: the registry's own id for it (`flatpak info`'s Alt-id), which is the
+ * commit `remote-info` shows for that build. Its Date can differ while the build is the same. */
+async function altId(flatpak: string, scope: Scope, ref: string): Promise<string | null> {
+  const r = await run(flatpak, ['info', `--${scope}`, '--', ref], { timeoutMs: 60_000 })
+  return r.code === 0 ? infoField(r.stdout, 'Alt-id') : null
+}
+
+/** remote-ls shows a commit cut to 12 characters: the installed build is that one when its id starts with it. */
+export const sameBuild = (installed: string | null, offered: string) => !!installed && /^[0-9a-f]{12,64}$/.test(offered) && installed.startsWith(offered)
+
+export interface FlatpakCommand {
+  tool: string
+  args: string[]
+  /** commit: the reviewed one (a registry's: its Alt-id once installed). pinned: Flatpak was told to install exactly
+   * it; otherwise the remote is asked again just before, and the run stops if it offers another one by then. */
+  verify: { scope: Scope; ref: string; remote: string; commit: string; registry: boolean; pinned: boolean; name: string }
+}
+
+/** One reviewed Flatpak update. `--commit` only for your own installs: Flatpak's system helper refuses it from anyone
+ * but root ("Can't update to a specific commit without root permissions"), and a registry can't be asked for one. */
+export function flatpakCommand(tool: string, scope: Scope, ref: string, remote: string, commit: string, registry: boolean, name: string): FlatpakCommand {
+  const pinned = scope === 'user' && !registry
+  return { tool, args: ['update', '-y', '--noninteractive', `--${scope}`, ...(pinned ? [`--commit=${commit}`] : []), '--', ref], verify: { scope, ref, remote, commit, registry, pinned, name } }
 }
 
 async function flatpakItems(): Promise<{ items: UpdateItem[]; problems: string[]; checked: boolean }> {
@@ -122,8 +142,7 @@ async function flatpakItems(): Promise<{ items: UpdateItem[]; problems: string[]
       // `remote-ls --updates` compares commit ids, which never match for a registry: offered only when the build differs
       if (oci.has(i.origin ?? '')) {
         const ref = i.key.slice(`flatpak:${scope}:`.length)
-        const [have, offered] = await Promise.all([buildDate(flatpak, scope, ref, null), buildDate(flatpak, scope, ref, i.origin!)])
-        if (have && have === offered) continue
+        if (sameBuild(await altId(flatpak, scope, ref), i.id.slice(i.id.lastIndexOf('@') + 1))) continue
       }
       items.push(i)
     }
@@ -346,10 +365,8 @@ interface Run {
   items: UpdateItem[]
   /** PackageKit: the reviewed plan's package-ids; others: fixed argv per command. */
   expect?: string[]
-  /** `verify`: Flatpak's installed commit must be the reviewed one afterwards. */
-  /** commit: exactly that one is installed afterwards; date (registry remotes, whose commit ids are made up locally):
-   * the installed build has that date. */
-  commands?: { tool: string; args: string[]; verify?: { scope: Scope; ref: string; commit: string | null; date: string | null; name: string } }[]
+  /** `verify`: Flatpak's installed build must be the reviewed one afterwards. */
+  commands?: { tool: string; args: string[]; verify?: FlatpakCommand['verify'] }[]
   /** GitHub: downloaded, checked files and how each is installed. */
   steps?: github.Step[]
 }
@@ -408,12 +425,7 @@ async function planSource(source: UpdateSource, items: UpdateItem[]): Promise<Ru
         const registry = oci.get(scope)!.has(i.origin ?? '')
         const r = await call<{ commit: string; added: Record<string, string[]> }>('flatpak.update_check', { scope, remote: i.origin, ref }, 5 * 60_000)
         for (const [category, list] of Object.entries(r.added)) for (const item of list) group.access.push({ app: i.name, category, item })
-        if (registry) {
-          // A registry can't be asked for a commit: the newest build, checked afterwards by the date reviewed here
-          const date = await buildDate(tool, scope, ref, i.origin!)
-          if (!date) throw new Error('its build date couldn’t be read from the registry')
-          commands.push({ tool, args: ['update', '-y', '--noninteractive', `--${scope}`, '--', ref], verify: { scope, ref, commit: null, date, name: i.name } })
-        } else commands.push({ tool, args: ['update', '-y', '--noninteractive', `--${scope}`, `--commit=${r.commit}`, '--', ref], verify: { scope, ref, commit: r.commit, date: null, name: i.name } })
+        commands.push(flatpakCommand(tool, scope, ref, i.origin!, r.commit, registry, i.name))
         if (scope === 'system') group.needsPassword = true
       } catch (e) {
         group.blocked.push(`${i.name}: ${(e as Error).message}`)
@@ -471,14 +483,21 @@ async function execute(r: Run): Promise<UpdateOutcome | null> {
   // Each command on its own: one that fails doesn't stop the others (checking again says which were installed)
   const failures: string[] = []
   for (const c of r.commands ?? []) {
+    const v = c.verify
+    if (v && !v.pinned) {
+      const now = await run(c.tool, ['remote-info', `--${v.scope}`, '--show-commit', '--', v.remote, v.ref], { timeoutMs: 5 * 60_000 })
+      if (now.stdout.trim() !== v.commit) {
+        failures.push(now.code === 0 ? `${v.name}: a newer build came out since you reviewed it, so it wasn’t installed. Review the updates again.` : `${v.name}: ${v.remote} couldn’t be asked about it just now, so it wasn’t installed.`)
+        continue
+      }
+    }
     const res = await run(c.tool, c.args, { timeoutMs: 2 * 60 * 60_000 })
     if (res.code !== 0) {
       const why = (res.stderr || res.stdout).trim().split('\n').slice(-3).join(' ').slice(0, 400)
       failures.push(res.timedOut ? 'It took more than two hours and was stopped.' : why || `It stopped with code ${res.code}.`)
-    } else if (c.verify) {
-      const v = c.verify
-      const same = v.commit ? (await run(c.tool, ['info', `--${v.scope}`, '--show-commit', '--', v.ref])).stdout.trim() === v.commit : (await buildDate(c.tool, v.scope, v.ref, null)) === v.date
-      if (!same) failures.push(`${v.name}: the installed version is not the one reviewed.`)
+    } else if (v) {
+      const installed = v.registry ? await altId(c.tool, v.scope, v.ref) : (await run(c.tool, ['info', `--${v.scope}`, '--show-commit', '--', v.ref])).stdout.trim()
+      if (installed !== v.commit) failures.push(`${v.name}: the installed version is not the one reviewed.`)
     }
   }
   return failures.length ? { source: group.source, title: group.title, outcome: 'failed', message: failures.join(' ') } : null

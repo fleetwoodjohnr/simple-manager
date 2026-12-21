@@ -523,7 +523,12 @@ test('desktop: Desktop Studio removed from Settings; the desktop data kept in Si
   // a folder Desktop Studio coloured: its icon file, its record, and the folder's icon (GNOME's metadata) pointing at it
   const music = path.join(home, 'Music')
   mkdirSync(music, { recursive: true })
-  const studioIcon = `file://${path.join(data, 'desktop-studio', 'folder-icons', 'folder-df69a0.svg')}`
+  // named as on a real laptop, through desktop-forge (Desktop Studio's old name: a folder of links into its folder)
+  const studioIcon = `file://${path.join(data, 'desktop-forge', 'folder-icons', 'folder-df69a0.svg')}`
+  mkdirSync(path.join(data, 'desktop-forge'), { recursive: true })
+  symlinkSync(path.join(data, 'desktop-studio', 'folder-icons'), path.join(data, 'desktop-forge', 'folder-icons'))
+  mkdirSync(config, { recursive: true })
+  symlinkSync('desktop-studio', path.join(config, 'desktop-forge'))
   put(path.join(data, 'desktop-studio', 'folder-icons', 'folder-df69a0.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>')
   put(path.join(data, 'desktop-studio', 'folder-colors.json'), JSON.stringify({ version: 1, folders: [{ uri: `file://${music}`, color: '#df69a0', icon_uri: studioIcon, previous_icon: null }] }))
   execFileSync('gio', ['set', music, 'metadata::custom-icon', studioIcon], { env: { ...process.env, ...env } })
@@ -578,7 +583,7 @@ test('desktop: Desktop Studio removed from Settings; the desktop data kept in Si
   expect(JSON.parse(readFileSync(path.join(data, 'simple-manager-desktop', 'folder-colors.json'), 'utf8')).folders).toEqual([{ uri: `file://${music}`, color: '#df69a0', icon_uri: ownIcon, previous_icon: null }])
   expect(readFileSync(css, 'utf8')).toContain(`file://${config}/simple-manager-desktop/desktop-icons.css`)
   // gone to the Trash, not deleted
-  for (const f of [path.join(data, 'desktop-studio'), path.join(config, 'desktop-studio'), path.join(data, 'gnome-shell', 'extensions', 'desktop-studio@jrf.local'), path.join(config, 'systemd', 'user', 'desktop-studiod.service'), path.join(bin, 'desktop-studio')])
+  for (const f of [path.join(data, 'desktop-studio'), path.join(config, 'desktop-studio'), path.join(data, 'desktop-forge'), path.join(config, 'desktop-forge'), path.join(data, 'gnome-shell', 'extensions', 'desktop-studio@jrf.local'), path.join(config, 'systemd', 'user', 'desktop-studiod.service'), path.join(bin, 'desktop-studio')])
     expect(existsSync(f), f).toBe(false)
   expect(readlinkSync(path.join(bin, 'desktop-studio-mine'))).toBe('/usr/bin/true')
   expect(readdirSync(path.join(data, 'Trash', 'files'))).toEqual(expect.arrayContaining(['desktop-studio', 'desktop-studiod.service', 'desktop-studio@jrf.local']))
@@ -1677,7 +1682,7 @@ test('automation: the checks listed with their schedule off, run now from the pa
     ipcMain.handle('automation:status', () => ({
       unavailable: 'This is a development build, so there is no installed program for a timer to start.',
       tasks: ['System Checkup', 'Look for updates', 'Quick malware scan'].map((title, i) => ({
-        title, id: ['checkup', 'updates', 'malware'][i], schedule: 'off', last: null,
+        title, id: ['checkup', 'updates', 'malware'][i], schedule: null, last: null,
         explains: i === 2 ? 'AC power only' : '', unavailable: i === 2 ? 'No ClamAV' : null
       }))
     }))
@@ -1697,6 +1702,76 @@ test('automation: the checks listed with their schedule off, run now from the pa
   await expect(page.getByRole('radio', { name: 'Every day' })).toHaveCount(0)
   const axe = await new AxeBuilder({ page }).setLegacyMode(true).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
   expect(axe.violations.map((v) => `${v.id} — ${v.help}`)).toEqual([])
+  await quit(app)
+})
+
+test('automation: days and a time chosen and saved; what the last run found listed with its fix, which runs only when pressed', async () => {
+  const { app, page } = await launch()
+  await app.evaluate(({ ipcMain }) => {
+    // Stand-ins for systemd and the Checkup's fixes: what the page sends is recorded, nothing is scheduled or changed
+    const sm: { set: unknown[]; fixed: unknown[] } = { set: [], fixed: [] }
+    ;(globalThis as unknown as { sm: typeof sm }).sm = sm
+    const finding = { id: 'security:fw', area: 'security', severity: 'high', title: 'The firewall is off', detail: 'Turn it on to block incoming connections.', goto: { section: 'security', label: 'Open the Security Center' }, fix: { key: 'fw', label: 'Turn the firewall on', does: 'Starts the firewall with the default zone.', admin: true, unavailable: null, timed: false } }
+    const timed = { ...finding, id: 'security:ssh', title: 'SSH accepts passwords', fix: { ...finding.fix, key: 'ssh', timed: true } }
+    let schedule: unknown = null
+    const status = () => ({
+      unavailable: null,
+      tasks: [
+        { id: 'checkup', title: 'System Checkup', explains: '', unavailable: null, schedule: { days: [0, 1, 2, 3, 4, 5, 6], time: '00:00' }, next: Date.now() + 3600_000, stale: null, last: { at: Date.now(), ok: true, summary: '2 things need attention', items: [finding, timed] } },
+        { id: 'updates', title: 'Look for updates', explains: '', unavailable: null, schedule, next: schedule ? Date.now() + 7200_000 : null, stale: null, last: null }
+      ]
+    })
+    ipcMain.removeHandler('automation:status')
+    ipcMain.handle('automation:status', () => status())
+    ipcMain.removeHandler('automation:set')
+    ipcMain.handle('automation:set', (_e, id, s) => (sm.set.push([id, s]), (schedule = s), status()))
+    ipcMain.removeHandler('checkup:fix')
+    ipcMain.handle('checkup:fix', (_e, keys) => (sm.fixed.push(keys), [{ key: 'fw', label: 'Turn the firewall on', ok: true, message: 'Turn the firewall on: done. Verified the active setting.' }]))
+  })
+  const recorded = () => app.evaluate(() => (globalThis as unknown as { sm: { set: unknown[]; fixed: unknown[] } }).sm)
+  await nav(page, 'Automation').click()
+  const updates = page.getByRole('region', { name: 'Look for updates' })
+  await expect(updates.getByRole('group', { name: 'Days: Look for updates' })).toHaveCount(0)
+  await updates.getByRole('switch', { name: 'Run by itself: Look for updates' }).click()
+  // every day at 09:00 to begin with; weekdays at 07:30 chosen
+  await expect(updates.getByRole('button', { name: 'Sun', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await updates.getByRole('button', { name: 'Sun', exact: true }).click()
+  await updates.getByRole('button', { name: 'Sat', exact: true }).click()
+  await expect(updates.getByRole('button', { name: 'Sat', exact: true })).toHaveAttribute('aria-pressed', 'false')
+  await updates.getByLabel('Time: Look for updates').fill('07:30')
+  await updates.getByRole('button', { name: 'Save schedule' }).click()
+  await expect(page.getByRole('status', { name: 'Result' })).toHaveText('Look for updates: mon, tue, wed, thu, fri at 07:30.')
+  expect((await recorded()).set).toEqual([['updates', { days: [1, 2, 3, 4, 5], time: '07:30' }]])
+  await expect(updates.getByRole('button', { name: 'Save schedule' })).toBeDisabled() // saved: nothing to save
+  await expect(updates).toContainText('Next run:')
+  // no day: can't be saved
+  for (const d of ['Mon', 'Tue', 'Wed', 'Thu', 'Fri']) await updates.getByRole('button', { name: d, exact: true }).click()
+  await expect(updates.getByRole('button', { name: 'Save schedule' })).toBeDisabled()
+  await expect(updates).toContainText('Choose at least one day.')
+  // off: saved at once
+  await updates.getByRole('switch', { name: 'Run by itself: Look for updates' }).click()
+  expect((await recorded()).set.at(-1)).toEqual(['updates', null])
+
+  // 1.0.0's daily timer reads as every day at midnight
+  const checkup = page.getByRole('region', { name: 'System Checkup' })
+  await expect(checkup.getByLabel('Time: System Checkup')).toHaveValue('00:00')
+  const found = checkup.getByRole('list', { name: 'Found by the last run: System Checkup' })
+  await expect(found.getByRole('listitem')).toHaveCount(2)
+  await expect(found.getByRole('listitem').nth(0)).toContainText('Turn it on to block incoming connections.')
+  await expect(found.getByRole('listitem').nth(0)).toContainText('Fix: Turn the firewall on. Starts the firewall with the default zone. Asks for an administrator password.')
+  await expect(found.getByRole('listitem').nth(1)).toContainText('done from the Security Center') // reverts unless kept: not from here
+  await expect(found.getByRole('listitem').nth(1).getByRole('button', { name: 'Fix…' })).toHaveCount(0)
+  await found.getByRole('listitem').nth(0).getByRole('button', { name: 'Fix…' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Turn the firewall on' })
+  await expect(dialog).toContainText('administrator password')
+  expect((await recorded()).fixed).toEqual([]) // nothing until pressed
+  await dialog.getByRole('button', { name: 'Make this change' }).click()
+  await expect(page.getByRole('status', { name: 'Result' })).toHaveText('Turn the firewall on: done. Verified the active setting.')
+  expect((await recorded()).fixed).toEqual([['fw']])
+  const axe = await new AxeBuilder({ page }).setLegacyMode(true).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
+  expect(axe.violations.map((v) => `${v.id} — ${v.help}`)).toEqual([])
+  await found.getByRole('listitem').nth(0).getByRole('button', { name: 'Open the Security Center' }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Security Center')
   await quit(app)
 })
 

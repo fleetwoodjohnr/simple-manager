@@ -43,7 +43,10 @@ describe('counters', () => {
     expect(perf.parseStat('garbage')).toBeNull()
   })
   it('crashes in the last week, counted by program', () => {
-    expect(perf.crashes('[{"exe":"/usr/bin/a"},{"exe":"/usr/bin/a"},{"exe":"/opt/b"},{"pid":1}]')).toEqual([{ name: 'a', count: 2 }, { name: 'b', count: 1 }])
+    expect(perf.crashes('[{"exe":"/usr/bin/a"},{"exe":"/usr/bin/a"},{"exe":"/opt/b"},{"pid":1}]', '/home/u')).toEqual([{ name: 'a', count: 2, inHome: false }, { name: 'b', count: 1, inHome: false }])
+    // a copy in the home folder (a build of one's own, as on a real laptop: 128 sm-native crashes from tests) is counted apart
+    const dev = JSON.stringify([...Array(3)].map(() => ({ exe: '/home/u/project/x/node_modules/electron/dist/electron' })).concat([{ exe: '/usr/lib/electron/electron' }, { exe: '/home/user2/electron' }]))
+    expect(perf.crashes(dev, '/home/u')).toEqual([{ name: 'electron', count: 3, inHome: true }, { name: 'electron', count: 2, inHome: false }])
     expect(perf.crashes('not json')).toEqual([])
   })
 })

@@ -38,8 +38,13 @@ for id in checkup updates malware security cleanup profile-work; do
   u systemctl --user start simple-manager-$id.service || fail "start $id service"
   [ "$(u systemctl --user show simple-manager-$id.service -p Result --value)" = success ] || fail "$id service result"
 done
-# Each schedule as the app reads it back
-grep -q "^OnCalendar=daily" $d/simple-manager-checkup.timer && grep -q "^OnCalendar=weekly" $d/simple-manager-updates.timer || fail "schedules"
+# Each schedule as the app wrote it, and when systemd runs it next: checkup every day at 06:15, the others on Monday,
+# Wednesday or Friday at 21:40 (local time)
+grep -q "^OnCalendar=\*-\*-\* 06:15:00$" $d/simple-manager-checkup.timer && grep -q "^OnCalendar=Mon,Wed,Fri \*-\*-\* 21:40:00$" $d/simple-manager-updates.timer || fail "schedules"
+u systemctl --user show simple-manager-checkup.timer -p NextElapseUSecRealtime --value | grep -q " 06:15:00 " || fail "checkup not next at 06:15"
+for id in updates malware security cleanup; do
+  u systemctl --user show simple-manager-$id.timer -p NextElapseUSecRealtime --value | grep -qE "^(Mon|Wed|Fri) .* 21:40:00 " || fail "$id not next on Mon, Wed or Fri at 21:40"
+done
 # The switch to a profile: next at 07:30 local time
 u systemctl --user show simple-manager-profile-work.timer -p NextElapseUSecRealtime --value | grep -q " 07:30:00 " || fail "profile timer not at 07:30"
 # Off: disabled, files removed, daemon reloaded

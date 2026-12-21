@@ -35,6 +35,22 @@ const home = () => os.homedir()
 const userUnits = () => path.join(desktopBase('config'), 'systemd', 'user')
 const exists = (p: string) => fs.lstat(p).then(() => true, () => false)
 
+async function onlyLinksInto(p: string, folder: string): Promise<boolean> {
+  const inside = async (link: string) => {
+    const target = await fs.readlink(link).catch(() => null)
+    const t = target === null ? null : path.resolve(path.dirname(link), target)
+    return t !== null && (t === folder || t.startsWith(folder + path.sep))
+  }
+  const st = await fs.lstat(p).catch(() => null)
+  if (!st || st.uid !== process.getuid?.()) return false
+  if (st.isSymbolicLink()) return inside(p)
+  if (!st.isDirectory()) return false
+  const names = await fs.readdir(p).catch(() => null)
+  if (!names?.length) return false
+  for (const n of names) if (!(await fs.lstat(path.join(p, n))).isSymbolicLink() || !(await inside(path.join(p, n)))) return false
+  return true
+}
+
 /** Desktop Studio's files in your home folder: its folders, its own copy of the extension, its menu and desktop
  * entries, and the links its installer put in ~/.local/bin (only links that point into its folder). */
 export async function studioLeftovers(): Promise<string[]> {
@@ -49,6 +65,11 @@ export async function studioLeftovers(): Promise<string[]> {
   ]
   const out: string[] = []
   for (const p of found) if (await exists(p)) out.push(p)
+  // Its old name, desktop-forge: a link to its folder, or a folder of nothing but links into it
+  for (const base of ['data', 'config'] as const) {
+    const old = path.join(desktopBase(base), 'desktop-forge')
+    if (await onlyLinksInto(old, path.join(desktopBase(base), STUDIO_FOLDER))) out.push(old)
+  }
   const bin = path.join(home(), '.local', 'bin')
   for (const name of await fs.readdir(bin).catch(() => [] as string[])) {
     if (!name.startsWith('desktop-studio')) continue

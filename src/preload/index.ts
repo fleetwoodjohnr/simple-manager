@@ -28,6 +28,12 @@ const api: SimpleManagerApi = {
   automationStatus: () => ipcRenderer.invoke('automation:status'),
   automationSet: (id, schedule) => ipcRenderer.invoke('automation:set', id, schedule),
   automationRun: (id) => ipcRenderer.invoke('automation:run', id),
+  shownSection: () => ipcRenderer.invoke('app:shown-section'),
+  onShowSection: (f: () => void) => {
+    const on = () => f()
+    ipcRenderer.on('app:show-section', on)
+    return () => void ipcRenderer.removeListener('app:show-section', on)
+  },
   troubleshootFlows: () => ipcRenderer.invoke('troubleshoot:flows'),
   troubleshootRun: (id) => ipcRenderer.invoke('troubleshoot:run', id),
   troubleshootFix: (id) => ipcRenderer.invoke('troubleshoot:fix', id),

@@ -238,7 +238,9 @@ Moved to later: changing UFW and nftables rules; the Windows Defender Firewall a
 
 1.0.0 (2026-12-21) fixes 0.10.0's freezes (Trash through GVFS, the Trash's 50,000-entry limit, updates held by their
 dialog), deletes caches instead of trashing them, and adds folder colours and folder shortcuts with Desktop Studio's
-colours carried over. Which release gates are met and which stay open: [DEVELOPMENT_PLAN](../DEVELOPMENT_PLAN.md).
+colours carried over. 1.0.1 (2026-12-21) fixes folder colours named through Desktop Studio's old folder name,
+system-wide and registry Flatpak updates, checks GitHub apps that aren't Suite apps, and gives Automation days, a time
+and each finding's fix. Which release gates are met and which stay open: [DEVELOPMENT_PLAN](../DEVELOPMENT_PLAN.md).
 
 The plan's milestone contents are summarized in [REPOSITORY_MIGRATION.md](REPOSITORY_MIGRATION.md) (what comes from where) and [FEATURE_MATRIX.md](FEATURE_MATRIX.md).
 

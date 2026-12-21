@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { InstalledApp } from '../../src/shared/ipc-types'
-import { movedId, parseRepo, sameApp, suiteRepo, target, upstreamVersion, versionIn } from '../../src/main/github'
+import { candidates, movedId, parseRepo, sameApp, suiteRepo, target, upstreamVersion, versionIn } from '../../src/main/github'
 
 const app = (o: Partial<InstalledApp>): InstalledApp => ({ id: 'x', name: 'X', version: '1.0', source: 'rpm', nativeId: 'x', kind: 'desktop', system: false, repository: null, size: null, path: null, publisher: null, category: null, github: null, confidence: 'probable', evidence: [], dataFolders: [], removal: { how: 'none', reason: '' }, ...o })
 
@@ -65,5 +65,29 @@ describe('GitHub apps', () => {
     expect(target(app({ source: 'custom' }), 'linux').refused).toBeTruthy()
     expect(target(app({ source: 'arp' }), 'win32')).toMatchObject({ how: null, refused: null }) // told about, not installed
     expect(target(app({ nativeId: 'simple-manager', repository: '@commandline' }), 'linux').refused).toMatch(/updates itself/)
+  })
+
+  it('checks apps whose package names their GitHub project, as found on a real laptop (1.0.0 checked only the Suite)', () => {
+    const apps = [
+      app({ id: 'etcher', nativeId: 'balena-etcher', repository: '@commandline', github: 'balena-io/etcher' }),
+      app({ id: 'games', nativeId: 'simple-games', repository: '@commandline', github: 'fleetwoodjohnr/simple-game' }),
+      app({ id: 'connect', nativeId: 'simple-connect', repository: '@commandline' }),
+      app({ id: 'gh', nativeId: 'gh', repository: 'updates', github: 'cli/cli' }), // a repository's: target() refuses it later
+      app({ id: 'deb', nativeId: 'tool', source: 'dpkg', github: 'some/tool' }), // apt can't say it came from a file
+      app({ id: 'brave', nativeId: 'com.brave.Browser', source: 'flatpak', github: 'brave/brave-browser' }),
+      app({ id: 'odd', nativeId: 'odd', repository: '@commandline', github: '../etc' })
+    ]
+    const { wanted, problems } = candidates(apps, [])
+    expect(wanted.map((w) => [w.a.id, w.g.repo, !!w.detected])).toEqual([
+      ['etcher', 'balena-io/etcher', true],
+      ['games', 'fleetwoodjohnr/simple-game', true],
+      ['connect', 'fleetwoodjohnr/simple-connect', false],
+      ['gh', 'cli/cli', true]
+    ])
+    expect(problems).toEqual([])
+    expect(wanted.filter((w) => !target(w.a, 'linux').refused).map((w) => w.a.id)).toEqual(['etcher', 'games', 'connect'])
+    // one you added keeps your settings, and isn't added twice
+    const mine = { appId: 'etcher', repo: 'balena-io/etcher', name: 'Etcher', channel: 'beta' as const, pattern: null, version: null }
+    expect(candidates(apps, [mine]).wanted.filter((w) => w.a.id === 'etcher')).toEqual([{ a: apps[0], g: mine }])
   })
 })

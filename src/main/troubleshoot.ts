@@ -6,6 +6,7 @@
 import dns from 'node:dns'
 import net from 'node:net'
 import os from 'node:os'
+import path from 'node:path'
 import type { TroubleshootFix, TroubleshootFlow, TroubleshootResult, TroubleshootStep, TroubleshootVerdict } from '../shared/ipc-types'
 import * as activity from './activity'
 import { runTool } from './exec'
@@ -345,13 +346,18 @@ async function crashes(): Promise<TroubleshootResult> {
   const list = r.code === 0 ? parseCoredumps(r.stdout) : r.stdout.trim() ? null : []
   if (list === null) return unavailable('crashes', 'The crash records couldn’t be read.')
   const name = (exe: string) => exe.split('/').at(-1) ?? exe
-  const steps = list.length ? list.slice(0, 10).map((c) => step(name(c.exe), 'problem', `${c.count} crash${c.count === 1 ? '' : 'es'}, last ${new Date(c.last).toLocaleString()}. ${c.exe}`)) : [step('Crashes in the last 7 days', 'ok', 'None recorded.')]
+  // A copy inside your home folder (one you built or unpacked) is told apart: it isn't what the verdict is about
+  const inHome = (exe: string) => exe.startsWith(os.homedir() + path.sep)
+  const steps = list.length ? list.slice(0, 10).map((c) => step(name(c.exe), 'problem', `${c.count} crash${c.count === 1 ? '' : 'es'}, last ${new Date(c.last).toLocaleString()}. ${c.exe}${inHome(c.exe) ? ' (a copy in your home folder, not one installed for everyone)' : ''}`)) : [step('Crashes in the last 7 days', 'ok', 'None recorded.')]
+  const top = list.find((c) => !inHome(c.exe))
   return {
     flow: 'crashes',
     steps,
-    verdict: list.length
-      ? verdict('found', `${name(list[0].exe)} crashed ${list[0].count === 1 ? 'once' : `${list[0].count} times`} this week`, 'Updating the app is the usual fix, since crashes are often fixed in newer versions. If it keeps happening, reset its settings or report it to its makers with what you were doing.', { section: 'updates', label: 'Open Updates' })
-      : verdict('fine', 'No crashes recorded', 'No program crashed in the last 7 days, as far as the system recorded.'),
+    verdict: top
+      ? verdict('found', `${name(top.exe)} crashed ${top.count === 1 ? 'once' : `${top.count} times`} this week`, `Updating the app is the usual fix, since crashes are often fixed in newer versions. If it keeps happening, reset its settings or report it to its makers with what you were doing; \`coredumpctl info ${name(top.exe)}\` shows the details they need.`, { section: 'updates', label: 'Open Updates' })
+      : list.length
+        ? verdict('fine', 'Only copies in your home folder crashed', 'The programs that crashed run from inside your home folder, such as ones you build or unpacked yourself. If you don’t use one, remove that copy. Nothing installed for the whole system crashed.')
+        : verdict('fine', 'No crashes recorded', 'No program crashed in the last 7 days, as far as the system recorded.'),
     at: Date.now()
   }
 }

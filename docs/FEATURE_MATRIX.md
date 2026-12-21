@@ -57,4 +57,4 @@ Legend: **✅ Implemented** (tested on that platform) · **🧪 Implemented, CI-
 | System Checkup | ✅ one list from security, updates, storage, hardware, services, performance and backups; Fix recommended runs the Security Center's own fixes after review | 🧪 | 🧪 |
 | Backup & Recovery | ✅ 👁 snapper, Timeshift, Déjà Dup status (parsers unit-tested; real tools not run); undo list of changes made here · 🧪 snapper restore points listed and made through the helper (rpm/deb, 0.9.0; stand-in snapper in a container, real snapper not run) | 🧪 System Restore (experimental) | 🧪 Time Machine (experimental) |
 | Troubleshooting | ✅ No internet, Wi-Fi, No sound, Slow computer, Overheating (read-only; e2e on this system) | 🧪 internet, slow, overheating only | 🧪 internet, slow, overheating only |
-| Automation | ✅ systemd user timers for the Checkup and an update look, daily or weekly (container-tested on real systemd) | ⬜ Task Scheduler | ⬜ launchd |
+| Automation | ✅ systemd user timers for five checks, on the days and at the time you choose, each finding listed with its fix (container-tested on real systemd) | ⬜ Task Scheduler | ⬜ launchd |

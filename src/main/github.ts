@@ -438,6 +438,8 @@ export interface Found {
   choice: Choice
   target: Target
   pattern: string | null
+  /** Found from the package's own details (its project page), not a Suite app or one you added. */
+  detected?: boolean
   /** A custom source (custom.ts): it downloads and checks the file itself, and keeps following the app. */
   custom?: { by: string; fetch: () => Promise<{ file: string; sha256: string }>; follow: (a: InstalledApp, dest: string, tag: string) => Promise<void> }
 }
@@ -450,11 +452,9 @@ export function offer(id: string | null, f?: Found): void {
 
 const mb = (n: number | null) => (n === null ? null : `${(n / 1e6).toFixed(1)} MB`)
 
-/** Updates for tracked GitHub apps and recognized Simple Suite apps. */
-export async function items(apps: InstalledApp[], fresh = false): Promise<{ items: UpdateItem[]; problems: string[] }> {
-  if (fresh) for (const c of cache.values()) c.at = 0 // Check again asks GitHub again (each counts against the 60 an hour)
-  const wanted: { a: InstalledApp; g: Pick<GithubApp, 'repo' | 'channel' | 'pattern' | 'version'> }[] = []
-  const mine = await tracked()
+/** The apps to check on GitHub: the ones you added, Suite apps, and apps whose package names a GitHub project. */
+export function candidates(apps: InstalledApp[], mine: GithubApp[]) {
+  const wanted: { a: InstalledApp; g: Pick<GithubApp, 'repo' | 'channel' | 'pattern' | 'version'>; detected?: boolean }[] = []
   const problems: string[] = []
   for (const g of mine) {
     const a = apps.find((x) => x.id === g.appId)
@@ -462,12 +462,24 @@ export async function items(apps: InstalledApp[], fresh = false): Promise<{ item
     else problems.push(`${g.name} (github.com/${g.repo}): it isn’t on this computer any more, or was moved. Remove it under GitHub apps and add it again.`)
   }
   for (const a of apps) {
+    if (wanted.some((w) => w.a.id === a.id)) continue
     const repo = suiteRepo(a)
-    if (repo && (a.source === 'app_image' || a.nativeId === SUITE[repo]) && !wanted.some((w) => w.a.id === a.id)) wanted.push({ a, g: { repo, channel: 'stable', pattern: null, version: null } })
+    if (repo && (a.source === 'app_image' || a.nativeId === SUITE[repo])) wanted.push({ a, g: { repo, channel: 'stable', pattern: null, version: null } })
+    // Any other app installed from a release file whose package names its GitHub project: an rpm dnf says came from a
+    // file (target() refuses the rest), or an AppImage. Not a deb: apt doesn't record that, and asking it for every
+    // package with a GitHub homepage would be slow.
+    else if (a.github && REPO_RE.test(a.github) && (a.source === 'rpm' || a.source === 'app_image')) wanted.push({ a, g: { repo: a.github, channel: 'stable', pattern: null, version: null }, detected: true })
   }
+  return { wanted, problems }
+}
+
+/** Updates for apps on GitHub (candidates). */
+export async function items(apps: InstalledApp[], fresh = false): Promise<{ items: UpdateItem[]; problems: string[] }> {
+  if (fresh) for (const c of cache.values()) c.at = 0 // Check again asks GitHub again (each counts against the 60 an hour)
+  const { wanted, problems } = candidates(apps, await tracked())
   const out: UpdateItem[] = []
   for (const [k, v] of found) if (!v.custom) found.delete(k)
-  for (const { a, g } of wanted) {
+  for (const { a, g, detected } of wanted) {
     const t = target(a)
     if (t.refused) continue
     const refusal = await repoRefusal(a, t)
@@ -486,7 +498,7 @@ export async function items(apps: InstalledApp[], fresh = false): Promise<{ item
       // A file pattern replaces the format rule: the file must still be what the app is installed as.
       if (t.format && c.asset.format !== t.format) throw new Error(`The release file ${c.asset.name} isn’t ${t.format === 'appimage' ? 'an AppImage' : `a .${t.format} package`}, which is how this app is installed. Change the file pattern.`)
       const id = `github:${g.repo}:${a.id}@${c.tag}`
-      found.set(id, { app: a, repo: g.repo, choice: c, target: t, pattern: g.pattern })
+      found.set(id, { app: a, repo: g.repo, choice: c, target: t, pattern: g.pattern, detected })
       out.push({
         id,
         key: `github:${g.repo}:${a.id}`,
@@ -530,6 +542,7 @@ export async function plan(chosen: UpdateItem[], group: UpdatePlanGroup): Promis
     try {
       const { sha256, by, file } = f.custom ? { ...(await f.custom.fetch()), by: f.custom.by } : await checksum(f.repo, f.choice).then(async (k) => ({ ...k, file: await download(f.repo, f.choice, k.sha256) }))
       group.notes.push(`${item.name}: ${f.choice.asset.name}, downloaded and checked against ${by}.`)
+      if (f.detected) group.notes.push(`${item.name}: its project, github.com/${f.repo}, was found from the package’s own details. Only a file with the same package name is installed.`)
       if (f.target.note) group.notes.push(`${item.name}: ${f.target.note}`)
       if (f.target.how === 'packagekit') {
         group.needsPassword = true

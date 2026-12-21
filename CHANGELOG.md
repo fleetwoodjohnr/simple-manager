@@ -1,5 +1,33 @@
 # Changelog
 
+## 1.0.1 — 2026-12-21
+
+Fixes from the first day with 1.0.0, and Automation on the days and at the time you choose.
+
+- **Folder colours work with colours made in Desktop Studio.** Its records name the icons through
+  `~/.local/share/desktop-forge`, Desktop Studio's old name for its folder. 1.0.0 didn't follow that link, so the list
+  and every colour change failed with "Could not read saved folder colors", and **Remove Desktop Studio's files…**
+  stopped there after copying your data. Press it again: it goes on from the colours, and also removes the
+  desktop-forge links.
+- **Flatpaks installed for everyone update.** Flatpak lets only root ask for one exact version, which 1.0.0 did ("Can't
+  update to a specific commit without root permissions"). Simple Manager now asks the remote just before updating that
+  the build is still the one you reviewed, updates, and checks the installed build afterwards.
+- **Flatpaks from Fedora's registry** (Thunderbird, the Fedora runtimes) are compared by the registry's own id for the
+  build (Alt-id) instead of its date, which could differ for the same build ("not the one reviewed").
+- **GitHub apps are checked by themselves.** Any rpm installed from a downloaded file, or AppImage, whose package names
+  its GitHub project is now checked like the Suite apps (Etcher, for example). The file is checked against GitHub's
+  checksum or the release's checksum list, and must have the same package name.
+- **Automation runs on the days and at the time you choose**, instead of daily or weekly at a random time. A run missed
+  while the computer was off happens when it next starts. Existing schedules read as midnight.
+- **Automation lists what each check found, with what to do**: a **Fix…** where the System Checkup has one (it runs
+  only when you press it) and a button to the page that deals with it. Clicking a check's notification opens
+  Automation.
+- **"Keeps crashing" only for installed programs.** Crashes of copies inside your home folder, such as programs you
+  build, are information. sm-native, Simple Manager's app scanner, no longer leaves a crash record when Simple Manager
+  closes during a scan.
+- Safe maintenance and the Checkup's cleanup fix say what they do since 1.0.0: caches and build folders are deleted,
+  Simple Manager's own leftovers go to the Trash.
+
 ## 1.0.0 — 2026-12-21
 
 The first full release, for Linux (Fedora, Debian and Ubuntu, with GNOME for the desktop features). Windows and macOS

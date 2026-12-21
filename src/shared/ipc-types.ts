@@ -770,15 +770,22 @@ export interface DesktopWidgets {
   styleSpec: Record<string, { kind: 'enum' | 'bool' | 'int' | 'float' | 'color'; range: [number, number] | [string, string][] | null }>
   layouts: { name: string; shown: number }[]
 }
+/** When a check runs by itself: days 0 (Sunday) to 6 (Saturday), and a local time "HH:MM". */
+export interface AutomationSchedule {
+  days: number[]
+  time: string
+}
 export interface AutomationTask {
   id: 'checkup' | 'updates' | 'malware' | 'security' | 'cleanup'
   unavailable: string | null
   title: string
   explains: string
-  schedule: 'off' | 'daily' | 'weekly'
+  /** null: off */
+  schedule: AutomationSchedule | null
   /** When the timer next fires; null when it isn't running. */
   next: number | null
-  last: { at: number; ok: boolean; summary: string } | null
+  /** items: what the last run found, each with what to do (the Checkup's findings and fixes). */
+  last: { at: number; ok: boolean; summary: string; items: Recommendation[] } | null
   /** Why a saved schedule isn't doing what it says, or null. */
   stale: string | null
 }
@@ -1481,7 +1488,11 @@ export interface SimpleManagerApi {
   backupMakeRestorePoint(): Promise<Checked<number>>
   backupRestorePointsUnavailable(): Promise<string | null>
   automationStatus(): Promise<AutomationStatus>
-  automationSet(id: AutomationTask['id'], schedule: AutomationTask['schedule']): Promise<AutomationStatus>
+  automationSet(id: AutomationTask['id'], schedule: AutomationSchedule | null): Promise<AutomationStatus>
+  /** The page Simple Manager was asked to open (`--show automation`, from a scheduled run's notification), once. */
+  shownSection(): Promise<string | null>
+  /** Called when Simple Manager, already open, is asked to open a page: then ask shownSection() */
+  onShowSection(f: () => void): () => void
   automationRun(id: AutomationTask['id']): Promise<{ ok: boolean; summary: string }>
   troubleshootFlows(): Promise<TroubleshootFlow[]>
   troubleshootRun(id: TroubleshootFlow['id']): Promise<TroubleshootResult>

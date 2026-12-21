@@ -24,13 +24,24 @@ def _path(uri):
     return Gio.File.new_for_uri(uri).get_path()
 
 
-def _records(colors, also=None):
+def _same_dir(a, b):
+    """The same folder once links are followed: Desktop Studio's records can name its icons through a link to its
+    folder (~/.local/share/desktop-forge, its old name)."""
+    return b is not None and os.path.realpath(a) == os.path.realpath(b)
+
+
+def _studio_icons():
+    return Path(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")) / "desktop-studio" / "folder-icons"
+
+
+def _records(colors):
     """Desktop Studio's own checks (no folder listed twice among them), then: each icon one of this store's colour
-    icons (or, while they are carried over, Desktop Studio's: `also`)."""
+    icons, or Desktop Studio's (records copied from it keep naming its icons until Remove Desktop Studio repoints
+    them)."""
     records = colors.load()
     for r in records:
         icon = _path(r.icon_uri) if r.icon_uri.startswith("file://") else None
-        if not icon or Path(icon).parent not in (colors.icon_dir, also) or not ICON_NAME.fullmatch(Path(icon).name):
+        if not icon or not (_same_dir(Path(icon).parent, colors.icon_dir) or _same_dir(Path(icon).parent, _studio_icons())) or not ICON_NAME.fullmatch(Path(icon).name):
             raise ValueError("Could not read saved folder colors. Your existing icons have been left in place.")
     return records
 
@@ -148,12 +159,12 @@ def repoint(old_dir, new_dir):
     """After Desktop Studio's data was copied to Simple Manager's folder: each folder still showing Desktop Studio's
     icon is pointed at the copy, and the copied records say so. A folder whose icon was changed since is left alone."""
     old, new = _store(old_dir), _store(new_dir)
-    records = _records(new, also=old.icon_dir) if new.store_path.exists() else []
+    records = _records(new) if new.store_path.exists() else []
     moved, kept = 0, 0
     out = []
     for r in records:
         icon = Path(_path(r.icon_uri))
-        if icon.parent != old.icon_dir:
+        if not _same_dir(icon.parent, old.icon_dir):
             out.append(r)
             continue
         copy = new.icon_dir / icon.name

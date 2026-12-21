@@ -22,17 +22,32 @@ dnf-automatic and GNOME Software install updates on their own, sometimes for man
 ten minutes for them, then stops without changing anything. Try again later, or see what's running:
 `systemctl status dnf5-automatic.service`.
 
-**A Flatpak from Fedora's own registry keeps coming back** (Thunderbird, `org.fedoraproject.Platform`). Fixed in
-0.9.1. Fedora's Flatpaks come from a container registry, and Flatpak gives each one a different id on every computer.
-Simple Manager now compares their build dates instead.
+**"Can't update to a specific commit without root permissions"** (Brave, the GNOME runtime). Fixed in 1.0.1. Flatpak
+lets only root ask for one exact version of a Flatpak installed for everyone, which is how 1.0.0 asked. Simple Manager
+now updates those to the newest build, after asking the remote just before that it is still the one you reviewed, and
+checks the installed build afterwards.
+
+**A Flatpak from Fedora's own registry keeps coming back, or says "not the one reviewed"** (Thunderbird,
+`org.fedoraproject.Platform`). Fedora's Flatpaks come from a container registry, and Flatpak gives each one a
+different id on every computer. Since 1.0.1 Simple Manager compares the registry's own id for the build, which
+`flatpak info` shows as **Alt-id**, instead of build dates.
 
 **A Simple Suite app isn't offered** (Simple Budget, Simple Connect, Simple Share…). Fixed in 0.9.1: their packages
 are recognized by name. A package installed from a repository is updated by that repository, not from GitHub.
 Updates show only for packages installed from a downloaded file (dnf records `@commandline`) or with `rpm` itself.
 
-**Your own GitHub app isn't offered.** Add it under **Updates → GitHub apps**. Its installed version must be known,
-and the release must publish a checksum (GitHub's digest or a checksum file). Without one, Simple Manager can't check
-the file and won't install it.
+**Your own GitHub app isn't offered.** Since 1.0.1, an rpm installed from a downloaded file, or an AppImage, is
+checked by itself when its package names its GitHub project (`rpm -q --qf '%{URL}\n' <name>`). Otherwise add it under
+**Updates → GitHub apps** (deb packages always need this: apt doesn't record that a package came from a file). Its
+installed version must be known, and the release must publish a checksum (GitHub's digest or a checksum file).
+Without one, Simple Manager can't check the file and won't install it.
+
+## Folder colours
+
+**"Could not read saved folder colors"** (Desktop Icons → Folder colours, and Remove Desktop Studio stopping there).
+Fixed in 1.0.1. Desktop Studio's records name its icons through `~/.local/share/desktop-forge`, its old name, which is
+a link to its folder; 1.0.0 didn't follow the link. If Remove Desktop Studio stopped there, press it again in 1.0.1:
+your data was already copied, and it goes on from the colours.
 
 ## SELinux alerts
 

@@ -6,7 +6,7 @@
 //! the releases itself, so no token it wasn't given (such as the GitHub CLI's) is ever sent.
 
 use std::cmp::Ordering;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::process::ExitCode;
 
 use serde_json::{Value, json};
@@ -28,19 +28,25 @@ fn main() -> ExitCode {
         Some("verify") => stdin().and_then(|input| verify(&input)),
         Some("version") => Ok(json!(env!("CARGO_PKG_VERSION"))),
         _ => {
-            eprintln!("usage: sm-native inventory | github | verify | version");
+            let _ = writeln!(std::io::stderr(), "usage: sm-native inventory | github | verify | version");
             return ExitCode::from(2);
         }
     };
-    match result {
-        Ok(Value::String(s)) => println!("{s}"),
-        Ok(v) => println!("{v}"),
+    // Written, not println!-ed: the reader may be gone (Simple Manager closed during a scan), and println! panics then,
+    // which with panic = "abort" left a crash record (and a core dump) each time
+    let (text, code) = match result {
+        Ok(Value::String(s)) => (s, ExitCode::SUCCESS),
+        Ok(v) => (v.to_string(), ExitCode::SUCCESS),
         Err(e) => {
-            eprintln!("{e}");
+            let _ = writeln!(std::io::stderr(), "{e}");
             return ExitCode::FAILURE;
         }
+    };
+    let mut out = std::io::stdout().lock();
+    if writeln!(out, "{text}").and_then(|()| out.flush()).is_err() {
+        return ExitCode::FAILURE;
     }
-    ExitCode::SUCCESS
+    code
 }
 
 fn stdin() -> Result<Value, String> {

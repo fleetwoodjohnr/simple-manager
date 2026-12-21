@@ -119,6 +119,42 @@ class FolderTests(unittest.TestCase):
         folders.reset(self.uri(music))
         self.assertEqual(self.meta[music], "file:///usr/share/icons/changed-since.svg")
 
+    def test_desktop_studio_records_through_its_old_folder_name(self):
+        # As on a real laptop: the records name ~/.local/share/desktop-forge/folder-icons/…, and desktop-forge holds
+        # links into desktop-studio (its old name)
+        old = os.path.join(self.data, "desktop-studio")
+        os.makedirs(old)
+        FolderColors(old).apply(self.uri(self.photos), "#e5b52f")
+        forge = os.path.join(self.data, "desktop-forge")
+        os.makedirs(forge)
+        os.symlink(os.path.join(old, "folder-icons"), os.path.join(forge, "folder-icons"))
+        store = os.path.join(old, "folder-colors.json")
+        with open(store) as handle:
+            saved = json.load(handle)
+        via = self.uri(os.path.join(forge, "folder-icons", "folder-e5b52f.svg"))
+        saved["folders"][0]["icon_uri"] = via
+        with open(store, "w") as handle:
+            json.dump(saved, handle)
+        self.meta[self.photos] = via
+        self.assertEqual([f["color"] for f in folders.state()["folders"]], ["#e5b52f"])
+        folders.apply(self.photos, "#33a65c")  # its colour can be changed
+        folders.apply(self.photos, "#e5b52f")
+        saved["folders"][0]["icon_uri"] = via
+        with open(store, "w") as handle:
+            json.dump(saved, handle)
+        self.meta[self.photos] = via
+        # Copied by a Remove Desktop Studio that stopped before repointing (1.0.0): the copy is listed and changeable
+        new = os.path.join(self.data, "simple-manager-desktop")
+        shutil.copytree(old, new)
+        self.assertEqual([f["color"] for f in folders.state()["folders"]], ["#e5b52f"])
+        music = os.path.join(self.root, "Music")
+        os.makedirs(music)
+        folders.apply(music, "#df69a0")
+        self.assertEqual(folders.repoint(old, new), {"moved": 1, "kept": 0})
+        self.assertEqual(self.meta[self.photos], self.uri(os.path.join(new, "folder-icons", "folder-e5b52f.svg")))
+        shutil.rmtree(old)
+        self.assertEqual(sorted(f["color"] for f in folders.state()["folders"]), ["#df69a0", "#e5b52f"])
+
 
 if __name__ == "__main__":
     unittest.main()

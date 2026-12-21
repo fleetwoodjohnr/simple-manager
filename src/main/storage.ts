@@ -4,8 +4,9 @@
 //  - Regenerable: known caches, and folders their program tagged as caches (CACHEDIR.TAG). Rebuilt when needed;
 //  - Requires review: old downloads and installer files in Downloads, duplicate copies, the Trash;
 //  - Protected: everything else, never suggested.
-// Nothing is deleted outright: items go to the Trash (restorable from Files until it is emptied), each checked again
-// just before. Emptying the Trash is the one irreversible step, asked for separately. Every run is kept in a manifest.
+// Each item is checked again just before. Caches and build folders (regenerable) are deleted after your review, since
+// their programs make them again; everything else goes to the Trash (restorable from Files until it is emptied), and
+// emptying the Trash is asked for separately. Every run is kept in a manifest.
 import { app, shell } from 'electron'
 import { toTrash } from './trash'
 import { runTool } from './exec'

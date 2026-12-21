@@ -373,20 +373,28 @@ export async function setPowerProfile(profile: unknown): Promise<SecurityOutcome
 
 // ---------- Recommendations ----------
 
-/** Programs that crashed in the last 7 days, from systemd-coredump's records you may read (your own). */
-export function crashes(json: string): { name: string; count: number }[] {
+/** Programs that crashed in the last 7 days, from systemd-coredump's records you may read (your own). inHome: a copy
+ * that runs from inside your home folder (one you built or unpacked), counted apart from an installed one. */
+export function crashes(json: string, home = os.homedir()): { name: string; count: number; inHome: boolean }[] {
   let rows: { exe?: unknown }[] = []
   try {
     rows = JSON.parse(json) as { exe?: unknown }[]
   } catch {
     return []
   }
-  const by = new Map<string, number>()
-  for (const r of Array.isArray(rows) ? rows : []) if (typeof r?.exe === 'string') by.set(path.basename(r.exe), (by.get(path.basename(r.exe)) ?? 0) + 1)
-  return [...by].map(([name, count]) => ({ name: name.slice(0, 64), count })).sort((a, b) => b.count - a.count)
+  const by = new Map<string, { name: string; count: number; inHome: boolean }>()
+  for (const r of Array.isArray(rows) ? rows : []) {
+    if (typeof r?.exe !== 'string') continue
+    const inHome = r.exe.startsWith(home + path.sep)
+    const name = path.basename(r.exe).slice(0, 64)
+    const c = by.get(`${inHome}:${name}`) ?? { name, count: 0, inHome }
+    c.count++
+    by.set(`${inHome}:${name}`, c)
+  }
+  return [...by.values()].sort((a, b) => b.count - a.count)
 }
 
-export async function recentCrashes(): Promise<{ name: string; count: number }[] | null> {
+export async function recentCrashes(): Promise<ReturnType<typeof crashes> | null> {
   if (!linux) return null
   const r = await runTool('coredumpctl', ['--json=short', '--no-pager', 'list', '--since=-7d'], { timeoutMs: 10_000 })
   if (!r) return null
@@ -452,7 +460,9 @@ export async function advice(): Promise<PerfAdvice> {
   if (crashed) {
     checked.push('crashes in the last 7 days (your programs)')
     for (const c of crashed.filter((c) => c.count >= 3).slice(0, 5))
-      items.push({ key: `crash-${c.name}`, level: 'warn', title: `${c.name} keeps crashing`, evidence: `It crashed ${c.count} times in the last 7 days (systemd-coredump's records).`, recommendation: 'Update it (Updates), and if it goes on, report it to its developers with the crash details (coredumpctl).' })
+      items.push(c.inHome
+        ? { key: `crash-home-${c.name}`, level: 'info', title: `A copy of ${c.name} in your home folder keeps crashing`, evidence: `A ${c.name} that runs from inside your home folder crashed ${c.count} times in the last 7 days (systemd-coredump's records). It isn't one installed for the whole system.`, recommendation: 'Such copies are usually programs you build or unpacked yourself, which crash while they are being worked on (or closed in a hurry). If you don’t use it, remove that copy; Troubleshooting → An app keeps crashing shows where it is.' }
+        : { key: `crash-${c.name}`, level: 'warn', title: `${c.name} keeps crashing`, evidence: `It crashed ${c.count} times in the last 7 days (systemd-coredump's records).`, recommendation: `Update it under Updates: crashes are often fixed in newer versions. If it goes on, Troubleshooting → An app keeps crashing lists each crash, and \`coredumpctl info ${c.name}\` shows the details to send its makers.` })
   }
   if (!procs.unavailable) {
     checked.push('programs using a lot of processor time in the background')

@@ -100,7 +100,7 @@ export function fromCleanup(list: CleanupItem[]): Item[] {
     title: `${size(total)} of caches and leftovers can go`,
     detail: `${names}. Programs make their caches again when they need them. Estimated from your last home scan.`,
     goto: { section: 'storage', label: 'Open Storage & Cleanup' },
-    fix: { key: 'cleanup:recommended', label: `Move ${go.length === 1 ? 'it' : `these ${go.length}`} to the Trash`, does: 'Each is checked again first and moved only if it hasn’t changed since the scan. You can restore them from the Trash; the space comes back when you empty it.', admin: false, unavailable: null, timed: false }
+    fix: { key: 'cleanup:recommended', label: `Clean up ${go.length === 1 ? 'it' : `these ${go.length}`}`, does: 'Each is checked again first and removed only if it hasn’t changed since the scan. Caches and build folders, which their programs make again, are deleted; Simple Manager’s own leftovers go to the Trash, where you can restore them.', admin: false, unavailable: null, timed: false }
   }]
 }
 
@@ -126,7 +126,7 @@ export function fromStartup(s: StartupStatus): Item[] {
 
 export function fromPerformance(a: PerfAdvice): Item[] {
   // Free space is the Storage part's to say, once
-  return a.items.filter((i) => i.level === 'warn' && !i.key.startsWith('space-')).map((i) => ({ id: `performance:${i.key}`, area: 'performance' as const, severity: 'medium' as const, title: i.title, detail: `${i.evidence} ${i.recommendation}`.trim(), goto: { section: 'performance', label: 'Open Performance' }, fix: null }))
+  return a.items.filter((i) => i.level === 'warn' && !i.key.startsWith('space-')).map((i) => ({ id: `performance:${i.key}`, area: 'performance' as const, severity: 'medium' as const, title: i.title, detail: `${i.evidence} ${i.recommendation}`.trim(), goto: i.key.startsWith('crash-') ? { section: 'troubleshooting', label: 'Open Troubleshooting' } : { section: 'performance', label: 'Open Performance' }, fix: null }))
 }
 
 export function fromBackup(b: BackupStatus): Item[] {
@@ -195,16 +195,16 @@ export async function run(): Promise<CheckupResult> {
  * gone from the list. Estimated savings are never reported as space freed. */
 async function cleanUp(): Promise<{ key: string; label: string; ok: boolean; message: string }> {
   const key = 'cleanup:recommended'
-  const label = 'Caches and leftovers to the Trash'
+  const label = 'Caches and leftovers cleaned up'
   const list = (await storage.items()).filter((i) => i.class !== 'review' && !i.blockedBy)
-  if (!list.length) return { key, label, ok: false, message: 'Nothing recommended is left to move.' }
+  if (!list.length) return { key, label, ok: false, message: 'Nothing recommended is left to clean up.' }
   const r = await storage.clean(list.map((i) => ({ id: i.id, stamp: i.stamp })))
   if (!r.ok) return { key, label, ok: false, message: r.message }
   const moved = r.run.items.filter((i) => i.ok)
   const left = new Set((await storage.items()).map((i) => i.path))
   const verified = moved.length > 0 && moved.every((i) => !left.has(i.path))
   const not = r.run.items.filter((i) => !i.ok)
-  return { key, label, ok: verified && !not.length, message: `${moved.length} moved to the Trash (${size(moved.reduce((a, i) => a + i.bytes, 0))} by the scan's estimate); empty the Trash to get the space back.${not.length ? ` Not moved: ${not.map((i) => `${i.name} (${i.message})`).join('; ')}.` : ''}${verified ? '' : ' Some still appear in the cleanup list: check Storage & Cleanup.'}` }
+  return { key, label, ok: verified && !not.length, message: `${storage.cleanSummary(r.run)} (${size(moved.reduce((a, i) => a + i.bytes, 0))} by the scan's estimate).${not.length ? ` Not done: ${not.map((i) => `${i.name} (${i.message})`).join('; ')}.` : ''}${verified ? '' : ' Some still appear in the cleanup list: check Storage & Cleanup.'}` }
 }
 
 /** The fixes the person approved, one after the other: each is looked up again as a finding found now, and one that
