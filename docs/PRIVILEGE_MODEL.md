@@ -64,7 +64,7 @@
 
 Removing apps goes through the system's own software services (PackageKit, Flatpak's system helper, snapd, an app's own uninstaller) and their own password prompts. Simple Manager's code never runs elevated for it, and those services are open to any program the user runs, so removal also works from the AppImage: it adds no ability a user program doesn't already have. The view-only rule for AppImage and portable copies is about Simple Manager's own helper, which only an installed package can provide.
 
-## Helper verbs (0.6.2; protocol 5 since 0.10.0)
+## Helper verbs (0.6.2; protocol 6 since 1.1.0)
 
 `simple-manager-helper` (`/usr/libexec/simple-manager/`, root-owned, installed only by the rpm and deb; polkit action `app.simplemanager.helper`, active local sessions only):
 
@@ -79,6 +79,7 @@ Removing apps goes through the system's own software services (PackageKit, Flatp
 | `restore-points` | root (pkexec) | `snapper --jsonout -c root list`, only when snapper has a configuration named root of `/`: each snapshot's number, date, type and description (truncated), the last 50. Otherwise (0.10.0), when Timeshift has a backup device in `/etc/timeshift/timeshift.json` (or the older `/etc/timeshift.json`): `timeshift --list --scripted`, read only if it prints Timeshift's table header or its words for none (anything else is refused rather than counted) | none |
 | `restore-point` | root (pkexec) | `snapper -c root create --type single --cleanup-algorithm number --description "Simple Manager restore point" --print-number`, with the same configuration check. snapper's own number rule removes old ones. With Timeshift instead: `timeshift --create --scripted --yes --comments "Simple Manager restore point" --tags O` (up to an hour: rsync mode copies the system the first time), then the new snapshot is found in its list. Nothing is restored or deleted by the helper | none |
 | `ssh-server` | root (pkexec) | `off`: `systemctl disable --now` for whichever of `sshd.service`, `ssh.service`, `sshd.socket`, `ssh.socket` runs or starts with the computer, then checks none does. `on`: `systemctl enable --now` for the installed service. One password, where systemctl as the user would ask once per step | `on`, `off` |
+| `clean-system` (1.1.0) | root (pkexec) | `logs`: `journalctl --rotate`, then `--vacuum-time=14d`. `crash-dumps`: regular files in `/var/lib/systemd/coredump` older than 7 days, opened relative to that folder without following links. `package-downloads`: the package manager's own clean command for downloaded packages (`dnf clean packages`, `apt-get clean`); package lists stay | `logs`, `crash-dumps`, `package-downloads` |
 
 The state of these levels is `/etc/simple-manager/hardening.json` (root-owned, world-readable). Each verb snapshots the files it touches and restores them, and restarts what it restarted, if any step fails.
 

@@ -13,7 +13,7 @@ from .registry import BY_ID, SETTINGS
 
 _EXTRA = ("animations.enabled", "snap.edge_tiling", "dock.position", "dock.visibility", "dock.extend",
           "dock.length", "dock.transparency", "dock.shrink", "dock.indicator", "dock.intellihide_mode")
-_GROUPS = ("windows", "animations", "tiling", "snap", "top_bar", "chrome", "notifications")
+_GROUPS = ("windows", "animations", "tiling", "snap", "top_bar", "chrome", "look", "notifications")
 _NOT_LOOK = {"windows.exclude", "top_bar.battery_percentage", "notifications.banners",
              "snap.gnome_edge_before"}
 
@@ -25,7 +25,21 @@ MANAGED = tuple(
         or (s.backend != "gsettings" and s.id.split(".", 1)[0] in _GROUPS)
         or s.id in ("wallpaper.blur", "wallpaper.dim")))
 
+# The dock's own "Fixed opacity" uses Dash to Dock's number, not chrome.dock.opacity: a preset that sets the opacity
+# leaves the background at its default, which is that color and opacity.
 PRESETS = (
+    {"id": "island", "name": "Island", "icon": "view-continuous-symbolic",
+     "description": "Three floating glass islands, a glass dock and dark glass menus with one highlight color. "
+                    "The song that is playing shows beside the clock.",
+     "values": {"top_bar.floating": True, "top_bar.island": True, "top_bar.margin": 8, "top_bar.radius": 18,
+                "top_bar.blur": True, "top_bar.now_playing": True, "chrome.top_bar.height": 36,
+                "chrome.top_bar.background": "#15131f", "chrome.top_bar.opacity": 0.62,
+                "look.glass_menus": True, "look.glass_dock": True, "look.accent": "#2ce5ee",
+                "dock.position": "BOTTOM", "dock.visibility": "intelligent",
+                "chrome.dock.background": "#15131f", "chrome.dock.opacity": 0.62,
+                "snap.quarters": True, "snap.gaps": 8, "windows.shadow": "strong",
+                "animations.window_open": "scale", "animations.window_close": "fade",
+                "animations.duration": 200, "notifications.position": "center"}},
     {"id": "minimal", "name": "Minimal", "icon": "view-reveal-symbolic",
      "description": "Out of the way: the top bar and dock hide until you need them.",
      "values": {"chrome.top_bar.visibility": "intelligent", "top_bar.show_activities": False,
@@ -44,13 +58,13 @@ PRESETS = (
      "description": "A translucent bar, a floating dock with a dot under open apps, soft round windows.",
      "values": {"chrome.top_bar.opacity": 0.78, "top_bar.blur": True, "top_bar.clock_position": "right",
                 "dock.position": "BOTTOM", "dock.visibility": "intelligent",
-                "dock.transparency": "FIXED", "chrome.dock.opacity": 0.55, "dock.indicator": "DOT",
+                "chrome.dock.opacity": 0.55, "dock.indicator": "DOT",
                 "windows.corner_radius": 12, "windows.shadow": "strong",
                 "animations.window_open": "scale", "animations.minimize": "scale",
                 "animations.duration": 260, "notifications.position": "right"}},
     {"id": "windows", "name": "Windows-inspired", "icon": "view-app-grid-symbolic",
      "description": "A full-width taskbar along the bottom, the clock on the right, snap to corners.",
-     "values": {"dock.position": "BOTTOM", "dock.extend": True, "dock.length": 1.0, "dock.visibility": "always", "dock.indicator": "METRO", "dock.transparency": "FIXED",
+     "values": {"dock.position": "BOTTOM", "dock.extend": True, "dock.length": 1.0, "dock.visibility": "always", "dock.indicator": "METRO",
                 "chrome.dock.opacity": 0.9, "top_bar.clock_position": "right",
                 "windows.corner_radius": 8, "windows.shadow": "subtle", "snap.edge_tiling": True,
                 "snap.quarters": True, "animations.window_open": "slide", "animations.duration": 200,
@@ -74,7 +88,7 @@ PRESETS = (
                     "others fading a little.",
      "values": {"windows.inactive_opacity": 0.9,
                 "windows.corner_radius": 14, "windows.shadow": "strong", "top_bar.blur": True,
-                "top_bar.floating": True, "chrome.top_bar.opacity": 0.5, "dock.transparency": "FIXED",
+                "top_bar.floating": True, "chrome.top_bar.opacity": 0.5,
                 "chrome.dock.opacity": 0.4, "notifications.opacity": 0.85,
                 "animations.window_open": "fade", "animations.window_close": "fade"}},
     {"id": "compact", "name": "Compact", "icon": "zoom-out-symbolic",

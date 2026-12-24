@@ -182,6 +182,97 @@ export function chromeStylesheet(chrome) {
 `;
 }
 
+/**
+ * The glass look: the bar as three islands, glass menus and a glass dock, as CSS (Simple Manager).
+ *
+ * Pure, like chromeStylesheet, which it follows in the same file. `dark` is the shell's own style: the theme keeps
+ * its text colours, so the glass under them has to be dark or light to match. Focus rings are the theme's own.
+ */
+export function glassStylesheet({island, menus, dock, accent, radius = 0} = {}, chrome, dark = true) {
+    const bar = chrome.top_bar;
+    const strong = /^#[0-9a-f]{6}$/i.test(accent ?? '') ? accent : null;
+    const on = strong ?? '-st-accent-color';
+    const onText = strong ? automaticForeground(strong) : '-st-accent-fg-color';
+    const ink = dark ? '#ffffff' : '#1b1826';
+    let css = '';
+    if (island) {
+        css += `
+#panel { background-color: transparent !important; border-color: transparent !important; }
+#panelLeft, #panelCenter, #panelRight {
+    background-color: ${rgba(bar.background, bar.opacity)}; border-radius: ${radius}px;
+    box-shadow: inset 0 0 0 1px ${rgba(bar.foreground, 0.12)};
+}
+#panel:overview #panelLeft, #panel:overview #panelCenter, #panel:overview #panelRight,
+#panel.unlock-screen #panelLeft, #panel.unlock-screen #panelCenter, #panel.unlock-screen #panelRight {
+    background-color: transparent; box-shadow: none;
+}
+`;
+    }
+    if (menus) {
+        const tile = rgba(ink, dark ? 0.08 : 0.06);
+        const hover = rgba(ink, dark ? 0.14 : 0.10);
+        const press = rgba(ink, dark ? 0.20 : 0.15);
+        const cards = ['.message', '.events-button', '.world-clocks-button', '.weather-button', '.quick-toggle-menu'];
+        const inMenus = list => (state = '') => list.map(c => `.popup-menu-content ${c}${state}`).join(', ');
+        const each = inMenus(cards);
+        const buttons = inMenus(['.icon-button', '.button', '.message-list-clear-button', '.calendar .pager-button']);
+        css += `
+.popup-menu-content, .candidate-popup-content {
+    background-color: ${dark ? 'rgba(24,21,36,0.93)' : 'rgba(247,246,252,0.95)'}; border: 1px solid ${rgba(ink, 0.12)};
+    box-shadow: 0 3px 10px 0 rgba(0,0,0,0.28);
+}
+.notification-banner { background-color: ${dark ? 'rgba(24,21,36,0.95)' : 'rgba(247,246,252,0.96)'}; border: 1px solid ${rgba(ink, 0.12)}; border-radius: 22px; }
+.datemenu-popover, .quick-settings { border-radius: 28px; }
+.quick-settings { padding: 18px; }
+${buttons()} { background-color: ${tile}; }
+${buttons(':hover')} { background-color: ${hover}; }
+${buttons(':active')} { background-color: ${press}; }
+.popup-menu-content .calendar .calendar-day, .popup-menu-content .calendar .calendar-day-heading, .popup-menu-content .calendar .calendar-month-label { background-color: transparent; }
+.popup-menu-content .calendar .calendar-day:hover, .popup-menu-content .calendar .calendar-day:selected { background-color: ${hover}; }
+${each()} { background-color: ${tile}; border-radius: 18px; }
+${each(':hover')} { background-color: ${hover}; }
+${each(':active')} { background-color: ${press}; }
+.quick-toggle, .quick-toggle-has-menu .quick-toggle:ltr:last-child, .quick-toggle-has-menu .quick-toggle:rtl:last-child { border-radius: 18px; min-height: 52px; }
+.quick-toggle-has-menu .quick-toggle:ltr, .quick-toggle-has-menu .quick-toggle-menu-button:rtl { border-radius: 18px 0 0 18px; }
+.quick-toggle-has-menu .quick-toggle:rtl, .quick-toggle-has-menu .quick-toggle-menu-button:ltr { border-radius: 0 18px 18px 0; }
+.quick-toggle, .quick-toggle-has-menu .quick-toggle-menu-button { background-color: ${tile}; }
+.quick-toggle:hover, .quick-toggle-has-menu .quick-toggle-menu-button:hover { background-color: ${hover}; }
+.quick-toggle:active, .quick-toggle-has-menu .quick-toggle-menu-button:active { background-color: ${press}; }
+.quick-toggle:checked, .quick-toggle-has-menu .quick-toggle-menu-button:checked,
+.quick-toggle:checked:focus, .quick-toggle-has-menu .quick-toggle-menu-button:checked:focus { background-color: ${on}; color: ${onText}; }
+.quick-toggle:checked:hover, .quick-toggle-has-menu .quick-toggle-menu-button:checked:hover { background-color: st-lighten(${on}, 6%); color: ${onText}; }
+.quick-toggle:checked:active, .quick-toggle-has-menu .quick-toggle-menu-button:checked:active { background-color: st-darken(${on}, 6%); color: ${onText}; }
+.quick-toggle-has-menu:checked .quick-toggle-separator { background-color: ${onText}; }
+.quick-toggle-menu .header .icon.active { background-color: ${on}; color: ${onText}; }
+.quick-slider .slider {
+    -barlevel-height: 8px; -barlevel-background-color: ${press}; -barlevel-active-background-color: ${on};
+    -slider-handle-radius: 9px;
+}
+.calendar .calendar-day.calendar-today { background-color: ${on} !important; color: ${onText} !important; }
+`;
+    }
+    if (dock) {
+        const d = chrome.dock;
+        // 8 px further from the edge than Dash to Dock's own theme: its background and items carry that space.
+        const raised = (dockClass, margin, padding) => {
+            const at = `#dashtodockContainer${dockClass} #dash`;
+            return `${at} .dash-background, ${at} .dash-separator { margin-bottom: ${margin}px !important; }\n` +
+                ['.app-well-app', '.show-apps', '.overview-tile'].map(i => `${at} .dash-item-container ${i}`).join(', ') + ` { padding-bottom: ${padding}px !important; }`;
+        };
+        css += `
+${raised('.bottom', 12, 22)}
+${raised('.bottom.shrink', 12, 15)}
+${raised('.bottom.extended', 0, 10)}
+${raised('.bottom.extended.shrink', 0, 3)}
+#dashtodockContainer #dash .dash-background { border: none; border-radius: 24px; box-shadow: inset 0 0 0 1px ${rgba(d.foreground, 0.14)} !important; }
+#dashtodockContainer.extended #dash .dash-background { border-radius: 0; }
+#dashtodockContainer #dash .app-grid-running-dot { width: 5px; height: 5px; border-radius: 3px; background-color: ${rgba(d.foreground, 0.65)} !important; }
+#dashtodockContainer #dash .focused .app-grid-running-dot { width: 20px; background-color: ${on} !important; }
+`;
+    }
+    return css;
+}
+
 /** How far the edge reaches and how hard it has to be pushed, per sensitivity. */
 export function edgeActivation(sensitivity) {
     const level = SENSITIVITIES.includes(sensitivity) ? sensitivity : 'medium';

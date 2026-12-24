@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.1.0 — 2026-12-23
+
+A glass desktop, a cleanup that removes what development tools leave behind, and GitHub apps you can see being checked.
+**Log out and back in after updating**: the new look is in Simple Manager's GNOME extension, which GNOME loads at login.
+
+- **Island, a new preset** under Desktop & Customization: three floating glass islands instead of a bar, a floating glass
+  dock with a bar under the app you are using, and dark glass menus with one highlight color. The song that is playing
+  shows beside the clock. Each part is also its own switch. High contrast turns the glass off.
+- **Island hills**, Simple Manager's own wallpaper in light and dark, in the studio's Wallpaper section.
+- **Cleanup removes what development tools leave behind**: Rust toolchains, stopped containers and unused images,
+  `node_modules`, build folders, downloaded tools and old caches. Each says when it was last used and what you lose.
+  Nothing used in the last 30 days is recommended, and the nightly cleanup never touches them.
+- **System leftovers**: old system logs, old crash dumps and downloaded packages, with your administrator password (rpm
+  and deb).
+- **Fixed: the automatic cleanup could delete a Python environment** whose folder isn't called `venv` or `.venv`. An
+  environment of any name is now never offered.
+- **Every GitHub app is listed** under Updates with its version, the newest release and its state, also when it is up to
+  date. New releases show within the hour while Simple Manager is open, and an app that is up to date no longer uses
+  up GitHub's hourly limit.
+- **Fixed: another program with the same name.** Fedora's simple-mail is a library; it was offered as an update of the app
+  Simple Mail, which it would have replaced, and kept that app's own updates away.
+- Simple Files, Simple ID and Simple Mail updates are checked by their projects' signing keys; Simple Games is recognized.
+- Fixed: the dock opacity in presets, notification banner opacity after the first banner, and the bar's colors after
+  switching between light and dark.
+
 ## 1.0.2 — 2026-12-21
 
 Desktop & Customization fixed: window snapping, presets that change what they say, and desktop icon styles. **Log out

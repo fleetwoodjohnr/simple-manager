@@ -11,7 +11,7 @@ import GObject from 'gi://GObject';
 import {InjectionManager} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 import {
-    SettleTimer, barOverlap, barShouldShow, chromeStylesheet, edgeActivation,
+    SettleTimer, barOverlap, barShouldShow, chromeStylesheet, edgeActivation, glassStylesheet,
     panelTranslation, pointerAtEdge, pointerInPanelCorridor, resolveChrome,
     rectsIntersect, revealAllowed,
 } from './chromeLogic.js';
@@ -108,7 +108,6 @@ export class PanelController {
         GLib.mkdir_with_parents(cacheDir, 0o700);
         this._stylesheetFile = Gio.File.new_for_path(
             GLib.build_filenamev([cacheDir, 'shell-chrome.css']));
-        this._theme = St.ThemeContext.get_for_stage(global.stage).get_theme();
 
         this._panelBox.track_hover = true;
         this._panelBox.connectObject(
@@ -159,7 +158,9 @@ export class PanelController {
         this._configured = configured;
         this._dark = dark;
 
-        const css = chromeStylesheet(chrome) + this._extrasStyle(top.position);
+        const {glass, radius} = this._extras;
+        const css = chromeStylesheet(chrome) + this._extrasStyle(top.position) +
+            glassStylesheet({...glass, radius}, chrome, Main.getStyleVariant?.() !== 'light');
         if (css !== this._css) {
             this._css = css;
             this._writeStylesheet(css);
@@ -191,11 +192,12 @@ export class PanelController {
     }
 
     /** Floating bar margin and corner radius; a no-op when unchanged. */
-    setExtras({floating = false, margin = 0, radius = 0} = {}) {
+    setExtras({floating = false, margin = 0, radius = 0, glass = {}} = {}) {
         const extras = {
             floating: floating === true,
             margin: Number.isFinite(margin) ? Math.max(0, Math.min(24, Math.round(margin))) : 0,
             radius: Number.isFinite(radius) ? Math.max(0, Math.min(24, Math.round(radius))) : 0,
+            glass, // the islands, menus and dock (Simple Manager): chromeLogic.js glassStylesheet
         };
         if (JSON.stringify(extras) === JSON.stringify(this._extras))
             return;
@@ -258,6 +260,14 @@ export class PanelController {
 
     get _top() {
         return this._chrome?.top_bar ?? resolveChrome({}, false).top_bar;
+    }
+
+    /**
+     * The theme in use now. The shell makes a new one, with the same extra stylesheets, whenever the light or dark style
+     * or high contrast changes: one kept from the start would no longer be shown (Simple Manager, local change).
+     */
+    get _theme() {
+        return St.ThemeContext.get_for_stage(global.stage).get_theme();
     }
 
     _writeStylesheet(css) {

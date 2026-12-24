@@ -14,6 +14,7 @@ const api: SimpleManagerApi = {
   firewallShield: (on: boolean) => ipcRenderer.invoke('firewall:shield', on),
   desktopSlideshowFolder: () => ipcRenderer.invoke('desktop:slideshow-folder'),
   desktopPictures: () => ipcRenderer.invoke('desktop:pictures'),
+  desktopOwnWallpaper: () => ipcRenderer.invoke('desktop:own-wallpaper'),
   desktopPage: () => ipcRenderer.invoke('desktop:page'),
   desktopAdopt: (on: boolean) => ipcRenderer.invoke('desktop:adopt', on),
   desktopChange: (change) => ipcRenderer.invoke('desktop:change', change),

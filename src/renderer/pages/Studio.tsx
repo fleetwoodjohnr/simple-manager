@@ -21,6 +21,12 @@ function Scene({ v, image, select }: { v: Values; image?: string; select: (secti
   const radius = Number(v['windows.corner_radius']) || 8
   const size = Number(v['dock.icon_size']) / 12
   const style = String(v['wallpaper.options'])
+  const floating = !!v['top_bar.floating']
+  const island = floating && !!v['top_bar.island']
+  const glass = !!v['look.glass_dock']
+  const mark = String(v['look.accent'] || 'var(--accent)')
+  const bar = { backgroundColor: `color-mix(in srgb, ${panel} ${Math.max(20, opacity * 100)}%, transparent)`, borderRadius: floating ? Number(v['top_bar.radius']) / 9 + 'cqw' : 0, backdropFilter: v['top_bar.blur'] ? 'blur(6px)' : undefined }
+  const pill = island ? 'flex h-full items-center gap-1 px-[1.6cqw]' : 'flex items-center gap-1'
   return (
     <div
       className="relative isolate aspect-video w-full overflow-hidden rounded-lg bg-slate-900 shadow-lg [container-type:inline-size]"
@@ -56,20 +62,28 @@ function Scene({ v, image, select }: { v: Values; image?: string; select: (secti
       <button
         aria-label="Edit top bar"
         onClick={() => select('top_bar')}
-        className="absolute inset-x-0 flex items-center justify-between px-[3%] text-[2.2cqw] text-white hover:ring-2 hover:ring-inset"
+        className={cx('absolute flex items-center justify-between text-[2.2cqw] text-white hover:ring-2 hover:ring-inset', !island && 'px-[3%]')}
         style={{
-          [bottom ? 'bottom' : 'top']: 0,
+          [bottom ? 'bottom' : 'top']: floating ? Number(v['top_bar.margin']) / 9 + 'cqw' : 0,
+          left: floating ? Number(v['top_bar.margin']) / 9 + 'cqw' : 0,
+          right: floating ? Number(v['top_bar.margin']) / 9 + 'cqw' : 0,
           height: Math.max(5, Number(v['chrome.top_bar.height']) / 6) + 'cqw',
-          backgroundColor: panel,
-          opacity: Math.max(0.2, opacity)
+          ...(island ? {} : bar)
         }}
       >
-        <span className="flex gap-1">
+        <span className={pill} style={island ? bar : undefined}>
           <span className="h-1 w-4 rounded bg-current" />
           <span className="size-1 rounded-full bg-current" />
         </span>
-        <span>Mon 10∶24</span>
-        <span className="flex gap-1">
+        <span className={pill} style={island ? bar : undefined}>
+          {!!v['top_bar.now_playing'] && (
+            <>
+              <Music size="2.4cqw" /> Song ·
+            </>
+          )}
+          Mon 10∶24
+        </span>
+        <span className={pill} style={island ? bar : undefined}>
           <Wifi size="3cqw" />
           <BatteryFull size="3cqw" />
         </span>
@@ -125,8 +139,8 @@ function Scene({ v, image, select }: { v: Values; image?: string; select: (secti
         )}
         style={{
           [edge(dock)]: !vertical && bottom === (dock !== 'top') ? '15%' : '3%',
-          background: String(v['chrome.dock.background'] || '#19172e'),
-          opacity: Math.max(0.3, Number(v['chrome.dock.opacity']))
+          background: `color-mix(in srgb, ${String(v['chrome.dock.background'] || '#19172e')} ${Math.max(30, Number(v['chrome.dock.opacity']) * 100)}%, transparent)`,
+          backdropFilter: glass ? 'blur(6px)' : undefined
         }}
       >
         {[Globe, Folder, Image, Clock, Music, Settings, LayoutGrid].map((Icon, i) => (
@@ -186,6 +200,16 @@ export function Studio({
         setPictures(selected)
         edit({ [wall]: selected[0].uri })
       }
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
+  async function own() {
+    try {
+      setError('')
+      const [light, dark] = await window.simpleManager.desktopOwnWallpaper()
+      setPictures((p) => [light, dark, ...p.filter((x) => x.uri !== light.uri && x.uri !== dark.uri)])
+      edit({ 'wallpaper.light': light.uri, 'wallpaper.dark': dark.uri, 'wallpaper.options': 'zoom' })
     } catch (e) {
       setError((e as Error).message)
     }
@@ -276,6 +300,9 @@ export function Studio({
                 ))}
                 <Btn size="sm" onClick={browse} disabled={disabled || !!items.find((x) => x.id === wall)?.problem}>
                   Choose pictures…
+                </Btn>
+                <Btn size="sm" onClick={own} disabled={disabled || ['wallpaper.light', 'wallpaper.dark'].some((k) => !!items.find((x) => x.id === k)?.problem)}>
+                  Island hills
                 </Btn>
               </div>
               {error && <p role="alert">{error}</p>}

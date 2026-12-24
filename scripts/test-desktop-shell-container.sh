@@ -5,6 +5,7 @@
 # asked (org.gnome.Shell.Eval) where the windows went and what took effect. desktop_shell_check.py does the steps.
 # A test-only extension turns on the shell's unsafe mode, which Eval needs; it never ships.
 #   scripts/test-desktop-shell-container.sh [fedora release, default 45]
+#   SM_ONLY=island,terminal: only those steps; SM_SHOTS=/an/empty/folder: pictures of the Island look go there
 set -eu
 cd "$(dirname "$0")/.."
 release=${1:-45}
@@ -20,7 +21,7 @@ EOF
 podman build -q -t "$image" "$context" > /dev/null
 # GNOME Shell loads images through glycin, which sandboxes them with bwrap; under the container's SELinux label that
 # mount is refused. The container is throwaway.
-podman run --rm --security-opt label=disable -v "$PWD:/src:ro" -e SM_ONLY="${SM_ONLY:-}" -e SM_HOLD="${SM_HOLD:-}" ${SM_HOLD:+--name sm-desktop-hold} "$image" sh -euc '
+podman run --rm --security-opt label=disable -v "$PWD:/src:ro" -e SM_ONLY="${SM_ONLY:-}" -e SM_HOLD="${SM_HOLD:-}" ${SM_SHOTS:+-v "$SM_SHOTS:/shots"} ${SM_HOLD:+--name sm-desktop-hold} "$image" sh -euc '
   echo "     $(rpm -q gnome-shell gnome-shell-extension-dash-to-dock)"
   uuid=simple-manager@fleetwoodjohnr.github.io
   ext=/usr/share/gnome-shell/extensions
@@ -33,6 +34,7 @@ podman run --rm --security-opt label=disable -v "$PWD:/src:ro" -e SM_ONLY="${SM_
   rm -rf /run/systemd/seats # no logind here: the shell then uses its stand-in
   useradd -m tester
   mkdir -m 700 /tmp/xdg && chown tester /tmp/xdg
+  [ ! -d /shots ] || chmod 777 /shots
   bus=$(setpriv --reuid=tester --regid=tester --init-groups env HOME=/home/tester XDG_RUNTIME_DIR=/tmp/xdg dbus-daemon --session --fork --print-address)
   as_tester() { setpriv --reuid=tester --regid=tester --init-groups env HOME=/home/tester XDG_RUNTIME_DIR=/tmp/xdg DBUS_SESSION_BUS_ADDRESS="$bus" "$@"; }
   # Simple Manager s own folders, as after Desktop Studio s data was moved there

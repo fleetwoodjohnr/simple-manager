@@ -519,3 +519,8 @@
     border: 2px solid rgba(53, 132, 228, 0.75);
     border-radius: 12px;
 }
+
+/* What is playing, beside the clock (Simple Manager). */
+.sm-now-playing { spacing: 7px; padding: 0 4px 0 12px; }
+.sm-now-playing-cover { icon-size: 20px; border-radius: 6px; }
+.sm-now-playing-title { max-width: 240px; font-weight: normal; }

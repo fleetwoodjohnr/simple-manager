@@ -441,7 +441,7 @@ class LayoutTests(unittest.TestCase):
 class PresetTests(unittest.TestCase):
     def test_presets_only_use_registry_settings_in_range(self):
         self.assertEqual(presets.check(), [])
-        self.assertEqual(len(presets.PRESETS), 8)
+        self.assertEqual(len(presets.PRESETS), 9)
 
     def test_presets_leave_personal_settings_alone(self):
         for setting_id in presets.MANAGED:

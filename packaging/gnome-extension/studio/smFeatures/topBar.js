@@ -8,10 +8,15 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {systemIsDark} from '../themeLogic.js';
 import {WallpaperGlass} from '../widgetBackground.js';
+import {NowPlaying} from './nowPlaying.js';
+
+/** The name Dash to Dock gives each of its docks. */
+const DOCK = 'dashtodockContainer';
 
 /**
  * Top bar extras that belong to the user session: the clock's position, the
- * workspace indicator, and blurred wallpaper behind the bar.
+ * workspace indicator, what is playing, and blurred wallpaper behind the bar,
+ * its islands and the dock.
  *
  * The floating shape is passed through to the PanelController, which keeps
  * it across the lock screen (it changes the work area); destroying this
@@ -25,19 +30,45 @@ export class TopBarExtras {
         this._clockHome = this._clock?.get_parent() ?? null;
         this._clockIndex = this._clockHome ? this._clockHome.get_children().indexOf(this._clock) : -1;
         this._activities = this._panel.statusArea.activities?.container ?? null;
-        this._blur = null;
+        this._blurs = new Map();
         this._values = {};
+        this._look = {};
+        // High contrast asks for solid surfaces with clear edges: no glass then.
+        this._settings = St.Settings.get();
+        this._settings.connectObject('notify::high-contrast', () => this._sync(), this);
+        // Dash to Dock makes its docks anew when its settings or the displays change.
+        Main.layoutManager.uiGroup.connectObject('child-added', (_group, actor) => {
+            if (actor.name === DOCK)
+                this._syncBlur();
+        }, this);
     }
 
-    update({top_bar: values = {}}) {
+    update({top_bar: values = {}, look = {}}) {
         this._values = values;
+        this._look = look;
+        this._sync();
+    }
+
+    _sync() {
+        const values = this._values;
+        const glass = !this._settings.high_contrast;
         this._controller?.setExtras({
             floating: values.floating === true, margin: values.margin, radius: values.radius,
+            glass: glass ? {
+                island: values.floating === true && values.island === true, menus: this._look.glass_menus === true,
+                dock: this._look.glass_dock === true, accent: this._look.accent,
+            } : {},
         });
         if (this._activities)
             this._activities.visible = values.show_activities !== false;
         this._placeClock(values.clock_position ?? 'center');
         this._syncBlur();
+        if (values.now_playing === true) {
+            this._playing ??= new NowPlaying();
+        } else {
+            this._playing?.destroy();
+            this._playing = null;
+        }
     }
 
     _placeClock(position) {
@@ -55,52 +86,87 @@ export class TopBarExtras {
             target.insert_child_at_index(this._clock, 0);
     }
 
+    /** What gets blurred wallpaper behind it now, and how round. */
+    _blurred() {
+        const v = this._values, wanted = new Map();
+        if (this._settings.high_contrast)
+            return wanted;
+        const radius = v.floating ? v.radius ?? 12 : 0;
+        if (v.blur === true) {
+            for (const actor of v.floating && v.island ? [this._panel._leftBox, this._panel._centerBox, this._panel._rightBox] : [this._panel])
+                wanted.set(actor, radius);
+        }
+        if (this._look.glass_dock === true) {
+            for (const dock of Main.layoutManager.uiGroup.get_children().filter(a => a.name === DOCK)) {
+                const actor = find(dock, a => a.has_style_class_name?.('dash-background'));
+                if (actor)
+                    wanted.set(actor, dock.has_style_class_name('extended') ? 0 : 24);
+            }
+        }
+        return wanted;
+    }
+
     _syncBlur() {
-        const radius = this._values.floating ? this._values.radius ?? 12 : 0;
-        const wanted = this._values.blur === true;
-        if (!wanted) {
-            this._destroyBlur();
-        } else if (this._blur) {
+        const wanted = this._blurred();
+        for (const [actor, blur] of this._blurs) {
+            if (!wanted.has(actor)) {
+                blur.destroy();
+                this._blurs.delete(actor);
+            }
+        }
+        for (const [actor, radius] of wanted) {
             // A radius slider moves in small steps: reshape, do not rebuild.
-            this._blur.setRadius(radius);
-        } else {
+            if (this._blurs.has(actor)) {
+                this._blurs.get(actor).setRadius(radius);
+                continue;
+            }
             try {
-                this._blur = new PanelBlur(radius);
+                this._blurs.set(actor, new SurfaceBlur(actor, radius, () => this._blurs.delete(actor)));
             } catch (error) {
-                logError(error, 'desktop-studio: top bar blur unavailable');
+                logError(error, 'desktop-studio: blur unavailable');
             }
         }
     }
 
-    _destroyBlur() {
-        this._blur?.destroy();
-        this._blur = null;
-    }
-
     destroy() {
-        this._destroyBlur();
+        this._settings.disconnectObject(this);
+        Main.layoutManager.uiGroup.disconnectObject(this);
+        for (const blur of this._blurs.values())
+            blur.destroy();
+        this._blurs.clear();
+        this._playing?.destroy();
         if (this._activities)
             this._activities.visible = true;
         this._placeClock('center');
     }
 }
 
+/** Depth first: the first actor inside `actor` that matches. */
+function find(actor, matches) {
+    for (const child of actor.get_children()) {
+        const found = matches(child) ? child : find(child, matches);
+        if (found)
+            return found;
+    }
+    return null;
+}
+
 /**
- * Wallpaper glass kept exactly under the bar as it moves and hides.
+ * Wallpaper glass kept exactly under a surface (the bar, an island, a dock)
+ * as it moves and hides.
  *
  * It sits below the overview and the lock screen, which cover it, and
- * above the windows; only the bar's own rectangle is drawn.
+ * above the windows; only the surface's own rectangle is drawn.
  */
-class PanelBlur {
-    constructor(radius) {
-        this._panel = Main.panel;
-        this._box = Main.layoutManager.panelBox;
+class SurfaceBlur {
+    constructor(surface, radius, gone) {
+        this._surface = surface;
         this._host = new St.Widget({layout_manager: new Clutter.BinLayout(), reactive: false});
         Main.layoutManager.uiGroup.insert_child_below(this._host, Main.layoutManager.overviewGroup);
         this._interface = new Gio.Settings({schema_id: 'org.gnome.desktop.interface'});
-        // The primary display can change; look it up each time.
         const entry = {get monitor() {
-            return Main.layoutManager.primaryIndex;
+            // Which display it is on can change; look it up each time.
+            return Main.layoutManager.findIndexForActor(surface);
         }};
         this._glass = new WallpaperGlass(this._host, entry,
             {blur_radius: 24, corner_radius: radius, dark: this._dark()});
@@ -108,11 +174,20 @@ class PanelBlur {
         this._interface.connectObject('changed::color-scheme',
             () => this._glass.setAppearance({dark: this._dark()}), this);
         this._laterId = 0;
-        this._panel.connectObject('notify::allocation', () => this._queueSync(), this);
-        this._box.connectObject(
-            'notify::allocation', () => this._queueSync(),
-            'notify::translation-y', () => this._queueSync(),
-            'notify::visible', () => this._queueSync(), this);
+        // A bar or dock slides by moving one of its containers.
+        this._chain = [];
+        for (let a = surface; a && a !== Main.layoutManager.uiGroup; a = a.get_parent())
+            this._chain.push(a);
+        for (const actor of this._chain) {
+            actor.connectObject(
+                'notify::allocation', () => this._queueSync(),
+                'notify::translation-y', () => this._queueSync(),
+                'notify::mapped', () => this._queueSync(), this);
+        }
+        surface.connectObject('destroy', () => {
+            this.destroy();
+            gone();
+        }, this);
         this._queueSync();
     }
 
@@ -125,8 +200,8 @@ class PanelBlur {
     }
 
     /**
-     * Follow the bar just before the next frame: moving or resizing the
-     * glass from inside the bar's allocation would re-lay out mid-allocation.
+     * Follow the surface just before the next frame: moving or resizing the
+     * glass from inside its allocation would re-lay out mid-allocation.
      */
     _queueSync() {
         if (this._laterId)
@@ -139,13 +214,19 @@ class PanelBlur {
     }
 
     _sync() {
-        const [x, y] = this._panel.get_transformed_position();
-        const [width, height] = this._panel.get_transformed_size();
-        if (![x, y, width, height].every(Number.isFinite))
+        // Waiting to be laid out, it would answer with the size it would like to have.
+        if (this._surface.mapped && !this._surface.has_allocation()) {
+            this._queueSync();
             return;
-        this._host.set_position(x, y);
-        this._host.set_size(width, height);
-        this._host.visible = this._box.visible && width > 0 && height > 0;
+        }
+        const [x, y] = this._surface.get_transformed_position();
+        const [width, height] = this._surface.get_transformed_size();
+        const shown = this._surface.mapped && [x, y, width, height].every(Number.isFinite) && width > 0 && height > 0;
+        if (shown) {
+            this._host.set_position(x, y);
+            this._host.set_size(width, height);
+        }
+        this._host.visible = shown;
     }
 
     destroy() {
@@ -153,8 +234,8 @@ class PanelBlur {
             global.compositor.get_laters().remove(this._laterId);
             this._laterId = 0;
         }
-        this._panel.disconnectObject(this);
-        this._box.disconnectObject(this);
+        for (const actor of this._chain)
+            actor.disconnectObject(this);
         this._interface.disconnectObject(this);
         this._host.destroy();
     }

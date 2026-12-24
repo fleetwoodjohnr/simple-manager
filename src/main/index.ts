@@ -186,6 +186,17 @@ function registerIpc() {
     }
     return pictures
   })
+  // Simple Manager's own wallpaper, light and dark: copied to your pictures' usual place, so it stays when the app moves or goes.
+  handle('desktop:own-wallpaper', async () => {
+    const from = path.join(app.isPackaged ? process.resourcesPath : app.getAppPath(), 'py', 'vendor', 'desktop_studio', 'assets')
+    const to = path.join(process.env.XDG_DATA_HOME || path.join(app.getPath('home'), '.local', 'share'), 'backgrounds')
+    return Promise.all(['light', 'dark'].map(async (style) => {
+      const svg = await readFile(path.join(from, `island-${style}.svg`))
+      const file = path.join(to, `simple-manager-island-${style}.svg`)
+      await store.atomicWrite(file, svg, 0o644)
+      return { uri: pathToFileURL(file).href, label: `Island hills, ${style}`, thumbnail: `data:image/svg+xml;base64,${svg.toString('base64')}` }
+    }))
+  })
   handle('desktop:page', () => desktop.page())
   handle('desktop:adopt', (_e, on: unknown) => desktop.adopt(on))
   handle('desktop:change', async (_e, c: unknown) => {

@@ -271,6 +271,22 @@ test('desktop: studio keeps edits local until reviewed and applied', async () =>
     await button('Bottom').click()
     await button('Discard').click()
     await expect(button('Review changes')).toBeDisabled()
+    // Simple Manager's own wallpaper: copied to the user's backgrounds, put in the draft for both styles
+    await button('Edit wallpaper').click({ position: { x: 8, y: 80 } }) // beside the sample windows
+    await button('Island hills').click()
+    await expect(studio.getByRole('button', { name: 'Island hills, dark' })).toBeVisible()
+    const walls = path.join(process.env.XDG_DATA_HOME!, 'backgrounds')
+    expect(readdirSync(walls).sort()).toEqual(['simple-manager-island-dark.svg', 'simple-manager-island-light.svg'])
+    if (shots) await page.screenshot({ path: path.join(shots, 'studio-wallpaper.png') })
+    await button('Discard').click()
+    // The Island preset's parts, drawn in the preview
+    await button('Edit top bar').click()
+    await studio.getByRole('switch', { name: 'Floating bar' }).click()
+    await studio.getByRole('switch', { name: 'Three separate islands' }).click()
+    await studio.getByRole('switch', { name: 'Show what is playing' }).click()
+    await expect(button('Edit top bar')).toContainText('Song')
+    if (shots) await page.screenshot({ path: path.join(shots, 'studio-island.png') })
+    await button('Discard').click()
   } finally {
     await quit(app)
   }

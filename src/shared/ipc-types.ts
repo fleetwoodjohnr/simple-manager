@@ -1541,6 +1541,8 @@ export interface SimpleManagerApi {
   firewallShield(on: boolean): Promise<SecurityOutcome>
   desktopSlideshowFolder(): Promise<string | null>
   desktopPictures(): Promise<{ uri: string; label: string; thumbnail: string }[]>
+  /** Copies Simple Manager's own wallpaper to your backgrounds: light first, then dark. */
+  desktopOwnWallpaper(): Promise<{ uri: string; label: string; thumbnail: string }[]>
   desktopPage(): Promise<DesktopPage>
   desktopAdopt(on: boolean): Promise<DesktopOutcome>
   desktopChange(change: DesktopChange): Promise<DesktopOutcome>

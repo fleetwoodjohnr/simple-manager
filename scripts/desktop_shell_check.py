@@ -218,6 +218,13 @@ def start():
     desktop.prepare()
     EDGE["before"] = desktop._get()[0].get("snap.edge_tiling")
     open(os.path.join(HOME, ".config/simple-manager-shell/desktop"), "w").close()
+
+    def answers():
+        try:
+            return ev("true")
+        except RuntimeError:  # the extension that allows Eval isn't on yet: the shell is still starting
+            return False
+    until("the shell answers", answers, 40)
     ev(PRELUDE)
     until("the test helpers", lambda: ev("!!global._sm.ready || global._sm.error || false"))
     if ev("global._sm.error ?? ''"):
@@ -337,11 +344,16 @@ PRESET_CHECKS = r"""
     want('clock position', clock === Main.panel._leftBox ? 'left' : clock === Main.panel._rightBox ? 'right' : 'center', v['top_bar.clock_position']);
     const margin = v['top_bar.floating'] ? v['top_bar.margin'] : 0;
     want('top bar width (floating)', Main.panel.width, Main.layoutManager.primaryMonitor.width - 2 * margin);
-    want('top bar blur', !!s.module('top-bar')?._blur, v['top_bar.blur']);
+    want('top bar blur', [Main.panel, Main.panel._centerBox].some(a => s.module('top-bar')?._blurs.has(a)), v['top_bar.blur']);
+    want('islands', Main.panel.get_theme_node().get_background_color().alpha === 0, v['top_bar.island'] && v['top_bar.floating']);
+    // the dock's background: its color and opacity as set, unless Dash to Dock is told to choose
+    const find = (a, c) => a.has_style_class_name?.(c) ? a : a.get_children().map(x => find(x, c)).find(x => x);
+    const back = find(Main.layoutManager.uiGroup.get_children().find(a => a.name === 'dashtodockContainer'), 'dash-background');
+    if (v['dock.transparency'] === 'DEFAULT' && back.mapped) close('dock opacity', back.get_theme_node().get_background_color().alpha / 255, v['chrome.dock.opacity']);
     // animations and banners
     close('animation speed', 1 / St.Settings.get().slow_down_factor, v['animations.speed']);
     want('banner position', Main.messageTray.bannerAlignment, {left: 1, center: 2, right: 3}[v['notifications.position']]);
-    want('banner opacity', Main.messageTray._bannerBin.opacity, Math.round(v['notifications.opacity'] * 255));
+    want('banner opacity', s.module('notifications')._opacity, Math.round(v['notifications.opacity'] * 255));
     // window corners, borders and see-through: the focused window and one behind it
     const effects = s.module('window-effects');
     const focused = global.display.focus_window;
@@ -408,7 +420,150 @@ def presets():
                     problems.append(f"{key}: Dash to Dock has {got!r}, wanted {values[key]!r}")
         if problems:
             fail(f"{p['name']}: " + "; ".join(problems))
+        if values["notifications.opacity"] < 1:
+            ev("Main.notify('See-through', 'A test'); true")
+            until("a see-through banner", lambda: ev("Main.messageTray._banner?.opacity") == round(values["notifications.opacity"] * 255))
         ok(f"preset {p['name']}: top bar, animations, banners, windows, tiling and dock as it says")
+
+
+PLAYER = r"""
+import gi
+from gi.repository import Gio, GLib
+V = GLib.Variant
+XML = '''<node><interface name='org.mpris.MediaPlayer2'><property name='Identity' type='s' access='read'/><property name='DesktopEntry' type='s' access='read'/>
+<property name='CanRaise' type='b' access='read'/></interface><interface name='org.mpris.MediaPlayer2.Player'><method name='PlayPause'/><method name='Next'/><method name='Previous'/>
+<property name='PlaybackStatus' type='s' access='read'/><property name='Metadata' type='a{sv}' access='read'/>
+<property name='CanPlay' type='b' access='read'/><property name='CanGoNext' type='b' access='read'/><property name='CanGoPrevious' type='b' access='read'/></interface></node>'''
+state = {'status': 'Playing'}
+def get(_c, _s, _p, _i, name):
+    return {'Identity': V('s', 'Test player'), 'DesktopEntry': V('s', ''), 'PlaybackStatus': V('s', state['status']),
+            'Metadata': V('a{sv}', {'xesam:title': V('s', 'Northern Lights'), 'xesam:artist': V('as', ['The Test Tones']),
+                                    'mpris:artUrl': V('s', 'file:///src/py/vendor/desktop_studio/assets/island-dark.svg')})}.get(name, V('b', name != 'CanRaise'))
+def call(conn, _s, path, iface, method, _a, inv):
+    inv.return_value(None)
+    if method == 'PlayPause':
+        state['status'] = 'Paused' if state['status'] == 'Playing' else 'Playing'
+        conn.emit_signal(None, path, 'org.freedesktop.DBus.Properties', 'PropertiesChanged', V('(sa{sv}as)', (iface, {'PlaybackStatus': V('s', state['status'])}, [])))
+def ready(conn, _n):
+    for i in Gio.DBusNodeInfo.new_for_xml(XML).interfaces:
+        conn.register_object('/org/mpris/MediaPlayer2', i, call, get, None)
+Gio.bus_own_name(Gio.BusType.SESSION, 'org.mpris.MediaPlayer2.smtest', 0, ready, None, None)
+GLib.MainLoop().run()
+"""
+
+ISLAND = r"""
+(() => {
+    const p = Main.panel, module = global._sm.module('top-bar'), menu = p.statusArea.dateMenu;
+    const css = a => a.get_theme_node();
+    const box = a => { const [x, y] = a.get_transformed_position(); const [w, h] = a.get_transformed_size(); return [x, y, w, h].map(Math.round); };
+    const dock = Main.layoutManager.uiGroup.get_children().find(a => a.name === 'dashtodockContainer');
+    const all = a => [a, ...a.get_children().flatMap(all)];
+    const back = dock && all(dock).find(a => a.has_style_class_name?.('dash-background'));
+    const blurs = [...module._blurs].map(([a, b]) => [box(a), box(b._host), b._host.visible, a === back]);
+    const alpha = a => css(a).get_background_color().alpha;
+    return {bar: alpha(p), pills: [p._leftBox, p._centerBox, p._rightBox].map(a => [alpha(a), css(a).get_border_radius(0), ...box(a)]),
+        blurs, playing: module._playing?._box?.visible ? module._playing._title.text : null,
+        menuAlpha: alpha(menu.menu.box), menuRadius: css(menu.menu.box).get_border_radius(0),
+        dock: back ? box(back) : null, dockRadius: back ? css(back).get_border_radius(0) : null,
+        style: [menu.menu.box, p._centerBox, p, back].map(a => a ? [css(a).get_background_color().to_string(), css(a).get_border_radius(0)] : null),
+        clockChildren: menu._clockDisplay.get_parent().get_n_children()};
+})()
+"""
+
+
+def shot(name):
+    """A picture of the whole screen in /shots, when the container has that folder (SM_SHOTS)."""
+    if os.path.isdir("/shots"):
+        time.sleep(0.8)
+        bus.call_sync("org.gnome.Shell", "/org/gnome/Shell/Screenshot", "org.gnome.Shell.Screenshot", "Screenshot",
+                      GLib.Variant("(bbs)", (False, False, f"/tmp/xdg/{name}.png")), None, 0, 20000, None)
+        subprocess.run(["cp", f"/tmp/xdg/{name}.png", "/shots/"], check=True)
+
+
+def click(js):
+    """A real click in the middle of an actor of the shell."""
+    x, y = ev(f"(a => {{ const [x, y] = a.get_transformed_position(), [w, h] = a.get_transformed_size(); return [x + w / 2, y + h / 2]; }})({js})")
+    ev(f"global._sm.move({x}, {y})")
+    time.sleep(0.2)
+    ev("global._sm.button(true)")
+    time.sleep(0.05)
+    ev("global._sm.button(false)")
+
+
+def use(preset):
+    desktop.preview(preset)
+    desktop.keep()
+
+
+def island():
+    """The Island preset: three pills, the song that plays, glass menus and dock; another preset takes it all away."""
+    background = Gio.Settings.new("org.gnome.desktop.background")
+    for key, name in (("picture-uri", "light"), ("picture-uri-dark", "dark")):
+        background.set_string(key, f"file:///src/py/vendor/desktop_studio/assets/island-{name}.svg")
+    Gio.Settings.new("org.gnome.desktop.interface").set_string("color-scheme", "prefer-dark")
+    Gio.Settings.sync()
+    use("preset-minimal")  # the look to come back to
+    desktop.set_value("chrome.top_bar.visibility", "always")
+    desktop.set_value("dock.visibility", "always")
+    time.sleep(1.5)
+    before = ev(ISLAND)
+    use("preset-island")
+    desktop.set_value("dock.visibility", "always")  # nothing has to hide while it is looked at
+    until("three islands", lambda: ev(ISLAND)["bar"] == 0)
+    windows("Island")
+    clients.append(subprocess.Popen([sys.executable, "-I", "-c", PLAYER]))
+    now = until("the song beside the clock", lambda: (s := ev(ISLAND))["playing"] and s)
+    if now["playing"] != "Northern Lights · The Test Tones":
+        fail(f"the clock shows {now['playing']!r}")
+    time.sleep(1)
+    now = ev(ISLAND)
+    left, middle, right = (p[2:] for p in now["pills"])
+    if not all(0 < p[0] < 255 and p[1] > 0 for p in now["pills"]) or not (left[0] >= 8 and left[0] + left[2] < middle[0] and middle[0] + middle[2] < right[0] and right[0] + right[2] <= 1272):
+        fail(f"the islands: {now['pills']}")
+    ok(f"island: three pills {left}, {middle}, {right}; the song and artist beside the clock")
+    if len(now["blurs"]) != 4 or not all(near(surface, glass, 1) and shown for surface, glass, shown, _d in now["blurs"]) or not any(d for *_x, d in now["blurs"]):
+        fail(f"blurred wallpaper exactly behind the three pills and the dock: {now['blurs']}")
+    ok("island: blurred wallpaper sits exactly behind each pill and the dock")
+    if now["dockRadius"] != 24 or now["dock"][1] + now["dock"][3] > 792 or not 200 < now["menuAlpha"] < 255:
+        fail(f"glass dock and menus: {now}")
+    ok(f"island: the dock floats at {now['dock']}, the menus are glass")
+    shot("island")
+    click("Main.panel.statusArea.dateMenu")
+    until("the calendar opened", lambda: ev("Main.panel.statusArea.dateMenu.menu.isOpen"))
+    shot("island-calendar")
+    ev("Main.panel.statusArea.dateMenu.menu.close(); Main.panel.statusArea.quickSettings.menu.open(); true")
+    shot("island-quick-settings")
+    ev("Main.panel.statusArea.quickSettings.menu.close(); Main.notify('Backup finished', 'Everything is saved.'); true")
+    shot("island-notification")
+    bus.call_sync("org.mpris.MediaPlayer2.smtest", "/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2.Player", "PlayPause", None, None, 0, 5000, None)
+    until("the song gone when paused", lambda: ev(ISLAND)["playing"] is None)
+    ok("island: a click opens GNOME's calendar and controls; pausing takes the song away")
+    a11y = Gio.Settings.new("org.gnome.desktop.a11y.interface")
+    a11y.set_boolean("high-contrast", True)
+    Gio.Settings.sync()
+    until("no glass with high contrast", lambda: (s := ev(ISLAND))["blurs"] == [] and s["bar"] > 100)
+    a11y.set_boolean("high-contrast", False)
+    Gio.Settings.sync()
+    until("the glass back", lambda: len(ev(ISLAND)["blurs"]) == 4)
+    ok("island: high contrast gets solid surfaces, and the glass comes back after it")
+    Gio.Settings.new("org.gnome.desktop.interface").set_string("color-scheme", "prefer-light")
+    Gio.Settings.sync()
+    time.sleep(1)
+    ev("Main.panel.statusArea.quickSettings.menu.open(); true")
+    shot("island-light")
+    ev("Main.panel.statusArea.quickSettings.menu.close(); true")
+    Gio.Settings.new("org.gnome.desktop.interface").set_string("color-scheme", "prefer-dark")
+    Gio.Settings.sync()
+    use("preset-minimal")
+    desktop.set_value("chrome.top_bar.visibility", "always")
+    desktop.set_value("dock.visibility", "always")
+    keys = ("bar", "blurs", "playing", "style", "clockChildren", "dockRadius")
+    try:
+        until("everything as before the island", lambda: all(ev(ISLAND)[k] == before[k] for k in keys))
+    except AssertionError:
+        after = ev(ISLAND)
+        fail(f"left behind: {[(k, before[k], after[k]) for k in keys if before[k] != after[k]]}")
+    ok("island: another preset takes all of it away again")
 
 
 def terminal():
@@ -428,7 +583,7 @@ def terminal():
     ok("terminal card: its window from terminal_widget.py, out of the window list")
 
 
-STEPS = [start, snapping_alone, snapping_tiled, snapping_off, presets, terminal]
+STEPS = [start, snapping_alone, snapping_tiled, snapping_off, presets, island, terminal]
 
 if __name__ == "__main__":
     try:

@@ -2,8 +2,8 @@
 
 Storage & Cleanup is the only part of Simple Manager that removes your files, so it is built to be conservative.
 This document describes what it does and how that is tested. The code is in `src/main/storage.ts` (the rules) and
-`src/main/storage-scan.ts` (the scanner); the tests are `tests/unit/storage.test.ts`,
-`tests/unit/storage-scan.test.ts` and the `storage:` test in `tests/e2e/smoke.spec.ts`.
+`src/main/storage-scan.ts` (the scanner), with what development tools leave behind in `src/main/storage-dev.ts`; the
+tests are `tests/unit/storage.test.ts`, `tests/unit/storage-scan.test.ts`, `tests/unit/storage-dev.test.ts` and the `storage:` test in `tests/e2e/smoke.spec.ts`.
 
 ## Your files go to the Trash; caches are deleted
 
@@ -34,17 +34,31 @@ This document describes what it does and how that is tested. The code is in `src
   the activity log. Each entry records what was chosen, its path, its class, its size, and whether it was moved (or deleted) or why
   it wasn't.
 
-## The four classes (spec §19)
+## The five classes (spec §19)
 
 | Class | What is in it | Why it is safe |
 |---|---|---|
 | Verified safe | Only Simple Manager's own leftover downloads (`<userData>/downloads`) older than a day. | Simple Manager deletes these itself after installing, or after 15 minutes unused. A leftover means it was closed in between. |
 | Regenerable | A fixed list of caches: thumbnails, Mesa and NVIDIA shader caches, and the download caches of pip, npm, Yarn and Cargo, plus Go's build cache. Also browser caches (Firefox `cache2`; Chrome, Chromium, Brave and Edge `Cache`, `Code Cache` and `GPUCache`), and folders their program marked as a cache with a valid `CACHEDIR.TAG`. Deleted, not moved to the Trash. | Their programs make them again when needed. Each item says what it costs: slower first loads, or a slower next build. |
+| Not needed any more (1.1.0) | What development tools leave behind: Rust toolchains, stopped containers and unused images (Podman), tools PlatformIO, Playwright and cargo-xwin downloaded, `node_modules` of projects with a lock file, build folders git ignores, Cargo's unpacked sources, old update downloads, other large folders in `~/.cache`. Each says when it was last used. | You choose each one: the nightly cleanup and the Checkup never touch this class. **Select recommended** takes only what hasn't been used for 30 days, and never containers, images you built, build folders or a cache Simple Manager doesn't know. |
 | Requires review | Files in the top level of your Downloads folder that are installers or disk images (`.rpm .deb .iso .exe .msi .dmg .pkg .flatpakref .run`), or that haven't changed for 90 days. | Never chosen for you. Only you know whether you still need them. |
 | Protected | Everything else: documents, settings, app data, keyrings, the system. | Never listed. |
 
 Each item shows what it is, its location, its size, why it is suggested, what it does to speed and to programs, and how
 to get it back. Nothing is preselected.
+
+### How the "Not needed any more" things are removed
+
+- **By the tool itself where it keeps records**: `rustup toolchain uninstall`, `podman rm`, `podman rmi`, never forced.
+  Podman refuses a container or image that is in use. Success is checked by asking the tool afterwards.
+- **To the Trash** when they could hold something of yours: build folders and unknown caches. The rest is deleted; the
+  tool downloads or builds it again.
+- **Never offered**: the default Rust toolchain and any a project names (`rust-toolchain`), running containers,
+  container volumes (their data is yours), a folder git tracks files in, `node_modules` without a lock file. A folder
+  a running program uses is listed, with its box disabled.
+- **Last used** is the newest time a file in it was read or changed. Drives mounted with `noatime` don't record
+  reading; the page then says it isn't known, and nothing is recommended by it.
+- A stopped container's own written files are lost with it. The review says so.
 
 ### What is never offered, on purpose
 
@@ -55,15 +69,24 @@ to get it back. Nothing is preselected.
   (`~/.local/share/containers/storage/overlay/…`), in tools that uv installed (`~/.local/share/uv/tools/…`), and in
   the Trash. A tagged folder is offered only if no folder on its way is hidden or `node_modules`. Only the outermost
   tagged folder is offered, never one inside another.
-- **Python environments** (`.venv`, `venv`), even when tagged: they may hold packages installed by hand.
+- **Python environments, whatever their name** (a folder with `pyvenv.cfg`, or inside one), even when tagged: they may
+  hold packages installed by hand. Checked when listing and once more just before deleting. Until 1.0.2 only the names
+  `venv` and `.venv` were known, and the automatic cleanup could delete one with another name.
 - **A browser's cache while the browser is open.** It is listed, but marked as in use, with the box disabled; a
   request to move it is refused.
 - **Old folders in Downloads, judged by the folder's own date.** A folder's date only changes when entries are added
   to it or removed. The scan keeps the newest change anywhere inside each folder, and that is the age shown.
-- **Virtual machines, containers, Flatpak apps, development tools and Steam games.** These are shown under "Worth
-  knowing" with their sizes, but never offered: remove them with the program that made them.
+- **Virtual machines, container volumes, Flatpak apps and Steam games.** These are shown under "Worth knowing" with
+  their sizes, but never offered: remove them with the program that made them.
 - **Everything on Windows and macOS for now.** The caches listed are where Linux programs keep them, and app data sits
   among your files there, so other systems get the scan and the treemap, but no cleanup list and no duplicate finder.
+
+## System leftovers (1.1.0)
+
+With the rpm or deb, three things outside your home folder can be cleaned after your administrator password: system logs
+older than 14 days (`journalctl --vacuum-time`), crash dumps older than 7 days, and packages the package manager
+downloaded and already installed. The page sends only which of the three; the helper decides everything else
+(docs/PRIVILEGE_MODEL.md). They are deleted for good.
 
 ## Checked again before anything moves
 
@@ -124,9 +147,12 @@ put a link in its place, and check that the move is refused and the target untou
 Each drive's used space is noted once a day, on days the Storage page is opened (`storage-history.json`, 400 readings).
 The page shows the change since the first reading within the last 30 days.
 
+## Automatic cleanup
+
+Off unless you turn it on under Automation. It takes only "Verified safe" and "Regenerable" (`automatic()` in
+`src/shared/ipc-types.ts`, the one place that decides it), with the same checks as above.
+
 ## Not done
 
-- No automatic or scheduled cleanup.
-- No cleaning of system caches (`dnf clean`, journal vacuuming), which would need administrator rights. Those belong
-  with the package managers in Updates.
 - No Windows or macOS cleanup list yet.
+- No removal of what Docker keeps: Podman only.
