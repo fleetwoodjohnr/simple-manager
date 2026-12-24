@@ -256,6 +256,47 @@ test('github app: add, refuse a file that fails its checksum, update an AppImage
   await quit(app)
 })
 
+test('github apps: every one is listed with what was found; the API isn’t asked about one that is up to date', async () => {
+  test.skip(process.platform !== 'linux', 'AppImages are Linux-only')
+  test.setTimeout(600_000)
+  const home = tempDir('sm-home-')
+  const apps = path.join(home, 'Applications')
+  mkdirSync(apps, { recursive: true })
+  const file = path.join(apps, 'SmGhTest-1.0.0.AppImage')
+  writeFileSync(file, '#!/bin/sh\necho 1.0.0\n', { mode: 0o755 })
+  const userData = tempDir('sm-profile-')
+  const mine = (repo: string, appId: string, name: string) => ({ repo, appId, name, channel: 'stable', pattern: null, version: null })
+  writeFileSync(path.join(userData, 'github-apps.json'), JSON.stringify([mine('smtest/smghtest', `appimage:${file}`, 'SmGhTest'), mine('smtest/gone', 'appimage:/gone.AppImage', 'SmGone')]))
+  const { app, page } = await launch({ userData, env: { HOME: home, XDG_DATA_HOME: path.join(home, '.local', 'share') } })
+  const latest = 'https://github.com/smtest/smghtest/releases/latest'
+  // The API stand-in has no release for it: only github.com's own answer can say it is up to date
+  await fakeGithub(app, {}, { [latest]: 'redirect:https://github.com/smtest/smghtest/releases/tag/v1.0.0' })
+  await page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: /^Updates/ }).click()
+  const list = page.getByRole('list', { name: 'GitHub apps' })
+  const row = list.getByRole('listitem').filter({ hasText: 'github.com/smtest/smghtest' })
+  await expect(row).toContainText('Up to date', { timeout: 300_000 })
+  await expect(list.getByRole('listitem').filter({ hasText: 'SmGone' })).toContainText('It isn’t on this computer any more, or was moved.')
+  await expect(page.getByText(/^\d+ GitHub apps?: .*1 up to date/)).toBeVisible()
+  await page.getByRole('button', { name: 'GitHub apps…' }).click()
+  const gh = page.getByRole('dialog', { name: 'GitHub apps' })
+  await expect(gh.getByRole('region', { name: 'Your GitHub apps' }).getByRole('listitem').filter({ hasText: 'SmGhTest' })).toContainText('Up to date')
+  if (shots) await page.screenshot({ path: path.join(shots, 'github-apps.png') })
+  await gh.getByRole('button', { name: 'Close' }).last().click()
+  // A release comes out
+  const name = process.arch === 'arm64' ? 'SmGhTest-1.1.0-arm64.AppImage' : 'SmGhTest-1.1.0.AppImage'
+  await app.evaluate((_e, d) => {
+    const g = (globalThis as unknown as { smGithub: { releases: Record<string, unknown[]>; files: Record<string, string> } }).smGithub
+    g.files[d.latest] = 'redirect:https://github.com/smtest/smghtest/releases/tag/v1.1.0'
+    g.releases['smtest/smghtest'] = [{ tag_name: 'v1.1.0', draft: false, prerelease: false, body: '', published_at: '2026-12-01T00:00:00Z', html_url: 'https://github.com/smtest/smghtest/releases/tag/v1.1.0', assets: [{ name: d.name, size: 10, digest: `sha256:${'0'.repeat(64)}`, browser_download_url: `https://github.com/smtest/smghtest/releases/download/v1.1.0/${d.name}` }] }]
+  }, { latest, name })
+  await page.getByRole('button', { name: 'Check again' }).click()
+  await expect(row).toContainText('Update available', { timeout: 300_000 })
+  await expect(row).toContainText('1.0.0 → v1.1.0')
+  await expect(page.getByRole('checkbox', { name: 'Update SmGhTest' })).toBeVisible()
+  if (shots) await page.screenshot({ path: path.join(shots, 'updates-github.png') })
+  await quit(app)
+})
+
 test('simple suite: a release is used only through its signed checksum list', async () => {
   test.skip(process.platform !== 'linux', 'AppImages are Linux-only')
   test.setTimeout(600_000)
@@ -387,7 +428,7 @@ test('github app: a private project, with a token kept only in a keyring and sen
   expect(seen.filter((s) => s.endsWith(' other'))).toEqual([])
   expect(seen).toContain('api.github.com/repos/smtest/secret/releases/assets/71 token')
   expect(seen).toContain('objects.githubusercontent.com/secret/71 -')
-  expect(seen.filter((s) => s.startsWith('github.com/smtest/secret'))).toEqual([])
+  expect(seen.filter((s) => s.startsWith('github.com/smtest/secret/releases/download'))).toEqual([])
   await app.close()
 })
 

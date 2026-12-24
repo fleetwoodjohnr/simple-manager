@@ -1080,6 +1080,22 @@ export interface GithubApp {
   /** The installed version, as the user confirmed it, for apps that don't say. */
   version: string | null
 }
+/** What the last check found for an app on GitHub, whether you added it or it was recognized. */
+export interface GithubStatus {
+  appId: string
+  name: string
+  repo: string
+  installed: string | null
+  /** The newest release's tag. */
+  latest: string | null
+  /** elsewhere: something else keeps it up to date (its repository, or the app itself). */
+  state: 'current' | 'update' | 'failed' | 'elsewhere'
+  why: string | null
+  /** You added it here, so it can be removed. */
+  added: boolean
+  /** Its releases are checked against a signing key Simple Manager knows. */
+  signed: boolean
+}
 /** Whether a GitHub token is kept (never the token itself), and why one can't be, if so. */
 export interface GithubTokenStatus {
   saved: boolean
@@ -1194,6 +1210,8 @@ export interface UpdateList {
   notChecked: string[]
   /** Apps whose updates you check yourself (custom sources with only a page), and why. */
   byHand: { name: string; page: string; reason: string }[]
+  /** Every app looked at on GitHub, up to date or not. */
+  github: GithubStatus[]
   checkedAt: number
 }
 export interface UpdatePlanPackage {

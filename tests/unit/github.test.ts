@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { InstalledApp } from '../../src/shared/ipc-types'
-import { candidates, movedId, parseRepo, sameApp, suiteRepo, target, upstreamVersion, versionIn } from '../../src/main/github'
+import { candidates, latestTag, movedId, parseRepo, sameApp, sameVersion, suiteRepo, target, upstreamVersion, versionIn } from '../../src/main/github'
 
 const app = (o: Partial<InstalledApp>): InstalledApp => ({ id: 'x', name: 'X', version: '1.0', source: 'rpm', nativeId: 'x', kind: 'desktop', system: false, repository: null, size: null, path: null, publisher: null, category: null, github: null, confidence: 'probable', evidence: [], dataFolders: [], removal: { how: 'none', reason: '' }, ...o })
 
@@ -28,6 +28,14 @@ describe('GitHub apps', () => {
     expect(versionIn('Simple-Vault_1.3.0_linux-x86_64.AppImage', '1.4.0')).toBe(false) // an old release re-tagged
     expect(versionIn('Simple-Vault_1.4.0_linux-x86_64.AppImage', '1.4')).toBe(false)
     expect(versionIn('Simple-Vault_11.4.0_linux-x86_64.AppImage', '1.4.0')).toBe(false)
+  })
+
+  it('reads the latest release from where github.com sends you, for that project only', () => {
+    expect(latestTag('balena-io/etcher', 'https://github.com/balena-io/etcher/releases/tag/v2.1.12')).toBe('v2.1.12')
+    expect(latestTag('Balena-io/Etcher', 'https://github.com/balena-io/etcher/releases/tag/v2.1.12%2B1')).toBe('v2.1.12+1')
+    for (const no of [null, 'https://github.com/balena-io/etcher/releases', 'https://github.com/other/etcher/releases/tag/v3', 'https://github.com.evil.example/balena-io/etcher/releases/tag/v3', 'https://github.com/balena-io/etcher/releases/tag/%zz'])
+      expect(latestTag('balena-io/etcher', no), String(no)).toBeNull()
+    expect([sameVersion('v1.2.0', '1.2.0'), sameVersion('1.2.0', '1.2'), sameVersion('v1.2.0-beta.1', '1.2.0')]).toEqual([true, false, false])
   })
 
   it('replaces an AppImage only with the same app', () => {
@@ -58,6 +66,7 @@ describe('GitHub apps', () => {
     expect(suiteRepo(app({ nativeId: 'simple-connect' }))).toBe('fleetwoodjohnr/simple-connect')
     expect(suiteRepo(app({ nativeId: 'simple-share', source: 'dpkg' }))).toBe('fleetwoodjohnr/simple-share')
     expect(suiteRepo(app({ nativeId: 'simple-share', source: 'flatpak' }))).toBeNull()
+    for (const [name, repo] of [['simple-files', 'simple-files'], ['simple-id', 'simple-id'], ['simple-mail', 'simple-mail'], ['simple-games', 'simple-game']]) expect(suiteRepo(app({ nativeId: name }))).toBe(`fleetwoodjohnr/${repo}`)
     expect(suiteRepo(app({ nativeId: 'firefox' }))).toBeNull()
     expect(target(app({ source: 'dpkg' }), 'linux')).toMatchObject({ format: 'deb', how: 'packagekit' })
     expect(target(app({ source: 'app_image', path: '/home/u/Applications/X-1.0.AppImage' }), 'linux')).toMatchObject({ format: 'appimage', how: 'appimage' })
@@ -70,7 +79,7 @@ describe('GitHub apps', () => {
   it('checks apps whose package names their GitHub project, as found on a real laptop (1.0.0 checked only the Suite)', () => {
     const apps = [
       app({ id: 'etcher', nativeId: 'balena-etcher', repository: '@commandline', github: 'balena-io/etcher' }),
-      app({ id: 'games', nativeId: 'simple-games', repository: '@commandline', github: 'fleetwoodjohnr/simple-game' }),
+      app({ id: 'cell', nativeId: 'renamed-cell', repository: '@commandline', github: 'someone/cell' }),
       app({ id: 'connect', nativeId: 'simple-connect', repository: '@commandline' }),
       app({ id: 'gh', nativeId: 'gh', repository: 'updates', github: 'cli/cli' }), // a repository's: target() refuses it later
       app({ id: 'deb', nativeId: 'tool', source: 'dpkg', github: 'some/tool' }), // apt can't say it came from a file
@@ -80,12 +89,12 @@ describe('GitHub apps', () => {
     const { wanted, problems } = candidates(apps, [])
     expect(wanted.map((w) => [w.a.id, w.g.repo, !!w.detected])).toEqual([
       ['etcher', 'balena-io/etcher', true],
-      ['games', 'fleetwoodjohnr/simple-game', true],
+      ['cell', 'someone/cell', true],
       ['connect', 'fleetwoodjohnr/simple-connect', false],
       ['gh', 'cli/cli', true]
     ])
     expect(problems).toEqual([])
-    expect(wanted.filter((w) => !target(w.a, 'linux').refused).map((w) => w.a.id)).toEqual(['etcher', 'games', 'connect'])
+    expect(wanted.filter((w) => !target(w.a, 'linux').refused).map((w) => w.a.id)).toEqual(['etcher', 'cell', 'connect'])
     // one you added keeps your settings, and isn't added twice
     const mine = { appId: 'etcher', repo: 'balena-io/etcher', name: 'Etcher', channel: 'beta' as const, pattern: null, version: null }
     expect(candidates(apps, [mine]).wanted.filter((w) => w.a.id === 'etcher')).toEqual([{ a: apps[0], g: mine }])

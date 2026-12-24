@@ -10,7 +10,7 @@ import { toTrash } from './trash'
 import { createHash } from 'node:crypto'
 import { createReadStream, promises as fs } from 'node:fs'
 import path from 'node:path'
-import type { Checked, GithubApp, GithubLookup, GithubTokenStatus, InstalledApp, UpdateItem, UpdatePlanGroup, UpdatePlanPackage } from '../shared/ipc-types'
+import type { Checked, GithubApp, GithubLookup, GithubStatus, GithubTokenStatus, InstalledApp, UpdateItem, UpdatePlanGroup, UpdatePlanPackage } from '../shared/ipc-types'
 import * as activity from './activity'
 import * as appimage from './appimage'
 import { inventory, nativePath } from './apps'
@@ -43,7 +43,11 @@ export const SUITE: Record<string, string> = {
   'fleetwoodjohnr/simple-vault': 'simple-vault',
   'fleetwoodjohnr/simple-pod': 'simple-pod',
   'fleetwoodjohnr/simple-connect': 'simple-connect',
-  'fleetwoodjohnr/simple-share': 'simple-share'
+  'fleetwoodjohnr/simple-share': 'simple-share',
+  'fleetwoodjohnr/simple-files': 'simple-files',
+  'fleetwoodjohnr/simple-id': 'simple-id',
+  'fleetwoodjohnr/simple-mail': 'simple-mail',
+  'fleetwoodjohnr/simple-game': 'simple-games'
 }
 /** The Suite project a package is from: its recorded repository, else its package name (the Suite's rpms and debs
  * name no project page, so the scan can't tell). */
@@ -244,6 +248,31 @@ async function releases(repo: string): Promise<unknown[]> {
   cache.set(repo, { etag: r.headers.get('etag'), body, at: Date.now() })
   return body
 }
+
+/** The tag in the address github.com sends you to for a project's latest release, or null. */
+export function latestTag(repo: string, location: string | null): string | null {
+  const m = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/releases\/tag\/([^/?#]+)$/.exec(location ?? '')
+  try {
+    return m && m[1].toLowerCase() === repo.toLowerCase() ? decodeURIComponent(m[2]) : null
+  } catch {
+    return null
+  }
+}
+/** Asks github.com where the latest release is, which doesn't count against the API's 60 requests an hour. Null when
+ * it doesn't say (no release, private or renamed project, no network): the API is asked instead. */
+function latest(repo: string): Promise<string | null> {
+  return new Promise((resolve) => {
+    const req = net.request({ method: 'HEAD', url: `https://github.com/${repo}/releases/latest`, redirect: 'manual', credentials: 'omit', cache: 'no-store' })
+    const done = (tag: string | null) => (clearTimeout(slow), resolve(tag))
+    const slow = setTimeout(() => (req.abort(), resolve(null)), 15_000)
+    req.setHeader('User-Agent', 'Simple-Manager')
+    req.on('redirect', (_status, _method, location) => (req.abort(), done(latestTag(repo, location))))
+    req.on('response', (res) => (res.on('data', () => {}), done(null)))
+    req.on('error', () => done(null))
+    req.end()
+  })
+}
+export const sameVersion = (tag: string, installed: string) => tag.replace(/^v/i, '') === installed.replace(/^v/i, '')
 
 async function privateReleases(repo: string): Promise<unknown[]> {
   const tok = await token()
@@ -473,32 +502,57 @@ export function candidates(apps: InstalledApp[], mine: GithubApp[]) {
   return { wanted, problems }
 }
 
-/** Updates for apps on GitHub (candidates). */
-export async function items(apps: InstalledApp[], fresh = false): Promise<{ items: UpdateItem[]; problems: string[] }> {
+/** Updates for apps on GitHub (candidates), and what was found for each app looked at, up to date or not. */
+export async function items(apps: InstalledApp[], fresh = false): Promise<{ items: UpdateItem[]; problems: string[]; status: GithubStatus[] }> {
   if (fresh) for (const c of cache.values()) c.at = 0 // Check again asks GitHub again (each counts against the 60 an hour)
-  const { wanted, problems } = candidates(apps, await tracked())
+  const mine = await tracked()
+  const { wanted, problems } = candidates(apps, mine)
   const out: UpdateItem[] = []
+  const status: GithubStatus[] = mine.filter((g) => !wanted.some((w) => w.a.id === g.appId)).map((g) => ({ appId: g.appId, name: g.name, repo: g.repo, installed: null, latest: null, state: 'failed', why: 'It isn’t on this computer any more, or was moved.', added: true, signed: false }))
+  // Stable releases without a file pattern, not known to be private: all asked at once
+  const quick = new Map(await Promise.all(wanted.filter(({ a, g }) => g.channel === 'stable' && !g.pattern && !cache.get(g.repo)?.private && !target(a).refused).map(async ({ g }) => [g.repo, await latest(g.repo)] as const)))
   for (const [k, v] of found) if (!v.custom) found.delete(k)
   for (const { a, g, detected } of wanted) {
     const t = target(a)
-    if (t.refused) continue
+    const installed = g.version ?? (a.version ? upstreamVersion(a.version, a.source) : null)
+    const row: GithubStatus = { appId: a.id, name: a.name, repo: g.repo, installed, latest: null, state: 'failed', why: null, added: mine.some((m) => m.appId === a.id), signed: !!signerOf(g.repo) }
+    if (t.refused) {
+      // A repository's package that only names its GitHub page isn't a GitHub app: not worth a line
+      if (!detected || a.nativeId === 'simple-manager') status.push({ ...row, state: 'elsewhere', why: t.refused })
+      continue
+    }
+    status.push(row)
     const refusal = await repoRefusal(a, t)
     if (refusal) {
       problems.push(`${a.name}: ${refusal}`)
+      row.why = refusal
+      if (/also offers it/.test(refusal)) row.state = 'elsewhere'
       continue
     }
-    const installed = g.version ?? (a.version ? upstreamVersion(a.version, a.source) : null)
+    const newest = quick.get(g.repo)
+    if (installed && newest && sameVersion(newest, installed)) {
+      row.latest = newest
+      row.state = 'current'
+      continue
+    }
     if (!installed) {
+      row.why = 'Its installed version isn’t known.'
       problems.push(`${a.name}: its installed version is unknown. Set it under GitHub apps to get updates.`)
       continue
     }
     try {
       const c = await choose(g.repo, { channel: g.channel, pattern: g.pattern, format: t.format, installed })
-      if (c.order !== 'newer') continue
+      row.latest = c.tag
+      if (c.order !== 'newer') {
+        row.state = c.order ? 'current' : 'failed'
+        if (!c.order) row.why = 'Its version can’t be compared with the release’s.'
+        continue
+      }
       // A file pattern replaces the format rule: the file must still be what the app is installed as.
       if (t.format && c.asset.format !== t.format) throw new Error(`The release file ${c.asset.name} isn’t ${t.format === 'appimage' ? 'an AppImage' : `a .${t.format} package`}, which is how this app is installed. Change the file pattern.`)
       const id = `github:${g.repo}:${a.id}@${c.tag}`
       found.set(id, { app: a, repo: g.repo, choice: c, target: t, pattern: g.pattern, detected })
+      row.state = 'update'
       out.push({
         id,
         key: `github:${g.repo}:${a.id}`,
@@ -521,9 +575,10 @@ export async function items(apps: InstalledApp[], fresh = false): Promise<{ item
       })
     } catch (e) {
       problems.push(`${a.name} (github.com/${g.repo}): ${(e as Error).message}`)
+      row.why = (e as Error).message
     }
   }
-  return { items: out, problems }
+  return { items: out, problems, status: status.sort((x, y) => x.name.localeCompare(y.name)) }
 }
 
 // --- Plans and installing

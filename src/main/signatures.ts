@@ -16,6 +16,10 @@ const plain = { sums: 'SHA256SUMS', sig: 'SHA256SUMS.minisig' }
 export const SIGNERS: Record<string, Signer> = {
   // simple-vault src-tauri/update-keys/{active,spare}.pub (db51398): either key, as Simple Vault's own updater
   'fleetwoodjohnr/simple-vault': { name: 'Simple Vault', format: 'minisign', keys: ['RWTi1FlqNzMueGU1zqgHaLvUU2VqhfwwzH3Q3D/KRU5mUj4NT0uPjhR3', 'RWRy2fo5o03kqJtfQWAGUPta5CJD5eqFdE5ChbqQTSfQ1FOnBguXkGEz'], files: () => plain },
+  // simple-files, simple-id and simple-mail src-tauri/update-keys/{active,spare}.pub (2309070, e15c0dd, e6918de)
+  'fleetwoodjohnr/simple-files': { name: 'Simple Files', format: 'minisign', keys: ['RWSfcxPNarKiI8DISa3wnLRsDMOcWZpCWPPmXMTTbI87sanBLAVGVRiG', 'RWSs+DbYLO44fYDQwKxrStPsTWYi9ZJaFM1BhT3XIr3TXk3KIRO991MV'], files: () => plain },
+  'fleetwoodjohnr/simple-id': { name: 'Simple ID', format: 'minisign', keys: ['RWR6GJu+xJ5e5kT8s8YNao8cCbDGXtJBERgFZTNUDJKl3jnOwBrHb7dm', 'RWSbIwtdchiyWOgseBxRcGHnarCrXQIl89EWVLouvi8FBBy6zy5filDw'], files: () => plain },
+  'fleetwoodjohnr/simple-mail': { name: 'Simple Mail', format: 'minisign', keys: ['RWRIo4O90p/CDoX6Q9OQ/GVC/2XdDWSNVIwS/+B3rZ/lzWlPJ6SK4DmK', 'RWRlLvMe76e4MddxMJM/3X8QmE0seOgc81kk3tZuex8uD15kkKtzbY6W'], files: () => plain },
   // simple-budget src-tauri/updater.pub (0b5652d)
   'fleetwoodjohnr/simple-budget': { name: 'Simple Budget', format: 'minisign', keys: ['RWSsP63sUIWAHEiFmvh+kLGP76m7QpseJ77pyDiwj/R6AxauucoG0bsv'], files: () => plain },
   // simple-cad data/update_key.pub (e4dc25d)

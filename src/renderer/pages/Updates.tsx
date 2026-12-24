@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ExternalLink, FlaskConical, Loader2, RefreshCw } from 'lucide-react'
-import type { PermCategory, UpdateItem, UpdateList, UpdatePlan, UpdateRun, UpdateSource } from '../../shared/ipc-types'
+import type { GithubStatus, PermCategory, UpdateItem, UpdateList, UpdatePlan, UpdateRun, UpdateSource } from '../../shared/ipc-types'
 import { permLabel } from './Applications'
 import { CustomSourcesDialog } from './CustomSources'
-import { GithubAppsDialog } from './GithubApps'
+import { GithubAppsDialog, GithubRow } from './GithubApps'
 import { Btn, Card, Modal, PageHeader, Segmented, cx } from '../ui'
 import { updateSettings, useApp } from '../app/store'
 import { waitsBecause } from '../../shared/autoupdate'
@@ -38,9 +38,14 @@ export function UpdatesPage() {
       setList(r.value)
       setError(null)
       setChosen((c) => new Set([...c].filter((id) => r.value.items.some((i) => i.id === id))))
-    } else setError(r.message)
+      return r.value.checkedAt
+    }
+    setError(r.message)
   }
-  useEffect(() => void load(false), [])
+  // The last list at once, then a new check behind it when that list is over ten minutes old
+  useEffect(() => {
+    void load(false).then((at) => void (at && Date.now() - at > 10 * 60_000 && load(true, false)))
+  }, [])
 
   // An update run lives in the main process: it goes on when you leave this page, and is shown when you come back
   const running = !!run && !run.done
@@ -119,7 +124,7 @@ export function UpdatesPage() {
           </>
         }
       />
-      <GithubAppsDialog open={githubOpen} onOpenChange={setGithubOpen} onChanged={() => void load(true, false)} />
+      <GithubAppsDialog status={list?.github ?? []} open={githubOpen} onOpenChange={setGithubOpen} onChanged={() => void load(true, false)} />
       <CustomSourcesDialog open={customOpen} onOpenChange={setCustomOpen} onChanged={() => void load(true, false)} />
       {error && (
         <p role="alert" className="mb-3 rounded-lg border border-border bg-panel p-3 text-[13px] text-[var(--st-bad)]">
@@ -176,6 +181,7 @@ export function UpdatesPage() {
             </Btn>
           </div>
           <p className="-mt-1 mb-3 text-[12px] text-text-3">Not checked yet: {and(list.notChecked)}.</p>
+          {list.github.length > 0 && <OnGithub apps={list.github} />}
           {list.byHand.length > 0 && (
             <section aria-label="Check these yourself" className="mb-3 rounded-xl border border-border bg-panel p-3 text-[12.5px]">
               <h2 className="mb-1.5 font-medium">Check these yourself</h2>
@@ -238,6 +244,29 @@ export function UpdatesPage() {
         />
       )}
     </>
+  )
+}
+
+/** Every app looked at on GitHub, so one that is up to date is seen to have been checked. */
+function OnGithub({ apps }: { apps: GithubStatus[] }) {
+  const n = (s: GithubStatus['state']) => apps.filter((a) => a.state === s).length
+  const said = [n('update') && `${n('update')} with an update`, n('current') && `${n('current')} up to date`, n('failed') && `${n('failed')} couldn’t be checked`, n('elsewhere') && `${n('elsewhere')} updated another way`].filter(Boolean) as string[]
+  return (
+    <details className="mb-3 rounded-xl border border-border bg-panel p-3 text-[12.5px]" open={n('failed') > 0 || undefined}>
+      <summary className="cursor-pointer">
+        <span className="font-medium">
+          {apps.length} GitHub app{apps.length === 1 ? '' : 's'}
+        </span>
+        <span className="text-text-2">: {and(said)}</span>
+      </summary>
+      <ul aria-label="GitHub apps" className="mt-2 grid gap-x-6 sm:grid-cols-2">
+        {apps.map((a) => (
+          <li key={a.appId} className="border-b border-border py-1.5">
+            <GithubRow a={a} />
+          </li>
+        ))}
+      </ul>
+    </details>
   )
 }
 

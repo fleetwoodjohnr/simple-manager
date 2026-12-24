@@ -1,12 +1,32 @@
 import { useEffect, useState } from 'react'
 import { Loader2 } from 'lucide-react'
-import type { GithubApp, GithubLookup, GithubTokenStatus } from '../../shared/ipc-types'
-import { Btn, Field, Modal, Segmented, cx, inputCls } from '../ui'
+import type { GithubApp, GithubLookup, GithubStatus, GithubTokenStatus } from '../../shared/ipc-types'
+import { Btn, Field, Modal, Segmented, StatusChip, cx, inputCls } from '../ui'
 
 const HOW = { packagekit: 'installs the package through your system’s package manager, which asks for your administrator password', appimage: 'replaces the AppImage file' }
 
+const STATE = { current: ['healthy', 'Up to date'], update: ['attention', 'Update available'], failed: ['unknown', 'Couldn’t check'], elsewhere: ['healthy', 'Updated another way'] } as const
+
+/** One app on GitHub, as the last check found it. */
+export function GithubRow({ a }: { a: GithubStatus }) {
+  const [status, label] = STATE[a.state]
+  return (
+    <span className="flex items-start justify-between gap-3">
+      <span className="min-w-0">
+        <span className="font-medium">{a.name}</span> <span className="text-text-2">{a.state === 'update' ? `${a.installed} → ${a.latest}` : a.installed}</span>
+        <span className="block truncate text-[12px] text-text-2" title={`github.com/${a.repo}`}>
+          github.com/{a.repo}
+          {a.signed ? ' · signed releases' : ''}
+        </span>
+        {a.why && <span className="block text-[12px] text-text-2">{a.why}</span>}
+      </span>
+      <StatusChip status={status} label={label} />
+    </span>
+  )
+}
+
 /** Apps whose updates come from a GitHub project's releases: the list, and adding one (spec §8). */
-export function GithubAppsDialog({ open, onOpenChange, onChanged }: { open: boolean; onOpenChange: (o: boolean) => void; onChanged: () => void }) {
+export function GithubAppsDialog({ status, open, onOpenChange, onChanged }: { status: GithubStatus[]; open: boolean; onOpenChange: (o: boolean) => void; onChanged: () => void }) {
   const [apps, setApps] = useState<GithubApp[]>([])
   const [repo, setRepo] = useState('')
   const [appId, setAppId] = useState('')
@@ -44,25 +64,29 @@ export function GithubAppsDialog({ open, onOpenChange, onChanged }: { open: bool
     setVersion('')
     onChanged()
   }
+  /** Recognized without being added. */
+  const recognized = status.filter((s) => !apps.some((a) => a.appId === s.appId))
   const chosen = found?.candidates.find((c) => c.id === appId)
 
   return (
-    <Modal open={open} onOpenChange={onOpenChange} title="GitHub apps" description="Apps that get their updates from a GitHub project’s releases. Simple Suite apps are recognized by themselves." width={620}>
+    <Modal open={open} onOpenChange={onOpenChange} title="GitHub apps" description="Apps that get their updates from a GitHub project’s releases. Apps that name their project are found by themselves; add any other below." width={620}>
       <div className="max-h-[62vh] space-y-4 overflow-y-auto pb-2 text-[13px]">
         <section aria-label="Your GitHub apps">
-          {apps.length === 0 ? (
-            <p className="text-text-2">You haven’t added any.</p>
+          {apps.length + recognized.length === 0 ? (
+            <p className="text-text-2">None found on this computer. Add one below.</p>
           ) : (
             <ul className="divide-y divide-border rounded-lg border border-border">
               {apps.map((a) => (
                 <li key={a.appId} className="flex items-center justify-between gap-3 px-3 py-2">
-                  <span>
+                  <span className="min-w-0 flex-1">
                     <span className="font-medium">{a.name}</span>
                     <span className="block text-[12px] text-text-2">
                       github.com/{a.repo} · {a.channel === 'beta' ? 'beta releases too' : 'stable releases'}
                       {a.pattern ? ` · files matching ${a.pattern}` : ''}
                     </span>
+                    {status.find((s) => s.appId === a.appId)?.why && <span className="block text-[12px] text-text-2">{status.find((s) => s.appId === a.appId)!.why}</span>}
                   </span>
+                  {status.find((s) => s.appId === a.appId) && <StatusChip status={STATE[status.find((s) => s.appId === a.appId)!.state][0]} label={STATE[status.find((s) => s.appId === a.appId)!.state][1]} />}
                   <Btn
                     aria-label={`Stop checking GitHub for ${a.name}`}
                     onClick={async () => {
@@ -73,6 +97,11 @@ export function GithubAppsDialog({ open, onOpenChange, onChanged }: { open: bool
                   >
                     Remove
                   </Btn>
+                </li>
+              ))}
+              {recognized.map((a) => (
+                <li key={a.appId} className="px-3 py-2">
+                  <GithubRow a={a} />
                 </li>
               ))}
             </ul>

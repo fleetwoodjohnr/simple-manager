@@ -974,6 +974,15 @@ test('storage: home scanned, a cache deleted and an installer moved to the Trash
   put('.cache/thumbnails/large/a.png', 2)
   put('Downloads/setup.rpm', 4)
   put('Downloads/notes.txt', 1)
+  // Left by development tools: a Rust toolchain that isn't the default, and a project's packages. rustup is a stand-in
+  const script = (rel: string, body: string, mode = 0o644) => (mkdirSync(path.dirname(path.join(home, rel)), { recursive: true }), writeFileSync(path.join(home, rel), body, { mode }))
+  script('.cargo/bin/rustup', '#!/bin/sh\n[ "$1 $2" = "toolchain uninstall" ] && [ -n "$3" ] && rm -r "$HOME/.rustup/toolchains/$3"\n', 0o755)
+  script('.rustup/settings.toml', 'default_toolchain = "stable-x86_64"\n')
+  put('.rustup/toolchains/stable-x86_64/lib/a', 11)
+  put('.rustup/toolchains/nightly-x86_64/lib/a', 11)
+  script('web/package.json', '{}')
+  script('web/package-lock.json', '{}')
+  put('web/node_modules/dep/a.node', 11)
   const old = new Date(Date.now() - 4 * 365 * 86400000)
   utimesSync(path.join(home, 'Documents/thesis.pdf'), old, old)
   mkdirSync(path.join(home, '.config'), { recursive: true })
@@ -989,6 +998,10 @@ test('storage: home scanned, a cache deleted and an installer moved to the Trash
   await expect(cleanup.getByRole('region', { name: 'Regenerable' })).toContainText('Thumbnails')
   await expect(cleanup.getByRole('region', { name: 'Requires your review' })).toContainText('setup.rpm')
   await expect(cleanup).not.toContainText('thesis.pdf')
+  await expect(cleanup.getByRole('region', { name: 'Rust toolchains' })).toContainText('Rust nightly-x86_64')
+  await expect(cleanup).not.toContainText('Rust stable')
+  await expect(cleanup.getByRole('region', { name: 'Project folders' })).toContainText('Used in the last day.')
+  await page.getByRole('button', { name: 'Choose what to remove: Development tools' }).click()
   await expect(cleanup).not.toContainText('notes.txt') // new, not an installer
   const largest = page.getByRole('list', { name: 'Largest files' })
   await expect(largest).toContainText('Downloads/setup.rpm')
@@ -1027,6 +1040,7 @@ test('storage: home scanned, a cache deleted and an installer moved to the Trash
   await cleanup.getByRole('button', { name: 'Select recommended' }).click()
   await expect(cleanup.getByRole('checkbox', { name: /Thumbnails/ })).toBeChecked()
   await expect(cleanup.getByRole('checkbox', { name: /setup\.rpm/ })).not.toBeChecked()
+  await expect(cleanup.getByRole('checkbox', { name: /^Rust nightly/ })).not.toBeChecked() // used a moment ago
   await cleanup.getByRole('button', { name: 'Clear', exact: true }).click()
   await expect(cleanup.getByRole('checkbox', { name: /Thumbnails/ })).not.toBeChecked()
   await cleanup.getByRole('checkbox', { name: 'Select all: Requires your review' }).check()
@@ -1053,6 +1067,13 @@ test('storage: home scanned, a cache deleted and an installer moved to the Trash
   expect(existsSync(path.join(home, '.cache/thumbnails'))).toBe(false)
   expect(readdirSync(path.join(home, '.local/share/Trash/files')).sort()).toEqual(['notes.txt', 'setup.rpm'])
   await expect(page.getByRole('list', { name: 'Cleanup history' })).toContainText('1 of 2 moved to the Trash, 1 of 2 deleted for good')
+  // What tools left behind goes for good: the toolchain through rustup itself
+  await cleanup.getByRole('checkbox', { name: /^Rust nightly/ }).check()
+  await cleanup.getByRole('checkbox', { name: 'Select all: Project folders' }).check()
+  await cleanup.getByRole('button', { name: 'Clean up 2…' }).click()
+  await page.getByRole('dialog', { name: 'Clean up 2?' }).getByRole('button', { name: 'Clean up' }).click()
+  await expect(page.getByRole('status').filter({ hasText: '2 deleted for good' })).toBeVisible({ timeout: 30_000 })
+  expect(['.rustup/toolchains/nightly-x86_64', 'web/node_modules', '.rustup/toolchains/stable-x86_64', 'web/package.json'].map((p) => existsSync(path.join(home, p)))).toEqual([false, false, true, true])
   // The Trash: every file checked first, then emptied
   const trash = page.getByRole('region', { name: 'Trash' })
   await expect(trash).toContainText('2 items')

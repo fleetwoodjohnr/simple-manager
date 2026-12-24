@@ -5,10 +5,13 @@ import { describe, expect, it } from 'vitest'
 import { blake2b512, listed, SIGNERS, signed, tauriSigned } from '../../src/main/signatures'
 
 const fixture = (f: string): Buffer => readFileSync(path.join(__dirname, 'fixtures', 'signatures', f))
-// Real signed lists from each project's latest release (vault 1.4.0, budget 0.4.1, cad 0.12.0, pod 0.5.0)
+// Real signed lists from each project's latest release (vault 1.4.0, budget 0.4.1, cad 0.12.0, pod 0.5.0, files 0.1.0, id 0.3.0, mail 0.1.3)
 const cases = [
   ['fleetwoodjohnr/simple-vault', 'vault', 'minisig'],
   ['fleetwoodjohnr/simple-budget', 'budget', 'minisig'],
+  ['fleetwoodjohnr/simple-files', 'files', 'minisig'],
+  ['fleetwoodjohnr/simple-id', 'id', 'minisig'],
+  ['fleetwoodjohnr/simple-mail', 'mail', 'minisig'],
   ['fleetwoodjohnr/simplecad', 'cad', 'sig'],
   ['fleetwoodjohnr/simple-pod', 'pod', 'sig'],
 ] as const

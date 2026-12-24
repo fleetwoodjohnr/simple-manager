@@ -8,6 +8,9 @@ import { getSettings, setSettings } from './store'
 import * as updates from './updates'
 
 const EVERY = 6 * 3600_000
+/** GitHub apps have no repository that announces new versions: looked at more often, without a full check. */
+const GITHUB_EVERY = 3600_000
+let githubAt = Date.now()
 const told = new Set<string>()
 
 async function metered(): Promise<boolean | null> {
@@ -67,9 +70,18 @@ export async function runOnce(win: () => BrowserWindow | null): Promise<void> {
   else if (fresh.length) notify(win, fresh.length === 1 ? 'An update is available' : `${fresh.length} updates are available`, `${names(fresh.map((i) => i.name))}. Review them under Updates.`)
 }
 
+/** New GitHub releases since the last list: told about, and there when you open Updates. */
+export async function githubOnce(win: () => BrowserWindow | null): Promise<void> {
+  if ((await getSettings()).autoUpdates === 'off' || Date.now() - githubAt < GITHUB_EVERY) return
+  githubAt = Date.now()
+  const fresh = (await updates.listGithub()).filter((i) => !told.has(i.id))
+  fresh.forEach((i) => told.add(i.id))
+  if (fresh.length) notify(win, fresh.length === 1 ? 'An update is available' : `${fresh.length} updates are available`, `${names(fresh.map((i) => `${i.name} ${i.available}`))}. Review ${fresh.length === 1 ? 'it' : 'them'} under Updates.`)
+}
+
 /** Checks shortly after start, then every quarter of an hour whether a run is due (every six hours). */
 export function start(win: () => BrowserWindow | null): void {
-  const tick = () => void runOnce(win).catch((e: Error) => activity.record('updates', 'Automatic updates', 'failed', e.message))
+  const tick = () => void runOnce(win).then(() => githubOnce(win)).catch((e: Error) => activity.record('updates', 'Automatic updates', 'failed', e.message))
   const delay = Number(process.env.SM_AUTO_DELAY_MS) || 5 * 60_000
   setTimeout(() => {
     tick()

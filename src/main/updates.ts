@@ -239,10 +239,26 @@ export function fromBrew(json: string): UpdateItem[] {
 
 let listing: Promise<Checked<UpdateList>> | null = null
 
-/** `refresh` checks again; `force` (the user asked to) also downloads package lists whose cached copy hasn't expired. */
+/** `refresh` checks again; `force` (the user asked to) also downloads package lists whose cached copy hasn't expired.
+ * Not while updates are being installed: that run checks again when it ends. */
 export function list(refresh = false, force = refresh): Promise<Checked<UpdateList>> {
-  if (!listing || refresh) listing = check(force, refresh)
+  if (!listing || (refresh && !applying)) listing = check(force, refresh)
   return listing
+}
+
+/** GitHub apps only, put into the list there is: quick, so new releases show up between full checks. Gives the updates
+ * that weren't in it before; none when there is no list yet, or updates are being installed. */
+export async function listGithub(): Promise<UpdateItem[]> {
+  const was = listing
+  const before = was && !applying ? await was : null
+  if (!before?.ok) return []
+  const now = await check(true, true, new Set(['github']))
+  if (!now.ok || listing !== was || applying) return []
+  const others = before.value.problems.filter((p) => !before.value.github.some((g) => p.startsWith(`${g.name} (github.com/`) || p.startsWith(`${g.name}: `)))
+  const items = [...before.value.items.filter((i) => i.source !== 'github'), ...now.value.items]
+  listing = Promise.resolve({ ok: true, value: { ...before.value, items, github: now.value.github, problems: [...others, ...now.value.problems] } })
+  const had = new Set(before.value.items.map((i) => i.id))
+  return now.value.items.filter((i) => !had.has(i.id) && !i.skipped)
 }
 
 /** Every source, or only those given (after an update: just the ones that ran, which is quicker). */
@@ -253,6 +269,7 @@ async function check(force: boolean, refresh: boolean, only?: ReadonlySet<Update
   const checked: string[] = []
   const notChecked: string[] = []
   const byHand: UpdateList['byHand'] = []
+  const onGithub: UpdateList['github'] = []
   if (process.platform === 'linux') {
     const [pk, fp] = await Promise.all([
       !want('packagekit') ? [] : call<{ updates: unknown; refresh_problem: string | null }>('packages.updates', { force }, 10 * 60_000).then(
@@ -303,6 +320,7 @@ async function check(force: boolean, refresh: boolean, only?: ReadonlySet<Update
       const gh = await github.items(inv.value.apps, force) // only when you ask: a recheck after updating uses the cache
       items.push(...gh.items)
       problems.push(...gh.problems)
+      onGithub.push(...gh.status)
       checked.push('GitHub and Simple Suite apps')
     }
     if (want('tools')) {
@@ -321,7 +339,7 @@ async function check(force: boolean, refresh: boolean, only?: ReadonlySet<Update
   } else if (inv) problems.push(`GitHub apps: ${inv.message}`)
   const skipped = new Set((await getSettings()).skippedUpdates)
   for (const i of items) i.skipped = skipped.has(`${i.key}@${i.available}`)
-  return { ok: true, value: { items, problems, checked, notChecked, byHand, checkedAt: Date.now() } }
+  return { ok: true, value: { items, problems, checked, notChecked, byHand, github: onGithub, checkedAt: Date.now() } }
 }
 
 export async function skip(id: string, on: boolean): Promise<Checked<UpdateList>> {
