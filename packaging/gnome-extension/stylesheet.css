@@ -524,3 +524,108 @@
 .sm-now-playing { spacing: 7px; padding: 0 4px 0 12px; }
 .sm-now-playing-cover { icon-size: 20px; border-radius: 6px; }
 .sm-now-playing-title { max-width: 240px; font-weight: normal; }
+
+/* The dynamic island (Simple Manager). Always dark glass with light text; its highlight color is in the sheet that
+   chromeLogic.js makes. */
+.sm-isl { color: #ffffff; font-size: 13px; }
+.sm-isl-closed { spacing: 8px; padding: 0 18px; }
+.sm-isl-time { font-weight: 700; font-feature-settings: "tnum"; }
+.sm-isl-date { color: rgba(255,255,255,0.72); }
+.sm-isl-song { max-width: 260px; }
+.sm-isl-count { font-weight: 700; font-feature-settings: "tnum"; }
+.sm-isl-cover { border-radius: 6px; background-color: rgba(255,255,255,0.12); }
+.sm-isl-badge { font-size: 11px; font-weight: 700; border-radius: 9px; padding: 1px 6px; }
+.sm-isl-level-row { spacing: 12px; padding: 0 20px; }
+.sm-isl-level-label { font-weight: 600; }
+.sm-isl-level { height: 6px; -barlevel-height: 6px; -barlevel-background-color: rgba(255,255,255,0.2); }
+
+.sm-isl-open { padding: 8px 20px 18px 20px; spacing: 10px; }
+.sm-isl-tabs { spacing: 4px; }
+.sm-isl-tab { padding: 6px 8px 2px 8px; border-radius: 12px; color: rgba(255,255,255,0.68); }
+.sm-isl-tab:hover { color: #ffffff; background-color: rgba(255,255,255,0.08); }
+.sm-isl-tab:checked { color: #ffffff; }
+.sm-isl-dot { width: 4px; height: 4px; border-radius: 2px; margin-top: 4px; background-color: #ffffff; }
+
+.sm-isl-column { spacing: 10px; }
+.sm-isl-split { spacing: 14px; }
+.sm-isl-row { spacing: 8px; }
+.sm-isl-tight { spacing: 4px; }
+.sm-isl-tiles { spacing: 8px; }
+.sm-isl-list { spacing: 4px; }
+.sm-isl-heading { font-size: 15px; font-weight: 700; }
+.sm-isl-strong { font-weight: 700; }
+.sm-isl-small { font-size: 12px; }
+.sm-isl-muted { color: rgba(255,255,255,0.68); }
+.sm-isl-soft { color: rgba(255,255,255,0.82); }
+.sm-isl-faint { color: rgba(255,255,255,0.55); }
+.sm-isl-section { padding: 2px 8px; }
+.sm-isl-empty { spacing: 8px; max-width: 420px; }
+.sm-isl-number { width: 76px; text-align: right; }
+
+.sm-isl-card { background-color: rgba(255,255,255,0.09); border-radius: 16px; padding: 12px; }
+.sm-isl-tiles > StButton.sm-isl-card:hover, StButton.sm-isl-card:hover { background-color: rgba(255,255,255,0.16); }
+StButton.sm-isl-card:active { background-color: rgba(255,255,255,0.22); }
+.sm-isl-assistant { padding: 4px; }
+.sm-isl-assistant .sm-isl-small { font-size: 11px; }
+.sm-isl-plain { border-radius: 10px; }
+.sm-isl-pill, .sm-isl-choice { padding: 6px 14px; border-radius: 15px; font-weight: 600; }
+.sm-isl-pill { background-color: rgba(255,255,255,0.12); }
+.sm-isl-pill:hover, .sm-isl-choice:hover { background-color: rgba(255,255,255,0.2); }
+.sm-isl-pill:active { background-color: rgba(255,255,255,0.26); }
+.sm-isl-choices { spacing: 2px; }
+.sm-isl-choice { color: rgba(255,255,255,0.8); }
+.sm-isl-icon-button { padding: 6px; border-radius: 14px; color: rgba(255,255,255,0.75); }
+.sm-isl-icon-button:hover { background-color: rgba(255,255,255,0.16); color: #ffffff; }
+.sm-isl-round { padding: 9px; border-radius: 26px; }
+.sm-isl-round:hover { background-color: rgba(255,255,255,0.14); }
+.sm-isl-round:insensitive { color: rgba(255,255,255,0.35); }
+.sm-isl-tinted { background-color: rgba(255,255,255,0.12); }
+.sm-isl-item { padding: 6px 10px; border-radius: 12px; }
+.sm-isl-item:hover, .sm-isl-item:checked, .sm-isl-picked { background-color: rgba(255,255,255,0.14); }
+.sm-isl-entry { padding: 8px 14px; border-radius: 18px; border: none; background-color: rgba(255,255,255,0.12); color: #ffffff; caret-color: #ffffff; selection-background-color: rgba(255,255,255,0.3); selected-color: #ffffff; }
+.sm-isl-entry:hover, .sm-isl-entry:focus { background-color: rgba(255,255,255,0.16); }
+.sm-isl-entry StIcon.system-status-icon { padding: 0 6px; }
+.sm-isl-entry StLabel.hint-text { color: rgba(255,255,255,0.62); }
+.sm-isl-slider { height: 16px; color: #ffffff; -barlevel-height: 5px; -barlevel-background-color: rgba(255,255,255,0.22); -slider-handle-radius: 8px; }
+
+.sm-isl-music { spacing: 8px; }
+.sm-isl-music-top { spacing: 18px; }
+.sm-isl-music-side { spacing: 6px; width: 176px; }
+.sm-isl-art { border-radius: 18px; background-color: rgba(255,255,255,0.12); }
+.sm-isl-title { font-size: 19px; font-weight: 700; }
+.sm-isl-artist { font-size: 14px; padding: 2px 6px 2px 0; border-radius: 8px; color: rgba(255,255,255,0.78); }
+.sm-isl-artist:hover { color: #ffffff; }
+.sm-isl-clock { font-size: 12px; color: rgba(255,255,255,0.75); font-feature-settings: "tnum"; }
+.sm-isl-players { spacing: 2px; }
+.sm-isl-player { padding: 6px; }
+.sm-isl-player-dot { width: 7px; height: 7px; border-radius: 4px; background-color: rgba(255,255,255,0.6); }
+
+.sm-isl-letter { width: 38px; height: 38px; border-radius: 13px; font-size: 19px; font-weight: 800; color: #ffffff; text-align: center; }
+.sm-isl-day-number { font-size: 46px; font-weight: 800; }
+.sm-isl-month { spacing: 4px; }
+.sm-isl-date-button { border-radius: 15px; font-weight: 600; }
+.sm-isl-date-button:hover { background-color: rgba(255,255,255,0.18); }
+.sm-isl-other { color: rgba(255,255,255,0.42); }
+.sm-isl-mark { width: 4px; height: 4px; border-radius: 2px; margin-bottom: 2px; }
+.sm-isl-sheet { background-color: rgba(255,255,255,0.09); border-radius: 18px; padding: 14px; spacing: 6px; }
+.sm-isl-note { border: none; padding: 0; background-color: transparent; color: #ffffff; caret-color: #ffffff; font-size: 14px; box-shadow: none; selection-background-color: rgba(255,255,255,0.3); selected-color: #ffffff; }
+.sm-isl StEntry.sm-isl-note:focus { box-shadow: none; }
+.sm-isl-temperature { font-size: 34px; font-weight: 800; }
+.sm-isl-total { font-size: 26px; font-weight: 800; }
+.sm-isl-time-tile { padding: 4px; }
+.sm-isl-frame { border-radius: 8px; background-color: rgba(255,255,255,0.09); }
+.sm-isl-picture { padding: 3px; border-radius: 10px; border: 2px solid transparent; }
+.sm-isl-picture:hover { border-color: rgba(255,255,255,0.6); }
+.sm-isl-file { padding: 8px; }
+.sm-isl-meter { padding: 8px 10px; spacing: 2px; }
+.sm-isl-switch { background-color: rgba(255,255,255,0.11); border-radius: 16px; min-height: 56px; }
+.sm-isl-switch:hover { background-color: rgba(255,255,255,0.18); }
+.sm-isl-switch-start { border-radius: 16px 0 0 16px; }
+.sm-isl-switch-more { border-radius: 0 16px 16px 0; width: 32px; margin-left: 1px; }
+
+/* GNOME's own notification banner while it is in the island. */
+.notification-banner.sm-isl-banner { background-color: transparent; border: none; box-shadow: none; color: #ffffff; }
+.sm-isl-banner:hover, .sm-isl-banner:focus { background-color: transparent; }
+.sm-isl-banner .message-title, .sm-isl-banner .message-body, .sm-isl-banner .message-source-title, .sm-isl-banner .event-time { color: #ffffff; }
+.sm-isl-banner .notification-button, .sm-isl-banner .icon-button, .sm-isl-banner .message-close-button, .sm-isl-banner .message-expand-button { background-color: rgba(255,255,255,0.14) !important; color: #ffffff !important; }
+.sm-isl-banner .notification-button:hover, .sm-isl-banner .icon-button:hover, .sm-isl-banner .message-close-button:hover, .sm-isl-banner .message-expand-button:hover { background-color: rgba(255,255,255,0.22) !important; }

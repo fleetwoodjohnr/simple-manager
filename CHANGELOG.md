@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.2.0 — 2026-12-24
+
+The dynamic island. **Log out and back in after updating**: it is in Simple Manager's GNOME extension, which GNOME loads
+at login. If you already use the Island look, the island appears by itself then.
+
+- **A dynamic island at the top of the screen**, in place of the clock: a small notch with the time, or the song that is
+  playing. Point at it and it opens; move away and it closes. **Super+I** opens it from the keyboard, Escape closes it.
+- **Fifteen tabs in it**: music with a bar to jump in the song and the app's own volume; search for apps, files and
+  settings; AI assistants, opened in your browser; calendar with reminders in your own words ("call mum 6pm"); notes;
+  to-do; weather, drives and a timer; wallpapers, with a new one every day if you like; screenshots and converting files;
+  a file shelf; task manager; screen time; clipboard; notifications; and quick controls. Each can be switched off.
+- **Drag files onto it** to put them aside, then copy or move them all to another folder or app.
+- **Notifications, volume and brightness show in it** for a moment.
+- It becomes a thin line over a maximized window, and is gone in fullscreen. High contrast gives it a solid background.
+- What it remembers stays on this computer: notes, the shelf, pinned copies and screen time, in a folder only you can
+  read. Copies you don't pin are gone after you log out, and passwords from a password manager are never kept.
+- The **Island** preset now uses it. It replaces the setting "Three separate islands".
+
 ## 1.1.0 — 2026-12-23
 
 A glass desktop, a cleanup that removes what development tools leave behind, and GitHub apps you can see being checked.

@@ -7,7 +7,9 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {systemIsDark} from '../themeLogic.js';
+import {ISLAND_END_RADIUS} from '../chromeLogic.js';
 import {WallpaperGlass} from '../widgetBackground.js';
+import {Island} from './island.js';
 import {NowPlaying} from './nowPlaying.js';
 
 /** The name Dash to Dock gives each of its docks. */
@@ -15,8 +17,8 @@ const DOCK = 'dashtodockContainer';
 
 /**
  * Top bar extras that belong to the user session: the clock's position, the
- * workspace indicator, what is playing, and blurred wallpaper behind the bar,
- * its islands and the dock.
+ * workspace indicator, what is playing, the dynamic island in the clock's
+ * place, and blurred wallpaper behind the bar and the dock.
  *
  * The floating shape is passed through to the PanelController, which keeps
  * it across the lock screen (it changes the work area); destroying this
@@ -31,6 +33,8 @@ export class TopBarExtras {
         this._clockIndex = this._clockHome ? this._clockHome.get_children().indexOf(this._clock) : -1;
         this._activities = this._panel.statusArea.activities?.container ?? null;
         this._blurs = new Map();
+        if (this._controller)
+            this._controller.lookChanged = () => this._updateIsland();
         this._values = {};
         this._look = {};
         // High contrast asks for solid surfaces with clear edges: no glass then.
@@ -43,32 +47,45 @@ export class TopBarExtras {
         }, this);
     }
 
-    update({top_bar: values = {}, look = {}}) {
+    update({top_bar: values = {}, look = {}, island = {}}) {
         this._values = values;
+        this._islandValues = island;
         this._look = look;
         this._sync();
     }
 
     _sync() {
         const values = this._values;
-        const glass = !this._settings.high_contrast;
+        const glass = !this._settings.high_contrast, island = values.island === true;
         this._controller?.setExtras({
-            floating: values.floating === true, margin: values.margin, radius: values.radius,
+            // Beside the island the bar is only the room it leaves: flat, and see-through between its two ends.
+            floating: values.floating === true && !island, margin: values.margin, radius: values.radius, island, accent: this._look.accent,
             glass: glass ? {
-                island: values.floating === true && values.island === true, menus: this._look.glass_menus === true,
+                island, menus: this._look.glass_menus === true,
                 dock: this._look.glass_dock === true, accent: this._look.accent,
             } : {},
         });
         if (this._activities)
             this._activities.visible = values.show_activities !== false;
-        this._placeClock(values.clock_position ?? 'center');
+        this._placeClock(island ? 'center' : values.clock_position ?? 'center');
         this._syncBlur();
-        if (values.now_playing === true) {
+        if (island) {
+            this._island ??= new Island();
+            this._updateIsland();
+        } else {
+            this._island?.destroy();
+            this._island = null;
+        }
+        if (values.now_playing === true && !island) {
             this._playing ??= new NowPlaying();
         } else {
             this._playing?.destroy();
             this._playing = null;
         }
+    }
+
+    _updateIsland() {
+        this._island?.update({...this._islandValues, song: this._values.now_playing === true, ...this._controller?.barLook});
     }
 
     _placeClock(position) {
@@ -86,14 +103,18 @@ export class TopBarExtras {
             target.insert_child_at_index(this._clock, 0);
     }
 
+    get island() {
+        return this._island ?? null;
+    }
+
     /** What gets blurred wallpaper behind it now, and how round. */
     _blurred() {
         const v = this._values, wanted = new Map();
         if (this._settings.high_contrast)
             return wanted;
-        const radius = v.floating ? v.radius ?? 12 : 0;
+        const radius = v.island ? ISLAND_END_RADIUS : v.floating ? v.radius ?? 12 : 0;
         if (v.blur === true) {
-            for (const actor of v.floating && v.island ? [this._panel._leftBox, this._panel._centerBox, this._panel._rightBox] : [this._panel])
+            for (const actor of v.island ? [this._panel._leftBox, this._panel._rightBox] : [this._panel])
                 wanted.set(actor, radius);
         }
         if (this._look.glass_dock === true) {
@@ -129,11 +150,15 @@ export class TopBarExtras {
     }
 
     destroy() {
+        if (this._controller)
+            this._controller.lookChanged = null;
         this._settings.disconnectObject(this);
         Main.layoutManager.uiGroup.disconnectObject(this);
         for (const blur of this._blurs.values())
             blur.destroy();
         this._blurs.clear();
+        this._island?.destroy();
+        this._island = null;
         this._playing?.destroy();
         if (this._activities)
             this._activities.visible = true;

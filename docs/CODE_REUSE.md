@@ -48,4 +48,4 @@ Runtime: `electron-updater` (MIT). Everything else is bundled at build time: Rea
 
 M8 (0.8.0) copied no code: the checkup, troubleshooting, backup status and automation modules are new, written for Simple Manager (they read the other modules and the system's own tools).
 
-The Island look follows the general style of [PixelPerch](https://github.com/Rover1218/PixelPerch) (MIT): dark glass, floating pills, one highlight color. No code, icons or pictures were taken from it; the wallpaper is drawn for Simple Manager.
+The Island look and its dynamic island follow [PixelPerch](https://github.com/Rover1218/PixelPerch) (MIT), an app for Windows: a notch in dark glass that opens into tabs, one highlight color, and which tabs there are. It is written new for GNOME; no code, icons or pictures were taken from it; the wallpaper is drawn for Simple Manager.

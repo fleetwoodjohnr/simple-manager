@@ -29,9 +29,9 @@ MANAGED = tuple(
 # leaves the background at its default, which is that color and opacity.
 PRESETS = (
     {"id": "island", "name": "Island", "icon": "view-continuous-symbolic",
-     "description": "Three floating glass islands, a glass dock and dark glass menus with one highlight color. "
-                    "The song that is playing shows beside the clock.",
-     "values": {"top_bar.floating": True, "top_bar.island": True, "top_bar.margin": 8, "top_bar.radius": 18,
+     "description": "A dynamic island at the top: point at it for music, search, calendar, files and quick controls. "
+                    "With a glass dock and dark glass menus in one highlight color.",
+     "values": {"top_bar.island": True, "top_bar.show_activities": False,
                 "top_bar.blur": True, "top_bar.now_playing": True, "chrome.top_bar.height": 36,
                 "chrome.top_bar.background": "#15131f", "chrome.top_bar.opacity": 0.62,
                 "look.glass_menus": True, "look.glass_dock": True, "look.accent": "#2ce5ee",

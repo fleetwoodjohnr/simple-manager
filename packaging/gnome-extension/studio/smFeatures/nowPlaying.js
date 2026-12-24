@@ -5,6 +5,10 @@ import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
+/** The players GNOME's own notification list follows; null on a GNOME version that keeps them elsewhere. */
+export const mediaSource = () => Main.panel.statusArea.dateMenu?._messageList?._messageView?._mediaSource ?? null;
+export const playing = source => source?.players.find(p => p.status === 'Playing' && p.trackTitle) ?? null;
+
 /**
  * The song that is playing, beside the clock (Simple Manager).
  *
@@ -16,7 +20,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 export class NowPlaying {
     constructor() {
         const menu = Main.panel.statusArea.dateMenu;
-        this._source = menu?._messageList?._messageView?._mediaSource ?? null;
+        this._source = mediaSource();
         const box = menu?._clockDisplay?.get_parent();
         if (!this._source || !box)
             return;
@@ -44,7 +48,7 @@ export class NowPlaying {
     }
 
     _sync() {
-        const player = this._source.players.find(p => p.status === 'Playing' && p.trackTitle);
+        const player = playing(this._source);
         this._box.visible = !!player;
         if (!player)
             return;

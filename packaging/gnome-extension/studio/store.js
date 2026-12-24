@@ -19,7 +19,7 @@ function folder(base) {
     return GLib.file_test(own, GLib.FileTest.IS_DIR) || !GLib.file_test(shared, GLib.FileTest.IS_DIR) ? own : shared;
 }
 
-export let CONFIG_PATH, DESKTOP_PATH, STATE_DIR, REMINDERS_PATH, TODOS_PATH;
+export let CONFIG_PATH, DESKTOP_PATH, STATE_DIR, REMINDERS_PATH, TODOS_PATH, ISLAND_DIR;
 
 export function resolvePaths() {
     const config = folder(GLib.get_user_config_dir());
@@ -29,6 +29,7 @@ export function resolvePaths() {
     STATE_DIR = GLib.build_filenamev([data, 'state']);
     REMINDERS_PATH = GLib.build_filenamev([data, 'reminders.json']);
     TODOS_PATH = GLib.build_filenamev([data, 'todos.json']);
+    ISLAND_DIR = GLib.build_filenamev([data, 'island']); // the island's notes, shelf, pinned copies and screen time
 }
 resolvePaths();
 

@@ -291,7 +291,7 @@ export default class DesktopStudioExtension extends Extension {
         return [
             {name: 'notifications', groups: ['notifications'], create: () => new NotificationStyle()},
             {name: 'background', groups: ['wallpaper'], create: () => new BackgroundEffects()},
-            {name: 'top-bar', groups: ['top_bar', 'look'], create: () => new TopBarExtras(this._panelController)},
+            {name: 'top-bar', groups: ['top_bar', 'look', 'island'], create: () => new TopBarExtras(this._panelController)},
             {name: 'animations', groups: ['animations'], create: () => new WindowAnimations()},
             {name: 'window-effects', groups: ['windows', 'rules'], create: () => new WindowEffects()},
             {name: 'window-rules', groups: ['rules'], create: () => new WindowRules()},
@@ -316,6 +316,7 @@ export default class DesktopStudioExtension extends Extension {
             snap: () => this._desktopSettings?.module('snap') ?? null,
             scratchpad: () => this._desktopSettings?.module('scratchpad') ?? null,
             panel: () => this._panelController,
+            island: () => this._desktopSettings?.module('top-bar')?.island ?? null,
         };
     }
 

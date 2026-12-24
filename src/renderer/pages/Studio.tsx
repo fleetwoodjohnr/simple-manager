@@ -21,12 +21,12 @@ function Scene({ v, image, select }: { v: Values; image?: string; select: (secti
   const radius = Number(v['windows.corner_radius']) || 8
   const size = Number(v['dock.icon_size']) / 12
   const style = String(v['wallpaper.options'])
-  const floating = !!v['top_bar.floating']
-  const island = floating && !!v['top_bar.island']
+  const island = !!v['top_bar.island']
+  const floating = !!v['top_bar.floating'] && !island
   const glass = !!v['look.glass_dock']
   const mark = String(v['look.accent'] || 'var(--accent)')
-  const bar = { backgroundColor: `color-mix(in srgb, ${panel} ${Math.max(20, opacity * 100)}%, transparent)`, borderRadius: floating ? Number(v['top_bar.radius']) / 9 + 'cqw' : 0, backdropFilter: v['top_bar.blur'] ? 'blur(6px)' : undefined }
-  const pill = island ? 'flex h-full items-center gap-1 px-[1.6cqw]' : 'flex items-center gap-1'
+  const bar = { backgroundColor: `color-mix(in srgb, ${panel} ${Math.max(20, opacity * 100)}%, transparent)`, borderRadius: island ? '1.7cqw' : floating ? Number(v['top_bar.radius']) / 9 + 'cqw' : 0, backdropFilter: v['top_bar.blur'] ? 'blur(6px)' : undefined }
+  const pill = island ? 'flex h-[80%] items-center gap-1 px-[1.6cqw]' : 'flex items-center gap-1'
   return (
     <div
       className="relative isolate aspect-video w-full overflow-hidden rounded-lg bg-slate-900 shadow-lg [container-type:inline-size]"
@@ -62,7 +62,7 @@ function Scene({ v, image, select }: { v: Values; image?: string; select: (secti
       <button
         aria-label="Edit top bar"
         onClick={() => select('top_bar')}
-        className={cx('absolute flex items-center justify-between text-[2.2cqw] text-white hover:ring-2 hover:ring-inset', !island && 'px-[3%]')}
+        className={cx('absolute flex items-center justify-between text-[2.2cqw] text-white hover:ring-2 hover:ring-inset', island ? 'px-[1%]' : 'px-[3%]')}
         style={{
           [bottom ? 'bottom' : 'top']: floating ? Number(v['top_bar.margin']) / 9 + 'cqw' : 0,
           left: floating ? Number(v['top_bar.margin']) / 9 + 'cqw' : 0,
@@ -75,7 +75,10 @@ function Scene({ v, image, select }: { v: Values; image?: string; select: (secti
           <span className="h-1 w-4 rounded bg-current" />
           <span className="size-1 rounded-full bg-current" />
         </span>
-        <span className={pill} style={island ? bar : undefined}>
+        <span
+          className={island ? 'absolute left-1/2 top-0 flex h-[115%] -translate-x-1/2 items-center gap-1 rounded-b-[2cqw] px-[3cqw] shadow-lg' : pill}
+          style={island ? { backgroundColor: 'color-mix(in srgb, #15131f 92%, transparent)' } : undefined}
+        >
           {!!v['top_bar.now_playing'] && (
             <>
               <Music size="2.4cqw" /> {'Song ·\u00a0'}

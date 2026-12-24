@@ -55,6 +55,26 @@ GESTURE_ACTIONS = (("default", "GNOME default"), ("none", "Nothing"), ("overview
                    ("tiling_layout", "Next tiling layout"))
 
 
+# The dynamic island's tabs: the same ids, in the same order, as TABS in the extension's islandLogic.js.
+ISLAND_TABS = (
+    ("music", "Music", "What plays in any app, with its cover, a bar to jump in the song, and the app's own volume"),
+    ("search", "Search", "Apps, files, settings and sums, as in GNOME's own search"),
+    ("ai", "AI assistants", "ChatGPT, Claude, Gemini and others, one click away in your browser"),
+    ("calendar", "Calendar and reminders", "The month, your events, and reminders in your own words: call mum 6pm"),
+    ("notes", "Notes", "Saved by themselves, on this computer"),
+    ("todo", "To-do", "The same list as the to-do widget"),
+    ("widgets", "Weather, drives and timer", "The weather comes from the Weather widget; add that one first"),
+    ("wallpapers", "Wallpapers", "The pictures on this computer, and a new one every day if you like"),
+    ("tools", "Screenshots and converting", "Pictures, sound, video, PDF and office files into other formats"),
+    ("shelf", "File shelf", "Drag files onto the island to put them aside, then copy or move them somewhere else"),
+    ("tasks", "Task manager", "How busy the computer is, and what each app uses"),
+    ("screentime", "Screen time", "How long each app was in front, for two weeks. Only names and minutes, only on this computer"),
+    ("clipboard", "Clipboard", "Your last copies, until you log out. Passwords from a password manager are left out"),
+    ("notifications", "Notifications", "The same ones as in GNOME's list"),
+    ("controls", "Quick controls", "Volume, brightness, Wi-Fi, Bluetooth and every other quick setting"),
+)
+
+
 @dataclass(frozen=True)
 class Setting:
     id: str
@@ -197,14 +217,22 @@ SETTINGS: tuple[Setting, ...] = (
     _s("workspaces.wrap", "workspaces", "Workspaces", "Wrap around at the last workspace", "bool", False),
 
     # -- top bar (beyond the existing Top Bar rows) ----------------------------------
+    _s("top_bar.island", "top_bar", "Dynamic island", "Dynamic island", "bool", False,
+       description="The clock becomes a notch at the top of the screen. Point at it and it opens: music, search, calendar, "
+                   "notes, files, quick controls and more. Super+I opens it too"),
+    _s("island.open", "top_bar", "Dynamic island", "Open it by", "enum", "hover", requires="top_bar.island",
+       choices=(("hover", "Pointing at it"), ("click", "Clicking it"))),
+    _s("island.idle", "top_bar", "Dynamic island", "When nothing is playing", "enum", "clock", requires="top_bar.island",
+       choices=(("clock", "Show the time"), ("line", "Only a thin line"), ("hidden", "Hidden until pointed at"))),
+    _s("island.popups", "top_bar", "Dynamic island", "Messages in the island", "bool", True, requires="top_bar.island",
+       description="New notifications, volume and brightness show in the island for a moment"),
+    *(_s(f"island.tab_{tab}", "top_bar", "Tabs of the island", label, "bool", True, requires="top_bar.island", description=about)
+      for tab, label, about in ISLAND_TABS),
     _s("top_bar.floating", "top_bar", "Shape", "Floating bar", "bool", False,
-       description="Detached from the screen edge, with rounded ends"),
+       description="Detached from the screen edge, with rounded ends. Not used with the dynamic island"),
     _s("top_bar.margin", "top_bar", "Shape", "Distance from the edge", "int", 6, minimum=0, maximum=24,
        unit="px", requires="top_bar.floating"),
     _s("top_bar.radius", "top_bar", "Shape", "Corner radius", "int", 12, minimum=0, maximum=24, unit="px",
-       requires="top_bar.floating"),
-    _s("top_bar.island", "top_bar", "Shape", "Three separate islands", "bool", False,
-       description="Workspaces, the clock and the status icons each get their own rounded island",
        requires="top_bar.floating"),
     _s("top_bar.blur", "top_bar", "Shape", "Blur the wallpaper behind the bar", "bool", False),
     _s("top_bar.show_activities", "top_bar", "Contents", "Workspace indicator", "bool", True),

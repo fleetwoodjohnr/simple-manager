@@ -58,6 +58,7 @@ GROUPS = (
         ("snap-bottom-left", "Snap to the bottom-left quarter"),
         ("snap-bottom-right", "Snap to the bottom-right quarter"),
         ("center-window", "Center the focused window"), ("toggle-top-bar", "Show or hide the top bar"),
+        ("island-toggle", "Open or close the dynamic island"),
         ("scratchpad-toggle", "Show or hide the scratchpad"),
         ("scratchpad-send", "Move the focused window to or from the scratchpad"))),
     ("Windows", "", [

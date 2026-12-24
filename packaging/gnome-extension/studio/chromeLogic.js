@@ -182,28 +182,44 @@ export function chromeStylesheet(chrome) {
 `;
 }
 
+/** Corners of the bar's two ends beside the dynamic island. */
+export const ISLAND_END_RADIUS = 15;
+
 /**
- * The glass look: the bar as three islands, glass menus and a glass dock, as CSS (Simple Manager).
+ * The glass look: the bar's two ends beside the dynamic island, the island's highlight color, glass menus and a glass
+ * dock, as CSS (Simple Manager).
  *
  * Pure, like chromeStylesheet, which it follows in the same file. `dark` is the shell's own style: the theme keeps
  * its text colours, so the glass under them has to be dark or light to match. Focus rings are the theme's own.
  */
-export function glassStylesheet({island, menus, dock, accent, radius = 0} = {}, chrome, dark = true) {
+export function glassStylesheet({island, notch, menus, dock, accent} = {}, chrome, dark = true) {
     const bar = chrome.top_bar;
     const strong = /^#[0-9a-f]{6}$/i.test(accent ?? '') ? accent : null;
     const on = strong ?? '-st-accent-color';
     const onText = strong ? automaticForeground(strong) : '-st-accent-fg-color';
     const ink = dark ? '#ffffff' : '#1b1826';
     let css = '';
+    if (notch) {
+        // Inside the dynamic island (stylesheet.css has the rest): what is on, in the highlight color.
+        css += `
+.sm-isl-accent { color: ${on}; }
+.sm-isl-on, .sm-isl-choice:checked, .sm-isl-switch:checked { background-color: ${on}; color: ${onText}; }
+.sm-isl-switch:checked:hover { background-color: st-lighten(${on}, 6%); }
+.sm-isl-slider { -barlevel-active-background-color: ${on}; }
+.sm-isl-level { -barlevel-active-background-color: ${on}; }
+.sm-isl-ring { border-color: ${on}; }
+.sm-isl-mark-today { background-color: ${onText}; }
+.sm-isl StEntry:focus, .sm-isl StButton:focus { box-shadow: inset 0 0 0 2px ${on}; }
+`;
+    }
     if (island) {
         css += `
 #panel { background-color: transparent !important; border-color: transparent !important; }
-#panelLeft, #panelCenter, #panelRight {
-    background-color: ${rgba(bar.background, bar.opacity)}; border-radius: ${radius}px;
+#panelLeft, #panelRight {
+    background-color: ${rgba(bar.background, bar.opacity)}; border-radius: ${ISLAND_END_RADIUS}px; margin: 4px 8px 2px 8px;
     box-shadow: inset 0 0 0 1px ${rgba(bar.foreground, 0.12)};
 }
-#panel:overview #panelLeft, #panel:overview #panelCenter, #panel:overview #panelRight,
-#panel.unlock-screen #panelLeft, #panel.unlock-screen #panelCenter, #panel.unlock-screen #panelRight {
+#panel:overview #panelLeft, #panel:overview #panelRight, #panel.unlock-screen #panelLeft, #panel.unlock-screen #panelRight {
     background-color: transparent; box-shadow: none;
 }
 `;

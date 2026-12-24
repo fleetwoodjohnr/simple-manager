@@ -281,8 +281,8 @@ test('desktop: studio keeps edits local until reviewed and applied', async () =>
     await button('Discard').click()
     // The Island preset's parts, drawn in the preview
     await button('Edit top bar').click()
-    await studio.getByRole('switch', { name: 'Floating bar' }).click()
-    await studio.getByRole('switch', { name: 'Three separate islands' }).click()
+    await studio.getByRole('switch', { name: 'Dynamic island' }).click()
+    await expect(studio.getByRole('switch', { name: 'File shelf' })).toBeChecked()
     await studio.getByRole('switch', { name: 'Show what is playing' }).click()
     await expect(button('Edit top bar')).toContainText('Song')
     if (shots) await page.screenshot({ path: path.join(shots, 'studio-island.png') })

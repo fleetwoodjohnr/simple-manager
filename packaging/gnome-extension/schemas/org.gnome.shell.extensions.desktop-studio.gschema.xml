@@ -84,6 +84,10 @@
       <default>[]</default>
       <summary>Center the focused window</summary>
     </key>
+    <key name="island-toggle" type="as">
+      <default>['&lt;Super&gt;i']</default>
+      <summary>Open or close the dynamic island</summary>
+    </key>
     <key name="toggle-top-bar" type="as">
       <default>[]</default>
       <summary>Show or hide the top bar</summary>

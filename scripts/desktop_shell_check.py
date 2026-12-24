@@ -7,6 +7,7 @@ starts the move, as when a person does it. Positions are read back from the shel
 import json
 import math
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -166,7 +167,7 @@ def press(title, *keys):
 def windows(*titles):
     clients.append(subprocess.Popen([sys.executable, "-I", "-c", WINDOWS, *titles], env={**os.environ, "GSK_RENDERER": "cairo"}))
     for t in titles:
-        until(f"window {t}", lambda t=t: frame(t))
+        until(f"window {t}", lambda t=t: (f := frame(t)) and f[2] > 0)
         settle(t)
 
 
@@ -342,10 +343,11 @@ PRESET_CHECKS = r"""
     want('Activities shown', Main.panel.statusArea.activities.container.visible, v['top_bar.show_activities']);
     const clock = Main.panel.statusArea.dateMenu.container.get_parent();
     want('clock position', clock === Main.panel._leftBox ? 'left' : clock === Main.panel._rightBox ? 'right' : 'center', v['top_bar.clock_position']);
-    const margin = v['top_bar.floating'] ? v['top_bar.margin'] : 0;
+    const margin = v['top_bar.floating'] && !v['top_bar.island'] ? v['top_bar.margin'] : 0;
     want('top bar width (floating)', Main.panel.width, Main.layoutManager.primaryMonitor.width - 2 * margin);
-    want('top bar blur', [Main.panel, Main.panel._centerBox].some(a => s.module('top-bar')?._blurs.has(a)), v['top_bar.blur']);
-    want('islands', Main.panel.get_theme_node().get_background_color().alpha === 0, v['top_bar.island'] && v['top_bar.floating']);
+    want('top bar blur', [Main.panel, Main.panel._rightBox].some(a => s.module('top-bar')?._blurs.has(a)), v['top_bar.blur']);
+    want('dynamic island', !!s.module('top-bar')?.island, v['top_bar.island']);
+    want('see-through bar', Main.panel.get_theme_node().get_background_color().alpha === 0, v['top_bar.island']);
     // the dock's background: its color and opacity as set, unless Dash to Dock is told to choose
     const find = (a, c) => a.has_style_class_name?.(c) ? a : a.get_children().map(x => find(x, c)).find(x => x);
     const back = find(Main.layoutManager.uiGroup.get_children().find(a => a.name === 'dashtodockContainer'), 'dash-background');
@@ -431,16 +433,19 @@ import gi
 from gi.repository import Gio, GLib
 V = GLib.Variant
 XML = '''<node><interface name='org.mpris.MediaPlayer2'><property name='Identity' type='s' access='read'/><property name='DesktopEntry' type='s' access='read'/>
-<property name='CanRaise' type='b' access='read'/></interface><interface name='org.mpris.MediaPlayer2.Player'><method name='PlayPause'/><method name='Next'/><method name='Previous'/>
+<property name='CanRaise' type='b' access='read'/></interface><interface name='org.mpris.MediaPlayer2.Player'><method name='PlayPause'/><method name='Next'/><method name='Previous'/><method name='SetPosition'><arg type='o' direction='in'/><arg type='x' direction='in'/></method>
+<property name='Position' type='x' access='read'/><property name='Volume' type='d' access='readwrite'/><property name='CanSeek' type='b' access='read'/>
 <property name='PlaybackStatus' type='s' access='read'/><property name='Metadata' type='a{sv}' access='read'/>
 <property name='CanPlay' type='b' access='read'/><property name='CanGoNext' type='b' access='read'/><property name='CanGoPrevious' type='b' access='read'/></interface></node>'''
-state = {'status': 'Playing'}
+state = {'status': 'Playing', 'at': 83000000, 'volume': 0.6}
 def get(_c, _s, _p, _i, name):
-    return {'Identity': V('s', 'Test player'), 'DesktopEntry': V('s', ''), 'PlaybackStatus': V('s', state['status']),
-            'Metadata': V('a{sv}', {'xesam:title': V('s', 'Northern Lights'), 'xesam:artist': V('as', ['The Test Tones']),
+    return {'Identity': V('s', 'Test player'), 'DesktopEntry': V('s', ''), 'PlaybackStatus': V('s', state['status']), 'Position': V('x', state['at']), 'Volume': V('d', state['volume']),
+            'Metadata': V('a{sv}', {'mpris:length': V('x', 240000000), 'mpris:trackid': V('o', '/test/1'), 'xesam:title': V('s', 'Northern Lights'), 'xesam:artist': V('as', ['The Test Tones']),
                                     'mpris:artUrl': V('s', 'file:///src/py/vendor/desktop_studio/assets/island-dark.svg')})}.get(name, V('b', name != 'CanRaise'))
-def call(conn, _s, path, iface, method, _a, inv):
+def call(conn, _s, path, iface, method, a, inv):
     inv.return_value(None)
+    if method == 'SetPosition':
+        state['at'] = a.unpack()[1]
     if method == 'PlayPause':
         state['status'] = 'Paused' if state['status'] == 'Playing' else 'Playing'
         conn.emit_signal(None, path, 'org.freedesktop.DBus.Properties', 'PropertiesChanged', V('(sa{sv}as)', (iface, {'PlaybackStatus': V('s', state['status'])}, [])))
@@ -453,20 +458,19 @@ GLib.MainLoop().run()
 
 ISLAND = r"""
 (() => {
-    const p = Main.panel, module = global._sm.module('top-bar'), menu = p.statusArea.dateMenu;
+    const p = Main.panel, module = global._sm.module('top-bar'), menu = p.statusArea.dateMenu, i = module.island;
     const css = a => a.get_theme_node();
     const box = a => { const [x, y] = a.get_transformed_position(); const [w, h] = a.get_transformed_size(); return [x, y, w, h].map(Math.round); };
     const dock = Main.layoutManager.uiGroup.get_children().find(a => a.name === 'dashtodockContainer');
     const all = a => [a, ...a.get_children().flatMap(all)];
     const back = dock && all(dock).find(a => a.has_style_class_name?.('dash-background'));
     const blurs = [...module._blurs].map(([a, b]) => [box(a), box(b._host), b._host.visible, a === back]);
-    const alpha = a => css(a).get_background_color().alpha;
-    return {bar: alpha(p), pills: [p._leftBox, p._centerBox, p._rightBox].map(a => [alpha(a), css(a).get_border_radius(0), ...box(a)]),
-        blurs, playing: module._playing?._box?.visible ? module._playing._title.text : null,
-        menuAlpha: alpha(menu.menu.box), menuRadius: css(menu.menu.box).get_border_radius(0),
-        dock: back ? box(back) : null, dockRadius: back ? css(back).get_border_radius(0) : null,
+    return {bar: css(p).get_background_color().alpha, blurs, clock: menu.container.opacity, clockReactive: menu.reactive, banner: Main.messageTray._banner?.has_style_class_name('sm-isl-banner') ?? null,
+        menuAlpha: css(menu.menu.box).get_background_color().alpha, menuRadius: css(menu.menu.box).get_border_radius(0),
+        dock: back ? box(back) : null, dockRadius: back ? css(back).get_border_radius(0) : null, chrome: Main.layoutManager.uiGroup.get_children().filter(a => a.name === 'smIsland').length,
         style: [menu.menu.box, p._centerBox, p, back].map(a => a ? [css(a).get_background_color().to_string(), css(a).get_border_radius(0)] : null),
-        clockChildren: menu._clockDisplay.get_parent().get_n_children()};
+        island: i ? {box: box(i._body), shape: [i._shape.width, i._shape.height].map(Math.round), moving: !!i._move, open: i.isOpen, tab: i._current?.id ?? null, kind: i._kind, glass: !!i._glass,
+            canvas: box(i._canvas), song: i._title.visible ? i._title.text : null, time: i._time.text, badge: i._badge.visible ? i._badge.text : null, hover: i._body.hover, tabs: i.tabs.map(t => t.id)} : null};
 })()
 """
 
@@ -495,8 +499,63 @@ def use(preset):
     desktop.keep()
 
 
+def type_text(text):
+    """Typed on the virtual keyboard, key by key."""
+    for c in text:
+        ev(f"global._sm.key({ord(c)}, true); global._sm.key({ord(c)}, false); true")
+        time.sleep(0.02)
+
+
+def tap(keyval):
+    ev(f"global._sm.key({keyval}, true); global._sm.key({keyval}, false); true")
+
+
+FILES = r"""
+import sys, gi
+gi.require_version('Gtk', '4.0')
+from gi.repository import Gdk, Gio, GLib, Gtk
+app = Gtk.Application(application_id='test.smdrag')
+def start(a):
+    w = Gtk.ApplicationWindow(application=a, title='Files to drag', default_width=300, default_height=200)
+    b = Gtk.Label(label='drag me')
+    d = Gtk.DragSource(actions=Gdk.DragAction.COPY)
+    data = Gdk.ContentProvider.new_for_bytes('text/uri-list', GLib.Bytes(''.join(f'file://{p}\r\n' for p in sys.argv[1:]).encode()))
+    d.connect('prepare', lambda *_: data)
+    b.add_controller(d)
+    w.set_child(b)
+    w.present()
+app.connect('activate', start)
+app.run([])
+"""
+AWAY = (300, 640)
+
+
+def state():
+    return ev(ISLAND)["island"]
+
+
+def still(what, check):
+    """Waits until the island has come to rest as `check` wants it."""
+    try:
+        return until(what, lambda: (s := state()) and not s["moving"] and None not in s["box"] and check(s) and s)
+    except AssertionError as error:
+        fail(f"{error}; it is {state()}, the pointer at {ev('global.get_pointer().slice(0, 2)')}, on {ev('`${global.stage.get_actor_at_pos(1, ...global.get_pointer().slice(0, 2))}`')}")
+
+
+def quiet():
+    until("no banner", lambda: ev("Main.messageTray.getSources().forEach(s => s.destroy()); !Main.messageTray._banner"))
+
+
+def begin_island():
+    use("preset-island")
+    desktop.set_value("chrome.top_bar.visibility", "always")
+    desktop.set_value("dock.visibility", "always")  # nothing has to hide while it is looked at
+    ev(f"global._sm.move({AWAY[0]}, {AWAY[1]})")
+    still("the island", lambda s: not s["open"])
+
+
 def island():
-    """The Island preset: three pills, the song that plays, glass menus and dock; another preset takes it all away."""
+    """The Island preset: the notch and everything in it, used with a real pointer and keyboard; another preset takes it all away."""
     background = Gio.Settings.new("org.gnome.desktop.background")
     for key, name in (("picture-uri", "light"), ("picture-uri-dark", "dark")):
         background.set_string(key, f"file:///src/py/vendor/desktop_studio/assets/island-{name}.svg")
@@ -505,72 +564,274 @@ def island():
     use("preset-minimal")  # the look to come back to
     desktop.set_value("chrome.top_bar.visibility", "always")
     desktop.set_value("dock.visibility", "always")
+    ev(f"global._sm.move({AWAY[0]}, {AWAY[1]})")
     time.sleep(1.5)
-    before = ev(ISLAND)
+    before = until("Minimal's own dock", lambda: (b := ev(ISLAND))["dockRadius"] == 18 and b)
     use("preset-island")
     desktop.set_value("dock.visibility", "always")  # nothing has to hide while it is looked at
-    until("three islands", lambda: ev(ISLAND)["bar"] == 0)
-    windows("Island")
+    # closed
+    now = still("the island", lambda s: s["kind"] == "clock")
+    x, y, w, h = now["box"]
+    if y != 0 or abs(x + w / 2 - 640) > 1 or not 140 <= w <= 260 or not 28 <= h <= 44 or not now["glass"]:
+        fail(f"the closed island: {now}")
+    whole = ev(ISLAND)
+    if whole["bar"] != 0 or whole["clock"] != 0 or whole["dockRadius"] != 24 or not 200 < whole["menuAlpha"] < 255:
+        fail(f"the bar, the clock, the dock and the menus: {whole}")
+    ok(f"island: a notch at the screen's edge, {w}×{h}, with the time {now['time']}; the bar around it is see-through")
+    shot("closed")
     clients.append(subprocess.Popen([sys.executable, "-I", "-c", PLAYER]))
-    now = until("the song beside the clock", lambda: (s := ev(ISLAND))["playing"] and s)
-    if now["playing"] != "Northern Lights · The Test Tones":
-        fail(f"the clock shows {now['playing']!r}")
-    time.sleep(1)
-    now = ev(ISLAND)
-    left, middle, right = (p[2:] for p in now["pills"])
-    if not all(0 < p[0] < 255 and p[1] > 0 for p in now["pills"]) or not (left[0] >= 8 and left[0] + left[2] < middle[0] and middle[0] + middle[2] < right[0] and right[0] + right[2] <= 1272):
-        fail(f"the islands: {now['pills']}")
-    ok(f"island: three pills {left}, {middle}, {right}; the song and artist beside the clock")
+    now = still("the song in it", lambda s: s["song"])
+    if now["song"] != "Northern Lights · The Test Tones" or now["box"][2] <= w:
+        fail(f"the song: {now}")
+    shot("closed-song")
 
-    def behind():
-        blurs = ev(ISLAND)["blurs"]
-        return len(blurs) == 4 and all(near(surface, glass, 1) and shown for surface, glass, shown, _d in blurs) and any(d for *_x, d in blurs)
-    try:
-        until("the glass in place", behind, 5)
-    except AssertionError:
-        now = ev(ISLAND)
-        fail(f"blurred wallpaper exactly behind the three pills and the dock: {now['blurs']}")
-    ok("island: blurred wallpaper sits exactly behind each pill and the dock")
-    if now["dockRadius"] != 24 or now["dock"][1] + now["dock"][3] > 792 or not 200 < now["menuAlpha"] < 255:
-        fail(f"glass dock and menus: {now}")
-    ok(f"island: the dock floats at {now['dock']}, the menus are glass")
-    shot("island")
-    click("Main.panel.statusArea.dateMenu")
-    until("the calendar opened", lambda: ev("Main.panel.statusArea.dateMenu.menu.isOpen"))
-    shot("island-calendar")
-    ev("Main.panel.statusArea.dateMenu.menu.close(); Main.panel.statusArea.quickSettings.menu.open(); true")
-    shot("island-quick-settings")
-    ev("Main.panel.statusArea.quickSettings.menu.close(); Main.notify('Backup finished', 'Everything is saved.'); true")
-    shot("island-notification")
-    bus.call_sync("org.mpris.MediaPlayer2.smtest", "/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2.Player", "PlayPause", None, None, 0, 5000, None)
-    until("the song gone when paused", lambda: ev(ISLAND)["playing"] is None)
-    ok("island: a click opens GNOME's calendar and controls; pausing takes the song away")
-    a11y = Gio.Settings.new("org.gnome.desktop.a11y.interface")
-    a11y.set_boolean("high-contrast", True)
-    Gio.Settings.sync()
-    until("no glass with high contrast", lambda: (s := ev(ISLAND))["blurs"] == [] and s["bar"] > 100)
-    a11y.set_boolean("high-contrast", False)
-    Gio.Settings.sync()
-    until("the glass back", lambda: len(ev(ISLAND)["blurs"]) == 4)
-    ok("island: high contrast gets solid surfaces, and the glass comes back after it")
-    Gio.Settings.new("org.gnome.desktop.interface").set_string("color-scheme", "prefer-light")
-    Gio.Settings.sync()
-    time.sleep(1)
-    ev("Main.panel.statusArea.quickSettings.menu.open(); true")
-    shot("island-light")
-    ev("Main.panel.statusArea.quickSettings.menu.close(); true")
-    Gio.Settings.new("org.gnome.desktop.interface").set_string("color-scheme", "prefer-dark")
-    Gio.Settings.sync()
+    # pointed at, it opens; left alone, it closes
+    ev("global._sm.move(640, 200)")
+    time.sleep(0.2)
+    ev("global._sm.move(640, 12)")
+    now = still("it opens when pointed at", lambda s: s["open"])
+    if now["tab"] != "music" or now["shape"] not in ([660, 326], [660, 232]) or now["box"][1] != 0:
+        fail(f"the open island: {now}")
+    until("the song's place", lambda: ev("global._sm.module('top-bar').island._current._length") == 240)
+    ok("island: shows the song; pointed at, it opens on the music tab")
+    shot("tab-music")
+    ev("const t = global._sm.module('top-bar').island._current; t._seek(120); true")
+    until("a jump in the song", lambda: ev("Math.round(global._sm.module('top-bar').island._current._position)") >= 120)
+    click("global._sm.module('top-bar').island._current._play")
+    until("paused with the island's button", lambda: ev("global._sm.module('top-bar').island._current._player.status") == "Paused")
+    ev(f"global._sm.move({AWAY[0]}, {AWAY[1]})")
+    still("it closes again", lambda s: not s["open"] and s["kind"] == "clock")
+    ok("island: jumping in the song and pausing work; it closes when the pointer leaves, and the song is gone")
+
+    # every tab builds and shows, with a real click on its icon
+    ev("Main.notify('Backup finished', 'Everything is saved.'); true")
+    still("GNOME's banner inside it", lambda s: s["shape"][1] > 60)
+    if not ev(ISLAND)["banner"]:
+        fail("the banner is not drawn in the island")
+    shot("banner")
+    bannerbox = ev("(a => [...a.get_transformed_position(), ...a.get_transformed_size()].map(Math.round))(Main.messageTray._banner)")
+    bx, by, bw, bh = state()["box"]
+    if not (bx <= bannerbox[0] and bannerbox[0] + bannerbox[2] <= bx + bw and bannerbox[1] >= 0 and bannerbox[1] + bannerbox[3] <= by + bh + 1):
+        fail(f"the banner {bannerbox} is not inside the island {[bx, by, bw, bh]}")
+    still("the banner gone, one new message counted", lambda s: s["shape"][1] < 50 and s["badge"] == "1")
+    ok("island: GNOME's notification appears inside it, then a count stays")
+    ev("import('gi://Gio').then(m => Main.osdWindowManager.showOne(0, m.default.ThemedIcon.new('audio-volume-high-symbolic'), 'Speakers', 0.6, 1)); true")
+    still("the volume in it", lambda s: s["shape"] == [268, 44])
+    if ev("Main.osdWindowManager._osdWindows[0].visible"):
+        fail("GNOME's own volume display shows as well")
+    shot("level")
+    still("the volume gone", lambda s: s["shape"][0] < 260)
+    ok("island: volume shows inside it, once")
     use("preset-minimal")
     desktop.set_value("chrome.top_bar.visibility", "always")
     desktop.set_value("dock.visibility", "always")
-    keys = ("bar", "blurs", "playing", "style", "clockChildren", "dockRadius")
+    keys = ("bar", "blurs", "clock", "clockReactive", "style", "dockRadius", "chrome", "island")
     try:
         until("everything as before the island", lambda: all(ev(ISLAND)[k] == before[k] for k in keys))
     except AssertionError:
         after = ev(ISLAND)
         fail(f"left behind: {[(k, before[k], after[k]) for k in keys if before[k] != after[k]]}")
     ok("island: another preset takes all of it away again")
+
+
+def island_tabs():
+    """Every tab, with real clicks and typing."""
+    begin_island()
+    now = state()
+    names = ["music", "search", "ai", "calendar", "notes", "todo", "widgets", "wallpapers", "tools", "shelf", "tasks", "screentime", "clipboard", "notifications", "controls"]
+    if now["tabs"] != names:
+        fail(f"the tabs: {now['tabs']}")
+    ev("import('gi://St').then(m => m.default.Clipboard.get_default().set_text(1, 'https://example.org/a-copy')); true")
+    windows("Island")
+    time.sleep(1)
+    quiet()  # GNOME says that a window is ready
+    ev("Main.notify('Backup finished', 'Everything is saved.'); Main.messageTray.bannerBlocked = true; Main.messageTray.bannerBlocked = false; true")
+    still("its banner", lambda s: s["shape"][1] > 60)
+    ev(f"global._sm.move({AWAY[0] + 20}, {AWAY[1]})")  # GNOME keeps a banner until somebody is there
+    Gio.bus_get_sync(Gio.BusType.SESSION).call_sync("org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "Notify",
+        GLib.Variant("(susssasa{sv}i)", ("Backups", 0, "", "Backup finished", "Everything is <b>saved</b>.", ["show", "Show it"], {}, -1)), None, 0, -1, None)
+    still("an app's banner", lambda s: s["shape"][1] > 60)
+    ev(f"global._sm.move({AWAY[0]}, {AWAY[1]})")
+    # A slider and a switch, as another extension or a device adds them
+    ev("import('resource:///org/gnome/shell/ui/quickSettings.js').then(q => { const m = Main.panel.statusArea.quickSettings.menu;"
+       "global._sm.slider = new q.QuickSlider({icon_name: 'display-brightness-symbolic'}); global._sm.slider.slider.value = 0.5; global._sm.slider.slider.accessible_name = 'Brightness'; m.addItem(global._sm.slider, 2);"
+       "global._sm.toggle = new q.QuickMenuToggle({title: 'Wi-Fi', subtitle: 'Home', icon_name: 'network-wireless-signal-excellent-symbolic', toggle_mode: true, checked: true}); m.addItem(global._sm.toggle, 1); }); true")
+    still("and gone", lambda s: s["shape"][1] < 50)
+    ev("global._sm.move(640, 200)")
+    time.sleep(0.2)
+    ev("global._sm.move(640, 12)")
+    still("open", lambda s: s["open"])
+    for name in names:
+        click(f"global._sm.module('top-bar').island.tabs.find(t => t.id === '{name}').button")
+        still(f"the {name} tab", lambda s, n=name: s["open"] and s["tab"] == n)
+        shape = until(f"{name} has something to show", lambda: ev(f"(t => t.actor?.mapped && t.actor.get_n_children() > 0 && [...t.actor.get_transformed_size()].map(Math.round))(global._sm.module('top-bar').island.tabs.find(t => t.id === '{name}'))"))
+        if shape[0] > 622 or shape[1] > 290:
+            fail(f"the {name} tab does not fit: {shape}")
+        if name in ("tasks", "wallpapers"):
+            time.sleep(4.5)  # two readings; pictures
+        shot(f"tab-{name}")
+    ok(f"island: all {len(names)} tabs open with a click and fit")
+    os.makedirs(f"{HOME}/.local/share/backgrounds", exist_ok=True)
+    for name in ("one.svg", "two.svg"):
+        shutil.copy("/src/py/vendor/desktop_studio/assets/island-dark.svg", f"{HOME}/.local/share/backgrounds/{name}")
+    background = Gio.Settings.new("org.gnome.desktop.background")
+    background.set_string("picture-uri", f"file://{HOME}/.local/share/backgrounds/one.svg")
+    Gio.Settings.sync()
+    os.makedirs(f"{HOME}/.local/share/simple-manager-desktop/island", mode=0o700, exist_ok=True)
+    with open(f"{HOME}/.local/share/simple-manager-desktop/island/wallpaper.json", "w", encoding="utf-8") as f:
+        json.dump({"version": 1, "daily": True, "day": "2026-01-01"}, f)
+    ev("const i = global._sm.module('top-bar').island; i.tabs.find(t => t.id === 'wallpapers')._checked = ''; i.select('music'); i._tick(); true")
+    until("the next wallpaper on a new day", lambda: background.get_string("picture-uri").endswith("/two.svg"))
+    ev("global._sm.module('top-bar').island.select('controls'); true")
+    time.sleep(0.5)
+    if not ev("global._sm.module('top-bar').island.tabs.find(t => t.id === 'clipboard')._items.some(i => i.kind === 'link' && i.text === 'https://example.org/a-copy')"):
+        fail("the clipboard tab missed a copy")
+    face = "[...global._sm.module('top-bar').island._current._grid.get_children()].flatMap(t => t.get_children()[0].get_children()).find(b => b.accessible_name === 'Wi-Fi, Home')"
+    click(face)
+    until("a quick setting switched from the island", lambda: ev("global._sm.toggle.checked") is False)
+    click("global._sm.module('top-bar').island._current._left.get_children()[0].get_children()[1]")
+    ev("global._sm.module('top-bar').island._current._left.get_children()[0].get_children()[1].value = 0.8; true")
+    until("a level set from the island", lambda: ev("global._sm.slider.slider.value") == 0.8)
+    ev("global._sm.slider.destroy(); global._sm.toggle.destroy(); true")
+    ok("island: quick controls work GNOME's own switches and sliders")
+
+    # typing: a reminder in words, a note that is saved, a search
+    click("global._sm.module('top-bar').island.tabs.find(t => t.id === 'calendar').button")
+    click("global._sm.module('top-bar').island.tabs.find(t => t.id === 'calendar').entry")
+    until("the keyboard is in the island", lambda: ev("global._sm.module('top-bar').island._hasFocus()"))
+    type_text("call mum tomorrow 6pm")
+    time.sleep(0.3)
+    shot("reminder")
+    ev(f"global._sm.move({AWAY[0]}, {AWAY[1]})")
+    time.sleep(1)
+    if not state()["open"]:
+        fail("it closed while something was being typed")
+    tap(0xFF0D)
+    path = f"{HOME}/.local/share/simple-manager-desktop"
+    stored = until("the reminder is stored", lambda: os.path.exists(f"{path}/reminders.json") and json.load(open(f"{path}/reminders.json", encoding="utf-8"))["reminders"])
+    if stored[0]["text"] != "call mum" or not stored[0]["due"].endswith("T18:00:00"):
+        fail(f"the reminder: {stored}")
+    tap(0xFF1B)
+    still("Escape closes it", lambda s: not s["open"])
+    until("the keyboard is back with the windows", lambda: ev("!global.stage.key_focus"))
+    ev("global._sm.key(0xffeb, true); global._sm.key(0x69, true); global._sm.key(0x69, false); global._sm.key(0xffeb, false); true")
+    still("Super+I opens the search", lambda s: s["open"] and s["tab"] == "search")
+    type_text("bogus words nobody has")
+    until("a result", lambda: ev("global._sm.module('top-bar').island._current._rows.length") >= 1)
+    tap(0xFF1B)
+    still("closed", lambda s: not s["open"])
+    ev("global._sm.module('top-bar').island.open('notes'); true")
+    click("global._sm.module('top-bar').island.tabs.find(t => t.id === 'notes').entry")
+    type_text("milk and eggs")
+    tap(0xFF1B)
+    note = until("the note is saved", lambda: os.path.exists(f"{path}/island/notes.json") and json.load(open(f"{path}/island/notes.json", encoding="utf-8"))["notes"])
+    if note[0]["text"] != "milk and eggs" or os.stat(f"{path}/island").st_mode & 0o077:
+        fail(f"the note, or who can read it: {note}, {oct(os.stat(f'{path}/island').st_mode)}")
+    ok("island: a reminder in words, a note and a search, typed on the keyboard; Escape closes it")
+
+
+def island_settings():
+    """The island's settings, a window in its place, fullscreen and accessibility."""
+    begin_island()
+    windows("Covering")
+    time.sleep(1)
+    quiet()
+    ev("global._sm.module('top-bar').island.startTimer(5); true")
+    still("the timer in it", lambda s: s["kind"] == "timer")
+    shot("timer")
+    # A locked screen: nothing of the island is there, and nothing is lost
+    ev("import('gi://St').then(m => m.default.Clipboard.get_default().set_text(1, 'copied before locking')); true")
+    copies = "global._sm.module('top-bar').island.tabs.find(t => t.id === 'clipboard')._items.map(i => i.text)"
+    until("the copy is remembered", lambda: "copied before locking" in ev(copies))
+    ev("Main.sessionMode.pushMode('unlock-dialog'); true")
+    until("no island on the lock screen", lambda: not ev("Main.layoutManager.uiGroup.get_children().some(a => a.name === 'smIsland')"))
+    ev("global._sm.key(0xffeb, true); global._sm.key(0x69, true); global._sm.key(0x69, false); global._sm.key(0xffeb, false); true")
+    time.sleep(1.5)
+    if ev("Main.layoutManager.uiGroup.get_children().some(a => a.name === 'smIsland')"):
+        fail("the island came up on the lock screen")
+    ev("Main.sessionMode.popMode('unlock-dialog'); true")
+    until("the island after unlocking", lambda: ev("!!global._sm.module('top-bar')?.island"))
+    still("the timer still runs", lambda s: s["kind"] == "timer")
+    if "copied before locking" not in ev(copies):
+        fail(f"the copies after unlocking: {ev(copies)}")
+    ok("island: gone while the screen is locked; the timer and the copies are there again after it")
+    ev("global._sm.module('top-bar').island.stopTimer(); true")
+    still("the timer stopped", lambda s: s["kind"] == "clock")
+
+    # settings, a window in its place, and accessibility
+    desktop.set_value("island.open", "click")
+    desktop.set_value("island.tab_ai", False)
+    until("a tab switched off", lambda: "ai" not in state()["tabs"])
+    ev("global._sm.move(640, 12)")
+    time.sleep(1)
+    if state()["open"]:
+        fail("it opened without a click")
+    ev("global._sm.button(true)")
+    ev("global._sm.button(false)")
+    still("a click opens it", lambda s: s["open"])
+    ev(f"global._sm.move({AWAY[0]}, {AWAY[1]})")
+    still("closed", lambda s: not s["open"])
+    desktop.set_value("chrome.top_bar.visibility", "auto")
+    ev("global._sm.win('Covering').maximize(); true")
+    still("a thin line over a maximized window", lambda s: s["kind"] == "line" and s["shape"][1] <= 6)
+    shot("line")
+    ev("global._sm.win('Covering').make_fullscreen(); true")
+    until("gone in fullscreen", lambda: not ev("global._sm.module('top-bar').island._root.visible"))
+    ev("global._sm.win('Covering').unmake_fullscreen(); global._sm.win('Covering').unmaximize(); true")
+    desktop.set_value("chrome.top_bar.visibility", "always")
+    still("the clock again", lambda s: s["kind"] == "clock")
+    ok("island: opens on a click if set so; a thin line over a maximized window, gone in fullscreen")
+    a11y = Gio.Settings.new("org.gnome.desktop.a11y.interface")
+    a11y.set_boolean("high-contrast", True)
+    Gio.Settings.sync()
+    until("no glass with high contrast", lambda: (s := ev(ISLAND))["blurs"] == [] and s["bar"] > 100 and not s["island"]["glass"])
+    ev("global._sm.module('top-bar').island.open('controls'); true")
+    still("open", lambda s: s["open"])
+    shot("high-contrast")
+    ev("global._sm.module('top-bar').island.close(); true")
+    a11y.set_boolean("high-contrast", False)
+    Gio.Settings.sync()
+    until("the glass back", lambda: (s := ev(ISLAND))["island"]["glass"] and any(d for *_x, d in s["blurs"]))
+    ok("island: high contrast gets solid surfaces, and the glass comes back after it")
+    Gio.Settings.new("org.gnome.desktop.interface").set_string("color-scheme", "prefer-light")
+    Gio.Settings.sync()
+    time.sleep(1)
+    ev("Main.notify('A light desktop', 'The island stays dark, so its text stays readable.'); true")
+    still("a banner in the light style", lambda s: s["shape"][1] > 60)
+    ev(f"global._sm.move({AWAY[0] + 20}, {AWAY[1]})")
+    shot("banner-light")
+    Gio.Settings.new("org.gnome.desktop.interface").set_string("color-scheme", "prefer-dark")
+    Gio.Settings.sync()
+    still("the banner gone", lambda s: s["shape"][1] < 50)
+
+
+def island_drag():
+    """A file dragged out of a real window and dropped on the island lands on its shelf."""
+    begin_island()
+    with open(f"{HOME}/dragged file.txt", "w", encoding="utf-8") as f:
+        f.write("x")
+    clients.append(subprocess.Popen([sys.executable, "-I", "-c", FILES, f"{HOME}/dragged%20file.txt"]))
+    until("the window to drag from", lambda: (f := frame("Files to drag")) and f[2] > 0)
+    settle("Files to drag")
+    time.sleep(1)
+    quiet()
+    x, y, w, h = frame("Files to drag")
+    ev(f"global._sm.move({x + w / 2}, {y + h / 2})")
+    time.sleep(0.2)
+    ev("global._sm.button(true)")
+    for i in range(1, 25):
+        ev(f"global._sm.move({x + w / 2 + (640 - x - w / 2) * i / 24}, {y + h / 2 + (10 - y - h / 2) * i / 24})")
+        time.sleep(0.03)
+    still("it opens for the file", lambda s: s["open"] and s["tab"] == "shelf")
+    time.sleep(0.4)
+    ev("global._sm.move(640, 150)")
+    time.sleep(0.2)
+    shot("drag")
+    ev("global._sm.button(false)")
+    until("the file is on the shelf", lambda: ev("global._sm.module('top-bar').island.tabs.find(t => t.id === 'shelf')._uris") == [f"file://{HOME}/dragged%20file.txt"])
+    shot("shelf")
+    ev("global._sm.win('Files to drag').delete(global.get_current_time()); true")
+    ok("island: a file dragged from a window lands on the shelf")
 
 
 def terminal():
@@ -590,7 +851,7 @@ def terminal():
     ok("terminal card: its window from terminal_widget.py, out of the window list")
 
 
-STEPS = [start, snapping_alone, snapping_tiled, snapping_off, presets, island, terminal]
+STEPS = [start, snapping_alone, snapping_tiled, snapping_off, presets, island, island_tabs, island_settings, island_drag, terminal]
 
 if __name__ == "__main__":
     try:

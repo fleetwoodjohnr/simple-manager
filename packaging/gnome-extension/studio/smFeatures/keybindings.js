@@ -29,6 +29,7 @@ const ACTIONS = {
     'snap-bottom-left': c => c.snap()?.snapFocused('bottom-left'),
     'snap-bottom-right': c => c.snap()?.snapFocused('bottom-right'),
     'center-window': c => c.snap()?.centerFocused(),
+    'island-toggle': c => c.island()?.toggle(),
     'toggle-top-bar': c => c.panel()?.toggleForced(),
     'scratchpad-toggle': c => c.scratchpad()?.toggle(),
     'scratchpad-send': c => c.scratchpad()?.send(),
