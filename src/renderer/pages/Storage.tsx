@@ -1,18 +1,30 @@
 // Storage & Cleanup (spec §19): drives, what uses the space in your home folder (a treemap and lists), cleanup in
-// classes with a review of each item, the Trash, and duplicate files. Nothing is deleted outright: items go to the Trash.
+// classes with a review of each item, the Trash, and duplicate files. Your files go to the Trash; caches and what tools
+// can fetch again are deleted, after a review that says which is which.
 import { useEffect, useState } from 'react'
 import { ChevronRight, RefreshCw } from 'lucide-react'
-import type { CleanupClass, CleanupItem, DirView, DupGroupView, StorageStatus, TrashReview } from '../../shared/ipc-types'
+import type { CleanupClass, CleanupItem, DirView, DupGroupView, RemovalPlan, StorageStatus, TrashReview } from '../../shared/ipc-types'
 import { Btn, Card, Modal, PageHeader, StatusChip, cx } from '../ui'
 import { bytes } from './format'
 import { updateSettings, useApp } from '../app/store'
+import { RemovalDialog } from './Applications'
+import { SystemLeftovers } from './SystemLeftovers'
+import { Leftovers, UnusedRuntimes } from './UnusedRuntimes'
 
 const CLASS: Record<CleanupClass, { title: string; status: 'healthy' | 'attention' | 'unknown'; note: string }> = {
   safe: { title: 'Verified safe', status: 'healthy', note: 'Simple Manager’s own leftovers.' },
   regenerable: { title: 'Regenerable', status: 'attention', note: 'Caches their programs make again when needed.' },
+  unused: { title: 'Not needed any more', status: 'unknown', note: 'Left by development tools. Never removed automatically.' },
   review: { title: 'Requires your review', status: 'unknown', note: 'Only you know whether you still need these.' }
 }
 const day = (ms: number) => new Date(ms).toLocaleDateString()
+const lastUsed = (ms: number | null) => {
+  if (ms === null) return 'Not known when it was last used.'
+  const days = Math.floor((Date.now() - ms) / 86400000)
+  return days < 1 ? 'Used in the last day.' : `Last used ${days} day${days === 1 ? '' : 's'} ago.`
+}
+/** The lists shown, in order: a class, and for what tools left behind each kind under its own heading. */
+const GROUPS: [CleanupClass, string | null][] = [['safe', null], ['regenerable', null], ...['Rust toolchains', 'Stopped containers', 'Container images', 'Project folders', 'Downloads of development tools', 'Other caches'].map((g): [CleanupClass, string] => ['unused', g]), ['review', null]]
 
 /** Squarified treemap (Bruls, Huijing, van Wijk): rectangles as close to square as the sizes allow. */
 export function squarify(values: number[], x: number, y: number, w: number, h: number): { x: number; y: number; w: number; h: number }[] {
@@ -177,6 +189,8 @@ export function StoragePage() {
   const [message, setMessage] = useState<string | null>(null)
   const [dups, setDups] = useState<DupGroupView[] | null>(null)
   const [busy, setBusy] = useState(false)
+  const [removal, setRemoval] = useState<RemovalPlan | null>(null)
+  const [leftoversKey, setLeftoversKey] = useState(0)
   const excluded = useApp((s) => s.settings.cleanupExclude)
   async function exclude(p: string, on: boolean) {
     await updateSettings({ cleanupExclude: on ? [...excluded.filter((x) => x !== p), p] : excluded.filter((x) => x !== p) })
@@ -250,7 +264,7 @@ export function StoragePage() {
       const not = r.run.items.filter((i) => !i.ok)
       const said = [
         moved.length ? `${moved.length} moved to the Trash (${bytes(moved.reduce((a, i) => a + i.bytes, 0))}): restore from Files, or empty the Trash to get the space back.` : '',
-        deleted.length ? `${deleted.length} deleted for good, ${bytes(deleted.reduce((a, i) => a + i.bytes, 0))} freed: their programs make them again when needed.` : ''
+        deleted.length ? `${deleted.length} deleted for good, ${bytes(deleted.reduce((a, i) => a + i.bytes, 0))} freed.` : ''
       ].filter(Boolean)
       setMessage(`${said.join(' ') || 'Nothing was moved or deleted.'}${not.length ? ` Not done: ${not.map((i) => `${i.name} (${i.message})`).join('; ')}` : ''}`)
     }
@@ -303,11 +317,12 @@ export function StoragePage() {
   const crumbs = view && d ? ['', ...view.rel.split('/').filter(Boolean).map((_, i, a) => a.slice(0, i + 1).join('/'))] : []
   const picked = (items ?? []).filter((i) => chosen.has(i.id))
   // Caches and build folders are deleted for good (their programs make them again); the rest go to the Trash
-  const deleting = picked.filter((i) => i.class === 'regenerable').length
+  const deleting = picked.filter((i) => i.removal === 'delete').length
   const cleanLabel = deleting ? `Clean up ${picked.length}` : `Move ${picked.length} to the Trash`
   const eligible = (items ?? []).filter((i) => !i.blockedBy)
-  // Recommended: Simple Manager's own leftovers and caches programs rebuild. What needs your review is never in it.
-  const recommended = eligible.filter((i) => i.class !== 'review')
+  // Recommended: Simple Manager's own leftovers, caches programs rebuild, and tools' downloads not used for 30 days.
+  // What needs your review, or can't be fetched again, is never in it.
+  const recommended = eligible.filter((i) => i.recommended)
   const choose = (list: CleanupItem[], on: boolean) => {
     const n = new Set(chosen)
     for (const i of list) {
@@ -324,7 +339,7 @@ export function StoragePage() {
     <>
       <PageHeader
         title="Storage & Cleanup"
-        description="What uses the space and what can safely go. Nothing is deleted outright: what you choose is moved to the Trash, where you can restore it until the Trash is emptied."
+        description="What uses the space and what can safely go. You choose each item. Your files go to the Trash, where you can restore them; caches and what a tool can fetch or build again are deleted."
         actions={
           <Btn onClick={() => void load()}>
             <RefreshCw className="size-3.5" />
@@ -486,13 +501,23 @@ export function StoragePage() {
                       <span className="font-medium">{i.name}</span>
                       <span className="text-text-2">{bytes(i.bytes)}</span>
                     </div>
-                    <div className="text-[12.5px] text-text-3">{i.where.join(', ')}. Remove these with the program that made them, not here.</div>
+                    <div className="flex items-center justify-between gap-3 text-[12.5px] text-text-3">
+                      <span>
+                        {i.where.join(', ')}. {i.note !== null ? `What isn’t needed is in the cleanup list. ${i.note}` : 'Remove these with the program that made them, not here.'}
+                      </span>
+                      {i.note !== null && (items ?? []).some((x) => x.class === 'unused') && (
+                        <Btn size="sm" className="shrink-0" aria-label={`Choose what to remove: ${i.name}`} onClick={() => document.getElementById('cleanup')?.scrollIntoView({ block: 'start' })}>
+                          Choose what to remove…
+                        </Btn>
+                      )}
+                    </div>
                   </li>
                 ))}
               </ul>
             </Card>
           )}
 
+          <div id="cleanup">
           <Card
             title="Cleanup"
             actions={
@@ -530,17 +555,18 @@ export function StoragePage() {
             {d.cleanupHere && items && items.length === 0 && <p className="text-[13px] text-text-2">{d.scan ? 'Nothing to suggest.' : 'Scan your home folder first: suggestions come from what the scan finds.'}</p>}
             {d.cleanupHere &&
               items &&
-              (['safe', 'regenerable', 'review'] as const).map((c) => {
-                const list = items.filter((i) => i.class === c)
+              GROUPS.map(([c, g]) => {
+                const list = items.filter((i) => i.class === c && i.group === g)
+                const title = g ?? CLASS[c].title
                 if (!list.length) return null
                 const open = list.filter((i) => !i.blockedBy)
                 const all = open.length > 0 && open.every((i) => chosen.has(i.id))
                 return (
-                  <section key={c} aria-label={CLASS[c].title} className="mb-3">
+                  <section key={title} aria-label={title} className="mb-3">
                     <div className="mb-1 flex items-center gap-2">
                       <input
                         type="checkbox"
-                        aria-label={`Select all: ${CLASS[c].title}`}
+                        aria-label={`Select all: ${title}`}
                         checked={all}
                         disabled={!open.length}
                         ref={(el) => {
@@ -549,7 +575,7 @@ export function StoragePage() {
                         onChange={() => choose(open, !all)}
                       />
                       <h3 className="flex items-center gap-2 text-[13px] font-semibold">
-                        <StatusChip status={CLASS[c].status} label={CLASS[c].title} />
+                        <StatusChip status={CLASS[c].status} label={title} />
                         <span className="font-normal text-text-3">{CLASS[c].note}</span>
                       </h3>
                     </div>
@@ -575,9 +601,12 @@ export function StoragePage() {
                                 <span className="shrink-0 text-text-2">{bytes(i.bytes)}</span>
                               </span>
                               <span className="block truncate text-[12.5px] text-text-3" title={i.path}>
-                                {i.path}
+                                {i.path.startsWith('/podman/') ? 'In Podman' : i.path}
                               </span>
-                              <span className="block text-text-2">{i.found}</span>
+                              <span className="block text-text-2">
+                                {i.found}
+                                {c === 'unused' && g !== 'Container images' && ` ${g === 'Stopped containers' ? lastUsed(i.used).replace('used', 'ran').replace('Used', 'Ran') : lastUsed(i.used)}`}
+                              </span>
                               {i.blockedBy && <span className="block text-[12.5px] text-warn">{i.blockedBy}</span>}
                             </span>
                           </label>
@@ -620,6 +649,11 @@ export function StoragePage() {
               </details>
             )}
           </Card>
+          </div>
+
+          <SystemLeftovers />
+          {d.cleanupHere && <UnusedRuntimes />}
+          {d.cleanupHere && <Leftovers key={leftoversKey} onReview={setRemoval} />}
 
           {d.trash && (
             <Card
@@ -717,15 +751,16 @@ export function StoragePage() {
         </div>
       )}
 
+      {removal && <RemovalDialog plan={removal} onClose={() => setRemoval(null)} onRemoved={() => setLeftoversKey((k) => k + 1)} onReplan={setRemoval} />}
       <Modal
         open={confirm === 'clean'}
         onOpenChange={(o) => !o && setConfirm(null)}
         title={`${cleanLabel}?`}
         description={
           deleting === picked.length
-            ? 'They’re deleted for good, not moved to the Trash: their programs make them again when needed. Each is checked again just before.'
+            ? 'They’re deleted for good, not moved to the Trash. “Why, and what happens” on each says how to get it back. Each is checked again just before.'
             : deleting
-              ? 'Caches and build folders are deleted for good: their programs make them again when needed. The rest go to the Trash, where you can restore them until it’s emptied. Each is checked again just before.'
+              ? 'Those marked “deleted” go for good; “Why, and what happens” on each says how to get it back. The rest go to the Trash, where you can restore them until it’s emptied. Each is checked again just before.'
               : 'Each is checked again just before it’s moved. You can restore them from the Trash in Files until it’s emptied; the space comes back then.'
         }
         footer={
@@ -752,7 +787,7 @@ export function StoragePage() {
             <li key={i.id} className="flex justify-between gap-3 border-b border-border py-1">
               <span className="min-w-0 truncate">{i.name}</span>
               <span className="shrink-0 text-text-2">
-                {bytes(i.bytes)} · {i.class === 'regenerable' ? 'deleted' : 'to the Trash'}
+                {bytes(i.bytes)} · {i.removal === 'delete' ? 'deleted' : 'to the Trash'}
               </span>
             </li>
           ))}

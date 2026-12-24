@@ -186,7 +186,7 @@ describe('the security audit and cleanup tasks', () => {
     process.env.TEST_CONFIG = tmp('sm-auto-')
     const item = (id: string, cls: string, mb: number) => ({ id, class: cls, name: id, path: `/h/${id}`, bytes: mb * 1024 ** 2, blockedBy: null, stamp: 's' })
     disk.scanHome.mockResolvedValue({ ok: true })
-    disk.items.mockResolvedValue([item('pip', 'regenerable', 600), item('old.iso', 'review', 4000)])
+    disk.items.mockResolvedValue([item('pip', 'regenerable', 600), item('old.iso', 'review', 4000), item('rust:nightly', 'unused', 500)])
     expect((await runTask('cleanup', true)).summary).toBe('600 MB of caches and leftovers can go: review them in Storage & Cleanup')
     expect(disk.clean).not.toHaveBeenCalled()
     expect(JSON.parse(readFileSync(path.join(process.env.TEST_CONFIG!, 'automation.json'), 'utf8')).cleanup.items.map((i: { fix: { key: string } }) => i.fix.key)).toEqual(['cleanup:recommended'])

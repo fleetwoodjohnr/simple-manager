@@ -29,6 +29,7 @@ import * as hardware from './hardware'
 import * as performance from './performance'
 import * as startup from './startup'
 import * as storage from './storage'
+import * as systemClean from './system-clean'
 import * as kev from './kev'
 import * as hardening from './hardening'
 import * as firewall from './firewall'
@@ -320,6 +321,8 @@ function registerIpc() {
   handle('storage:empty-trash', (_e, n: unknown) => storage.emptyTrash(n))
   handle('storage:progress', () => ({ progress: storage.progress() }))
   handle('storage:duplicates', () => storage.findDuplicates())
+  handle('storage:system-leftovers', () => systemClean.list())
+  handle('storage:clean-system', (_e, which: unknown) => systemClean.clean(which))
   handle('storage:trash-copy', (_e, req: unknown) => storage.trashCopy(req))
   handle('malware:engine', () => malware.engine())
   handle('malware:start', (_e, scope: unknown) => malware.start(scope))

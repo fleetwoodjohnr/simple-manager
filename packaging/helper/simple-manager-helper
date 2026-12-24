@@ -15,6 +15,9 @@ Adapted from Fedora Firewall GUI's firewall-gui-helper (5307b4d), and it keeps t
     configuration, Timeshift does both instead when a backup device is chosen in its settings (an on-demand snapshot,
     tag O, with the same description). Nothing is restored or deleted here: that stays with snapper, Timeshift and the
     boot menu.
+  * clean-system removes one of three things the system made and doesn't need: log entries older than 14 days (by
+    journalctl), systemd's saved crash dumps older than 7 days, or the packages the package manager keeps after
+    installing them (by the package manager). No path or age is taken from the app.
   * sshd's configuration is checked with `sshd -t` before it takes effect, and rolled back if it doesn't pass.
   * Password logins are only turned off when a login user already has an SSH key, so nobody is locked out.
   * It prints one JSON object. Strings it returns are bounded and come from root-owned configuration.
@@ -22,18 +25,20 @@ Adapted from Fedora Firewall GUI's firewall-gui-helper (5307b4d), and it keeps t
 The app checks PROTOCOL_VERSION and asks the user to update the package on a mismatch.
 
 Verbs: version | nft-state | dns-level LEVEL | local-names on|off | crypto-level LEVEL | adopt-firewall-gui | ssh-server on|off
-       | restore-points | restore-point
+       | restore-points | restore-point | clean-system logs|crash-dumps|package-downloads
 LEVEL: off | basic | balanced | strict
 """
 import json
 import os
 import pwd
 import re
+import stat
 import subprocess
 import sys
 import tempfile
+import time
 
-PROTOCOL_VERSION = 5
+PROTOCOL_VERSION = 6
 
 ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C.UTF-8"}
 NFT = next((p for p in ("/usr/sbin/nft", "/sbin/nft", "/usr/bin/nft") if os.access(p, os.X_OK)), None)
@@ -687,7 +692,66 @@ def restore_point():
     return {"tool": "snapper", "number": int(number)}
 
 
-VERBS = {"version": None, "restore-points": None, "restore-point": None, "ssh-server": ("on", "off"), "nft-state": None, "dns-level": LEVELS, "local-names": ("on", "off"), "crypto-level": LEVELS, "adopt-firewall-gui": None}
+LOG_DAYS = 14
+DUMP_DAYS = 7
+COREDUMPS = "/var/lib/systemd/coredump"
+# Each package manager's own way of dropping the packages it already installed; pacman keeps those installed now
+PACKAGE_CLEAN = (("dnf5", ["clean", "packages"]), ("dnf", ["clean", "packages"]), ("zypper", ["--non-interactive", "clean"]),
+                 ("apt-get", ["clean"]), ("pacman", ["-Sc", "--noconfirm"]))
+
+
+def used(path):
+    """Space used on the filesystem path is on, or 0 when it isn't there."""
+    try:
+        s = os.statvfs(path)
+    except OSError:
+        return 0
+    return (s.f_blocks - s.f_bfree) * s.f_frsize
+
+
+def clean_dumps(folder=COREDUMPS, now=None):
+    """Regular files directly in systemd's crash dump folder, named core.*, unchanged for DUMP_DAYS."""
+    limit = (now or time.time()) - DUMP_DAYS * 86400
+    try:
+        fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        return 0, 0
+    count = freed = 0
+    try:
+        for name in os.listdir(fd):
+            st = os.stat(name, dir_fd=fd, follow_symlinks=False)
+            if name.startswith("core.") and stat.S_ISREG(st.st_mode) and st.st_mtime < limit:
+                os.unlink(name, dir_fd=fd)
+                count += 1
+                freed += st.st_blocks * 512
+    finally:
+        os.close(fd)
+    return count, freed
+
+
+def clean_system(what):
+    if what == "crash-dumps":
+        count, freed = clean_dumps()
+        return {"what": what, "count": count, "freed": freed}
+    if what == "logs":
+        exe, args, place = tool("journalctl"), ["--rotate", f"--vacuum-time={LOG_DAYS}d"], "/var/log"
+        if not exe:
+            raise Refused("this system has no journal")
+    else:
+        exe, args = next(((tool(n), a) for n, a in PACKAGE_CLEAN if tool(n)), (None, None))
+        place = "/var/cache"
+        if not exe:
+            raise Refused("no package manager Simple Manager knows is here")
+    before = used(place)
+    r = run([exe, *args], timeout=600)
+    if r.returncode:
+        raise Refused(f"{os.path.basename(exe)}: {(r.stderr or r.stdout).strip()[-300:]}")
+    # An estimate: other programs write to the drive meanwhile
+    return {"what": what, "freed": max(0, before - used(place))}
+
+
+CLEAN = ("logs", "crash-dumps", "package-downloads")
+VERBS = {"version": None, "clean-system": CLEAN, "restore-points": None, "restore-point": None, "ssh-server": ("on", "off"), "nft-state": None, "dns-level": LEVELS, "local-names": ("on", "off"), "crypto-level": LEVELS, "adopt-firewall-gui": None}
 
 def main(argv):
     verb = argv[1] if len(argv) > 1 else None
@@ -713,6 +777,8 @@ def main(argv):
             return emit({"protocol": PROTOCOL_VERSION, **local_names(argv[2] == "on")})
         if verb == "crypto-level":
             return emit({"protocol": PROTOCOL_VERSION, **crypto_level(argv[2])})
+        if verb == "clean-system":
+            return emit({"protocol": PROTOCOL_VERSION, **clean_system(argv[2])})
         if verb == "restore-points":
             return emit({"protocol": PROTOCOL_VERSION, **restore_points()})
         if verb == "restore-point":

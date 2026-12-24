@@ -2,6 +2,7 @@
 // they found into one short list, most important first. It changes nothing by itself. A fix is offered only where the
 // Security Center already has one, and only runs after the person has read what it does and said yes.
 import { performance as clock } from 'node:perf_hooks'
+import { automatic } from '../shared/ipc-types'
 import type { CleanupItem, MalwareScan, BackupStatus, CheckupResult, HardwareStatus, PerfAdvice, Recommendation, SecurityFinding, StartupStatus, StorageStatus, UpdateList } from '../shared/ipc-types'
 import * as activity from './activity'
 import * as backup from './backup'
@@ -91,7 +92,7 @@ const size = (n: number) => (n >= GB ? `${(n / GB).toFixed(1)} GB` : `${Math.rou
 
 /** Caches and Simple Manager's own leftovers (never what needs your review, never a blocked one), worth it from 50 MB. */
 export function fromCleanup(list: CleanupItem[]): Item[] {
-  const go = list.filter((i) => i.class !== 'review' && !i.blockedBy)
+  const go = list.filter(automatic)
   const total = go.reduce((a, i) => a + i.bytes, 0)
   if (total < 50 * 1024 ** 2) return []
   const names = go.slice(0, 4).map((i) => i.name).join(', ') + (go.length > 4 ? ` and ${go.length - 4} more` : '')
@@ -196,7 +197,7 @@ export async function run(): Promise<CheckupResult> {
 async function cleanUp(): Promise<{ key: string; label: string; ok: boolean; message: string }> {
   const key = 'cleanup:recommended'
   const label = 'Caches and leftovers cleaned up'
-  const list = (await storage.items()).filter((i) => i.class !== 'review' && !i.blockedBy)
+  const list = (await storage.items()).filter(automatic)
   if (!list.length) return { key, label, ok: false, message: 'Nothing recommended is left to clean up.' }
   const r = await storage.clean(list.map((i) => ({ id: i.id, stamp: i.stamp })))
   if (!r.ok) return { key, label, ok: false, message: r.message }

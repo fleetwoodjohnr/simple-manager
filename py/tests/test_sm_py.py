@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 PY = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -65,9 +66,23 @@ class HelperTests(unittest.TestCase):
         self.assertEqual(len(s["input_chains"][1]["name"]), 64)
         self.assertEqual(self.helper.summarize_ruleset([]), {"tables": 0, "input_chains": []})
 
+    def test_only_old_crash_dumps_go(self):
+        with tempfile.TemporaryDirectory() as d:
+            old = time.time() - 8 * 86400
+            for name, age in (("core.app.1.zst", old), ("core.app.2.zst", time.time()), ("notes", old)):
+                p = os.path.join(d, name)
+                with open(p, "w") as f:
+                    f.write("x")
+                os.utime(p, (age, age))
+            os.symlink("/etc/hostname", os.path.join(d, "core.link"))
+            os.mkdir(os.path.join(d, "core.dir"))
+            self.assertEqual(self.helper.clean_dumps(d)[0], 1)
+            self.assertEqual(sorted(os.listdir(d)), ["core.app.2.zst", "core.dir", "core.link", "notes"])
+        self.assertEqual(self.helper.clean_dumps("/nonexistent"), (0, 0))
+
     def test_cli_refuses_without_root_and_bad_arguments(self):
         h = os.path.join(ROOT, "packaging", "helper", "simple-manager-helper")
-        self.assertEqual(json.loads(subprocess.run([h, "version"], capture_output=True, text=True).stdout), {"protocol": 5})
+        self.assertEqual(json.loads(subprocess.run([h, "version"], capture_output=True, text=True).stdout), {"protocol": 6})
         if os.geteuid() != 0:
             r = subprocess.run([h, "nft-state"], capture_output=True, text=True)
             self.assertEqual(r.returncode, 2)

@@ -36,6 +36,8 @@ export interface DirNode {
   dirs: string[]
   /** The latest change anywhere below (a folder's own time only changes when entries are added or removed in it). */
   newest: number
+  /** The latest reading of any file below (0: none), as far as the drive records it. */
+  used: number
   /** The biggest files directly in this folder. */
   top: { name: string; size: number; alloc: number }[]
   /** Size of the files directly in this folder. */
@@ -58,6 +60,8 @@ export interface ScanResult {
   skipped: { mounts: string[]; unreadable: number; symlinks: number; special: number }
   /** Files of 1 MB and more outside hidden and cache-tagged folders: what the duplicate finder compares. */
   dupCandidates: { path: string; size: number; dev: number; ino: number; mtime: number }[]
+  /** rust-toolchain files in your own folders: the Rust versions your projects ask for. */
+  toolchainFiles: string[]
 }
 
 /** The Cache Directory Tagging Specification's signature (bford.info/cachedir). */
@@ -90,7 +94,8 @@ export async function scan(root: string, opts: { onProgress?: (files: number, by
     types: {},
     totals: { files: 0, dirs: 0, size: 0, alloc: 0, sparse: 0, hardLinked: 0 },
     skipped: { mounts: [], unreadable: 0, symlinks: 0, special: 0 },
-    dupCandidates: []
+    dupCandidates: [],
+    toolchainFiles: []
   }
   const seen = new Set<string>() // dev:ino of files with more than one link
   const order: string[] = []
@@ -100,7 +105,7 @@ export async function scan(root: string, opts: { onProgress?: (files: number, by
     if (opts.signal?.stop) throw new Error('Stopped.')
     const rel = stack.pop()!
     const abs = rel ? path.join(root, rel) : root
-    const node: DirNode = { size: 0, alloc: 0, files: 0, dirs: [], newest: 0, top: [], own: 0, ownAlloc: 0 }
+    const node: DirNode = { size: 0, alloc: 0, files: 0, dirs: [], newest: 0, used: 0, top: [], own: 0, ownAlloc: 0 }
     res.dirs[rel] = node
     const folder = await fs.lstat(abs).catch(() => null)
     if (!folder?.isDirectory() || folder.dev !== res.dev) {
@@ -135,6 +140,7 @@ export async function scan(root: string, opts: { onProgress?: (files: number, by
         }
         if (!st.isFile()) return void res.skipped.special++
         if (e.name === 'CACHEDIR.TAG' && st.size < 4096) node.cacheTag = true // confirmed below by its content
+        if ((e.name === 'rust-toolchain' || e.name === 'rust-toolchain.toml') && st.size < 65536 && !hidden(childRel)) res.toolchainFiles.push(path.join(root, childRel))
         file(node, childRel, e.name, st)
       })
     }
@@ -146,6 +152,7 @@ export async function scan(root: string, opts: { onProgress?: (files: number, by
   }
   function file(node: DirNode, rel: string, name: string, st: Stats) {
     // Allocated blocks: Windows reports none, so the logical size stands in there.
+    node.used = Math.max(node.used, st.atimeMs) // before hard links are left out: reading one name reads them all
     const alloc = typeof st.blocks === 'number' && st.blocks >= 0 && process.platform !== 'win32' ? st.blocks * 512 : st.size
     if (st.nlink > 1) {
       const key = `${st.dev}:${st.ino}`
@@ -188,6 +195,7 @@ export async function scan(root: string, opts: { onProgress?: (files: number, by
     parent.alloc += n.alloc
     parent.files += n.files
     parent.newest = Math.max(parent.newest, n.newest)
+    parent.used = Math.max(parent.used, n.used)
     if (n.alloc < minDir) delete res.dirs[rel]
   }
   for (const [rel, n] of Object.entries(res.dirs)) n.dirs = n.dirs.filter((d) => (rel ? path.join(rel, d) : d) in res.dirs)

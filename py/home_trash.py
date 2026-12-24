@@ -127,6 +127,8 @@ def remove(parent, name, mount, depth=0, progress=None, any_kind=False):
         progress.tick()
     if stat.S_ISDIR(st.st_mode):
         with directory(parent, name, mount) as fd:
+            if any_kind and not st.st_mode & stat.S_IWUSR:  # Go keeps its modules read-only
+                os.fchmod(fd, stat.S_IMODE(st.st_mode) | stat.S_IWUSR)
             for child in os.listdir(fd):
                 remove(fd, child, mount, depth + 1, progress, any_kind)
         os.rmdir(name, dir_fd=parent)

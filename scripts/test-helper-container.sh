@@ -19,7 +19,7 @@ podman run --rm --cap-add NET_ADMIN --network private -v "$PWD/packaging/helper:
   nft add table ip t
   nft "add chain ip t in { type filter hook input priority 0; }"
   check "input chain without policy defaults to accept" "d[\"input_chains\"][0][\"policy\"] == \"accept\""
-  $h version | grep -q "\"protocol\": 5"
+  $h version | grep -q "\"protocol\": 6"
   # restore points: a stand-in snapper that records what it was asked (real snapshots need btrfs, which a rootless
   # container cannot mount)
   printf "%s\n" "#!/bin/sh" "echo \"\$*\" >> /tmp/snapper.argv" \
@@ -36,7 +36,7 @@ podman run --rm --cap-add NET_ADMIN --network private -v "$PWD/packaging/helper:
   echo "no root configuration: refused, nothing made"
   echo "{\"configs\": [{\"config\": \"root\", \"subvolume\": \"/\"}]}" > /tmp/configs.json
   out=$($h restore-points); echo "restore points: $out"
-  echo "$out" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d[\"protocol\"] == 5 and d[\"tool\"] == \"snapper\" and d[\"count\"] == 2 and [p[\"number\"] for p in d[\"points\"]] == [7, 8] and d[\"points\"][1][\"ours\"] and not d[\"points\"][0][\"ours\"], d"
+  echo "$out" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d[\"protocol\"] == 6 and d[\"tool\"] == \"snapper\" and d[\"count\"] == 2 and [p[\"number\"] for p in d[\"points\"]] == [7, 8] and d[\"points\"][1][\"ours\"] and not d[\"points\"][0][\"ours\"], d"
   out=$($h restore-point); echo "restore point: $out"
   echo "$out" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d[\"number\"] == 42, d"
   grep -qx -- "-c root create --type single --cleanup-algorithm number --description Simple Manager restore point --print-number" /tmp/snapper.argv || exit 1
@@ -61,6 +61,24 @@ podman run --rm --cap-add NET_ADMIN --network private -v "$PWD/packaging/helper:
   touch /tmp/ts.garble
   $h restore-points | grep -q "Timeshift couldn.t list the snapshots" || exit 1
   echo "a list it can not read: refused, no count made up"
+  # clean-system: only old crash dumps; installed packages kept downloads; old log entries
+  mkdir -p /var/lib/systemd/coredump && cd /var/lib/systemd/coredump
+  touch core.new keep.txt && touch -d "10 days ago" core.old keep.txt && ln -s /etc/passwd core.link
+  out=$($h clean-system crash-dumps); echo "crash dumps: $out"
+  echo "$out" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d[\"count\"] == 1, d"
+  [ "$(ls | sort | tr "\n" " ")" = "core.link core.new keep.txt " ] && [ -s /etc/passwd ] || exit 1
+  cd /
+  dnf install -y -q --setopt=keepcache=1 systemd tree > /dev/null
+  [ "$(find /var/cache/libdnf5 -name "*.rpm" | wc -l)" -gt 0 ] || exit 1
+  out=$($h clean-system package-downloads); echo "package downloads: $out"
+  [ "$(find /var/cache/libdnf5 -name "*.rpm" | wc -l)" = 0 ] && tree --version > /dev/null || exit 1
+  mv /usr/bin/journalctl /usr/bin/journalctl.real
+  printf "%s\n" "#!/bin/sh" "echo \"\$*\" > /tmp/journal.argv" > /usr/bin/journalctl && chmod 755 /usr/bin/journalctl
+  $h clean-system logs | grep -q "\"freed\"" || exit 1
+  grep -qx -- "--rotate --vacuum-time=14d" /tmp/journal.argv || exit 1
+  $h clean-system /etc | grep -q "unexpected arguments" || exit 1
+  $h clean-system | grep -q "unexpected arguments" || exit 1
+  echo "clean-system: only its three words, only what they name"
   $h restore-point extra | grep -q "unexpected arguments" || exit 1
   echo "extra argument refused"
   if $h "../../etc/passwd" | grep -q "unknown verb"; then echo "arbitrary verb refused"; else exit 1; fi

@@ -312,8 +312,10 @@ export interface StartupStatus {
   notChecked: string[]
 }
 
-/** Spec §19's classes; Protected (everything else) is never listed. */
-export type CleanupClass = 'safe' | 'regenerable' | 'review'
+/** Spec §19's classes; Protected (everything else) is never listed. unused: what development tools left behind, chosen
+ * by you item by item. The nightly cleanup and Checkup take only what `automatic` allows. */
+export type CleanupClass = 'safe' | 'regenerable' | 'unused' | 'review'
+export const automatic = (i: { class: CleanupClass; blockedBy: string | null }) => (i.class === 'safe' || i.class === 'regenerable') && !i.blockedBy
 
 export interface CleanupItem {
   id: string
@@ -329,8 +331,24 @@ export interface CleanupItem {
   recovery: string
   /** Why it can't be moved right now (its program is open). */
   blockedBy: string | null
+  /** Deleted for good, or moved to the Trash. */
+  removal: 'delete' | 'trash'
+  /** "Select recommended" takes it. */
+  recommended: boolean
+  /** When something in it was last read or changed; null: not known. */
+  used: number | null
+  /** The heading it is listed under, in the unused class. */
+  group: string | null
   /** A file's identity as reviewed (device, inode, size, time), sent back so a changed file is refused. null means no verified identity. */
   stamp: string | null
+}
+
+/** Something the system left behind, removed by the administrator helper. */
+export interface SystemLeftover {
+  id: 'logs' | 'crash-dumps' | 'package-downloads'
+  name: string
+  text: string
+  bytes: number
 }
 
 export interface CleanupRun {
@@ -371,7 +389,7 @@ export interface StorageStatus {
   scan: StorageScan | null
   /** The last scan of another drive (Linux). */
   drive: StorageScan | null
-  insights: { name: string; bytes: number; where: string[] }[]
+  insights: { name: string; /** Set where unused parts are in the cleanup list. */ note: string | null; bytes: number; where: string[] }[]
   /** Your Trash in your home folder: its top-level items (null if it couldn't be read), and what the last emptying did.
    * null where it isn't checked (Windows, macOS). */
   trash: { items: number | null; result: string | null } | null
@@ -1605,6 +1623,10 @@ export interface SimpleManagerApi {
   storageDuplicates(): Promise<{ ok: true; groups: DupGroupView[] } | { ok: false; message: string }>
   /** Moves one copy to the Trash after a byte-for-byte check against the copy you keep. */
   storageTrashCopy(req: { path: string; keep: string }): Promise<{ ok: true } | { ok: false; message: string }>
+  /** Old logs, crash dumps and package downloads; empty where the administrator helper isn't installed. */
+  storageSystemLeftovers(): Promise<SystemLeftover[]>
+  /** Asks for the administrator password, then removes one of them. */
+  storageCleanSystem(which: SystemLeftover['id']): Promise<Checked<{ freed: number }>>
   /** Asks for the administrator password, then reads the nftables ruleset (installed rpm/deb only). */
   firewallCheckNft(): Promise<Checked<NftState>>
   /** ClamAV's version and definitions; unavailable says why there is no scanner. */

@@ -3,8 +3,8 @@ import { promises as fs } from 'node:fs'
 import { run, systemTool } from './exec'
 import { HELPER_PATH } from './platform/detect'
 
-export const HELPER_PROTOCOL = 5
-export type HelperVerb = 'nft-state' | 'dns-level' | 'local-names' | 'crypto-level' | 'adopt-firewall-gui' | 'ssh-server' | 'restore-points' | 'restore-point'
+export const HELPER_PROTOCOL = 6
+export type HelperVerb = 'nft-state' | 'dns-level' | 'local-names' | 'crypto-level' | 'adopt-firewall-gui' | 'ssh-server' | 'restore-points' | 'restore-point' | 'clean-system'
 /** The only arguments each verb takes; the helper checks them again. */
 const ARGS: Record<HelperVerb, readonly string[] | null> = {
   'nft-state': null,
@@ -14,7 +14,8 @@ const ARGS: Record<HelperVerb, readonly string[] | null> = {
   'adopt-firewall-gui': null,
   'ssh-server': ['on', 'off'],
   'restore-points': null,
-  'restore-point': null
+  'restore-point': null,
+  'clean-system': ['logs', 'crash-dumps', 'package-downloads']
 }
 
 export type HelperResult = { ok: true; value: Record<string, unknown> } | { ok: false; cancelled: boolean; message: string }
@@ -51,6 +52,6 @@ export async function runHelper(verb: HelperVerb, arg?: string): Promise<HelperR
   if (cantElevate(await fs.readFile('/proc/self/status', 'utf8').catch(() => ''))) return { ok: false, cancelled: false, message: 'Quit Simple Manager and open it again: as it was restarted after updating, it can’t ask for administrator rights.' }
   // Three minutes: the user is typing a password, then services restart. A Timeshift snapshot in rsync mode copies the
   // whole system the first time, and the helper gives it an hour.
-  const r = await run(pkexec, [HELPER_PATH, verb, ...(arg ? [arg] : [])], { timeoutMs: verb === 'restore-point' ? 65 * 60_000 : 180_000, maxBytes: 1024 * 1024 })
+  const r = await run(pkexec, [HELPER_PATH, verb, ...(arg ? [arg] : [])], { timeoutMs: verb === 'restore-point' ? 65 * 60_000 : verb === 'clean-system' ? 13 * 60_000 : 180_000, maxBytes: 1024 * 1024 })
   return parseHelperOutput(r.code, r.stdout, r.stderr)
 }

@@ -108,7 +108,7 @@ async function windows(): Promise<BackupTool[]> {
   return [tool({ id: 'restore', name: 'System Restore', state: parsed ? (parsed.count ? 'configured' : 'installed') : 'unknown', detail: parsed ? (parsed.count ? `${parsed.count} restore point${parsed.count === 1 ? '' : 's'}; ${age(parsed.last)}.` : 'System Restore has no restore points, so it may be turned off.') : 'Restore points couldn’t be read (listing them needs an administrator).', last: parsed?.last ?? null, automatic: null, experimental: true })]
 }
 
-/** What makes restore points here, as the helper chooses (protocol 5): snapper with a configuration for the system
+/** What makes restore points here, as the helper chooses (protocol 5 on): snapper with a configuration for the system
  * (root, of /), else Timeshift with a backup device chosen. null: neither is set up. */
 export async function restoreTool(): Promise<'snapper' | 'timeshift' | null> {
   if (process.platform !== 'linux') return null

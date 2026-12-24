@@ -8,7 +8,7 @@ import { app, Notification } from 'electron'
 import { spawn } from 'node:child_process'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
-import type { AutomationSchedule, AutomationStatus, AutomationTask, Recommendation } from '../shared/ipc-types'
+import { automatic, type AutomationSchedule, type AutomationStatus, type AutomationTask, type Recommendation } from '../shared/ipc-types'
 import * as activity from './activity'
 import * as checkup from './checkup'
 import { runTool } from './exec'
@@ -298,7 +298,7 @@ export async function runTask(id: unknown, quiet = false): Promise<{ ok: boolean
     } else if (id === 'cleanup') {
       const scan = await storage.scanHome()
       if (!scan.ok) throw new Error(scan.message)
-      const list = (await storage.items()).filter((i) => i.class !== 'review' && !i.blockedBy)
+      const list = (await storage.items()).filter(automatic)
       const total = list.reduce((a, i) => a + i.bytes, 0)
       const mb = (n: number) => `${Math.round(n / 1024 ** 2).toLocaleString()} MB`
       if ((await getSettings()).autoCleanup && list.length) {

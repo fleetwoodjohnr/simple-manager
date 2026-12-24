@@ -2,6 +2,7 @@
 // cleanup in the spec's four classes, conservative by design (docs/CLEANUP_SAFETY.md):
 //  - Verified safe: only Simple Manager's own leftover downloads;
 //  - Regenerable: known caches, and folders their program tagged as caches (CACHEDIR.TAG). Rebuilt when needed;
+//  - Not needed any more: what development tools left behind (storage-dev.ts), never cleaned automatically;
 //  - Requires review: old downloads and installer files in Downloads, duplicate copies, the Trash;
 //  - Protected: everything else, never suggested.
 // Each item is checked again just before. Caches and build folders (regenerable) are deleted after your review, since
@@ -17,6 +18,7 @@ import type { Worker } from 'node:worker_threads'
 import type { CleanupItem, CleanupRun, DirView, DupGroupView, StorageStatus, TrashReview } from '../shared/ipc-types'
 import * as activity from './activity'
 import { downloads as ownDownloads } from './github'
+import { type Found, inEnvironment, removeByTool, unused } from './storage-dev'
 import { type DupGroup, type ScanResult, sameBytes, stampOf, validCacheTag } from './storage-scan'
 import createWorker from './storage-worker?nodeWorker'
 import { atomicWrite, getSettings, readJson, userFile } from './store'
@@ -168,7 +170,7 @@ export const KNOWN: Known[] = [
   { key: 'pip', rel: '.cache/pip', name: 'pip’s download cache', what: 'Python packages pip downloaded.', ...DOWNLOADED('pip') },
   { key: 'npm', rel: '.npm/_cacache', name: 'npm’s download cache', what: 'JavaScript packages npm downloaded.', ...DOWNLOADED('npm') },
   { key: 'yarn', rel: '.cache/yarn', name: 'Yarn’s download cache', what: 'JavaScript packages Yarn downloaded.', ...DOWNLOADED('Yarn') },
-  { key: 'cargo', rel: '.cargo/registry/cache', name: 'Cargo’s download cache', what: 'Rust crates cargo downloaded (their unpacked source stays).', ...DOWNLOADED('cargo') },
+  { key: 'cargo', rel: '.cargo/registry/cache', name: 'Cargo’s download cache', what: 'Rust crates cargo downloaded.', ...DOWNLOADED('cargo') },
   { key: 'go', rel: '.cache/go-build', name: 'Go’s build cache', what: 'Compiled Go packages.', performance: 'The next Go build takes longer.', functionality: 'None.' }
 ]
 /** Browser caches, per profile: [folder pattern under home, browser, its processes]. */
@@ -179,13 +181,16 @@ const BROWSERS: [RegExp, string, RegExp][] = [
   [/^(\.var\/app\/com\.brave\.Browser\/)?\.?cache\/BraveSoftware\/Brave-Browser\/[^/]+\/(Cache|Code Cache|GPUCache)$/, 'Brave', /^(brave|brave-browser)$/],
   [/^(\.var\/app\/com\.microsoft\.Edge\/)?\.?cache\/microsoft-edge\/[^/]+\/(Cache|Code Cache|GPUCache)$/, 'Microsoft Edge', /^msedge$/]
 ]
+/** Holds browser profiles' caches, listed one by one above: never offered whole. */
+const BROWSERS_AT = ['.cache/mozilla', '.cache/google-chrome', '.cache/chromium', '.cache/BraveSoftware', '.cache/microsoft-edge']
 const INSTALLER = /\.(rpm|deb|iso|exe|msi|dmg|pkg|flatpakref|run)$/i
 const OLD_DAYS = 90
-const INSIGHTS: [string, string[]][] = [
+/** Name, folders, and what to say where part of it can go from the cleanup list (the rest: the program that made it). */
+const INSIGHTS: [string, string[], string?][] = [
   ['Virtual machines', ['.local/share/gnome-boxes/images', '.var/app/org.gnome.Boxes/data/gnome-boxes/images', '.local/share/libvirt/images', 'VirtualBox VMs']],
-  ['Containers (Podman, Toolbx, Distrobox)', ['.local/share/containers/storage']],
+  ['Containers (Podman, Toolbx, Distrobox)', ['.local/share/containers/storage'], 'Podman’s volumes hold your containers’ data, so they’re never offered: “podman volume ls” shows them.'],
   ['Flatpak apps installed for you', ['.local/share/flatpak']],
-  ['Development tools', ['.rustup', '.cargo', '.npm', '.local/share/pnpm', 'go', '.m2', '.gradle', '.local/share/virtualenvs', '.pyenv', '.nvm']],
+  ['Development tools', ['.rustup', '.cargo', '.npm', '.platformio', '.local/share/uv', '.local/share/pnpm', 'go', '.m2', '.gradle', '.local/share/virtualenvs', '.pyenv', '.nvm'], 'What you use every day, such as your default Rust, stays.'],
   ['Steam games', ['.local/share/Steam', '.var/app/com.valvesoftware.Steam']]
 ]
 
@@ -224,20 +229,24 @@ const space = (st: Stats) => (process.platform === 'win32' ? st.size : st.blocks
 
 /** Folders whose program marked them a cache (CACHEDIR.TAG) are offered only in your own folders, never inside app data
  * (a hidden folder on the way: container image layers and installed tools carry the tag too), and never a Python
- * environment, which may hold packages installed by hand. */
+ * environment, which may hold packages installed by hand: by its usual names here, by what is in it in inEnvironment. */
 export const taggedOk = (r: string) => !path.dirname(r).split('/').some((p) => p.startsWith('.') || p === 'node_modules') && !/^\.?venv$/.test(path.basename(r))
 
 /** The cleanup list, worked out now from the last scan and the files as they are. Paths are never taken from the page.
  * Linux only for now: the caches it knows are where Linux programs keep them. */
 export async function items(): Promise<CleanupItem[]> {
+  return (await offered()).map(({ run: _, ...i }) => ({ removal: i.class === 'regenerable' ? 'delete' : 'trash', recommended: i.class !== 'review', used: null, group: null, ...i }))
+}
+async function offered(): Promise<Found[]> {
   const excluded = (await getSettings()).cleanupExclude
-  const kept = (i: CleanupItem) => !excluded.some((x) => i.path === x || i.path.startsWith(x.endsWith('/') ? x : `${x}/`))
+  // Neither what is in a folder you excluded, nor a folder that holds one
+  const kept = (i: Found) => !excluded.map((x) => x.replace(/\/+$/, '')).some((x) => i.path === x || i.path.startsWith(`${x}/`) || x.startsWith(`${i.path}/`))
   return (await found()).filter(kept)
 }
 
-async function found(): Promise<CleanupItem[]> {
+async function found(): Promise<Found[]> {
   if (process.platform !== 'linux') return []
-  const out: CleanupItem[] = []
+  const out: Found[] = []
   let procs: Set<string> | null | undefined
   // Verified safe: Simple Manager's own downloads left behind (closed between download and install). Any it still
   // uses are under 15 minutes old.
@@ -249,7 +258,7 @@ async function found(): Promise<CleanupItem[]> {
     out.push({ id: `own:${f}`, class: 'safe', name: f, path: p, bytes: space(st), found: 'A file Simple Manager downloaded for an install or update and didn’t remove (it was closed before it could).', why: 'Simple Manager deletes its downloads once they’re installed or after 15 minutes unused; this one is over a day old, so nothing uses it.', performance: 'None.', functionality: 'None. It’s downloaded again if ever needed.', recovery: 'Moved to the Trash.', blockedBy: null, stamp: stampOf(st) })
   }
   if (!last) return out
-  const found: CleanupItem[] = []
+  const found: Found[] = []
   for (const k of KNOWN) {
     const b = last.dirs[k.rel]?.alloc
     if (b) found.push({ id: `cache:${k.key}`, class: 'regenerable', name: k.name, path: path.join(home(), k.rel), bytes: b, found: k.what, why: 'A cache: the program that made it makes it again when it needs it.', performance: k.performance, functionality: k.functionality, recovery: 'Deleted for good (not to the Trash); the program makes a new one when it needs it.', blockedBy: null, stamp: null })
@@ -266,12 +275,17 @@ async function found(): Promise<CleanupItem[]> {
   // The outermost tagged folders, not overlapping anything listed already.
   const near = (a: string, b: string) => a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`)
   for (const [r, b] of tagged) {
-    if (found.some((o) => near(rel(o.path), r)) || tagged.some(([t]) => t !== r && r.startsWith(`${t}/`))) continue
+    if (found.some((o) => near(rel(o.path), r)) || tagged.some(([t]) => t !== r && r.startsWith(`${t}/`)) || (await inEnvironment(home(), r))) continue
     found.push({ id: `tag:${r}`, class: 'regenerable', name: r, path: path.join(home(), r), bytes: b, found: 'A folder its program marked as a cache (CACHEDIR.TAG), such as a project’s build output.', why: 'The program that made it declares it can be made again.', performance: 'The next build in that project takes longer.', functionality: 'Programs built into this folder stop working until you build them again.', recovery: 'Deleted for good (not to the Trash): build the project again to get it back.', blockedBy: null, stamp: null })
   }
+  found.push(...(await unused(home(), last, [...BROWSERS_AT, ...found.map((o) => rel(o.path)), ...tagged.map(([r]) => r)], (r) => ownFile(r) && !r.split('/').some((p) => p.startsWith('.')))))
   // The scan may be older than the last cleanup: list only folders still there.
   const there = await Promise.all(found.map((o) => fs.lstat(o.path).then((st) => st.isDirectory(), () => false)))
   for (const [i, candidate] of found.entries()) {
+    if (candidate.run?.tool === 'podman') {
+      out.push(candidate) // asked of podman just now, not taken from the scan
+      continue
+    }
     if (!there[i]) continue
     const node = last.dirs[rel(candidate.path)]
     if (!node?.stamp) continue
@@ -357,14 +371,14 @@ export async function clean(req: unknown): Promise<{ ok: true; run: CleanupRun }
 }
 
 async function cleanList(list: { id: string; stamp: string | null }[]): Promise<{ ok: true; run: CleanupRun }> {
-  const now = await items()
+  const now = await offered()
   const run: CleanupRun = { at: Date.now(), items: [] }
   cleanJob = { kind: 'clean', done: 0, of: list.length }
   for (const want of list) {
     const it = now.find((i) => i.id === want.id)
     cleanJob = { kind: 'clean', done: run.items.length, of: list.length, name: it?.name }
     // Caches and build output are made again by their program: deleted, not left to fill the Trash
-    const deletes = it?.class === 'regenerable'
+    const deletes = (it?.removal ?? (it?.class === 'regenerable' ? 'delete' : 'trash')) === 'delete'
     const done = (ok: boolean, message: string | null) => run.items.push({ name: it?.name ?? want.id, path: it?.path ?? '', class: it?.class ?? 'review', bytes: ok ? (it?.bytes ?? 0) : 0, ok, message, ...(deletes ? { deleted: true } : {}) })
     if (stopping) {
       done(false, 'Stopped before it was moved.')
@@ -372,6 +386,11 @@ async function cleanList(list: { id: string; stamp: string | null }[]): Promise<
     }
     if (!it) {
       done(false, 'No longer offered (it changed or went since the list was made).')
+      continue
+    }
+    if (it.run?.tool === 'podman') {
+      const no = it.stamp !== want.stamp ? 'It changed since you reviewed it, so it’s left alone.' : await removeByTool(it)
+      done(!no, no)
       continue
     }
     const unsafe = it.blockedBy ?? await safePath(it.path)
@@ -383,12 +402,19 @@ async function cleanList(list: { id: string; stamp: string | null }[]): Promise<
       done(false, 'The cache marker is missing or invalid. Scan again.')
       continue
     }
+    if (/^(tag|dev):/.test(it.id) && (await inEnvironment(home(), rel(it.path)))) {
+      done(false, 'It’s a Python environment, so it’s left alone.')
+      continue
+    }
     if (!it.stamp || it.stamp !== want.stamp || (await fs.lstat(it.path).then(stampOf, () => null)) !== it.stamp) {
       done(false, 'It changed just now, so it’s left alone.')
       continue
     }
     try {
-      if (deletes) {
+      if (it.run) {
+        const no = await removeByTool(it)
+        done(!no, no)
+      } else if (deletes) {
         const r = await homeFiles(['delete', it.path])
         if (r.ok) done(true, null)
         else done(false, `Not deleted: ${r.reason}.`)
@@ -411,7 +437,7 @@ async function cleanList(list: { id: string; stamp: string | null }[]): Promise<
 export function cleanSummary(run: CleanupRun): string {
   const trashed = run.items.filter((i) => i.ok && !i.deleted).length
   const deleted = run.items.filter((i) => i.ok && i.deleted).length
-  const parts = [trashed ? `${trashed} moved to the Trash (the space comes back when the Trash is emptied)` : '', deleted ? `${deleted} deleted for good (made again when needed)` : ''].filter(Boolean)
+  const parts = [trashed ? `${trashed} moved to the Trash (the space comes back when the Trash is emptied)` : '', deleted ? `${deleted} deleted for good${run.items.some((i) => i.ok && i.deleted && i.class !== 'regenerable') ? '' : ' (made again when needed)'}` : ''].filter(Boolean)
   return `${parts.join(', ') || 'nothing done'}, of ${run.items.length}`
 }
 
@@ -603,7 +629,7 @@ const summary = (r: ScanResult) => ({ root: r.root, at: r.at, totals: r.totals, 
 export async function status(): Promise<StorageStatus> {
   const d = await drives()
   const insights = last
-    ? INSIGHTS.map(([name, rels]) => ({ name, bytes: rels.reduce((a, r) => a + (last!.dirs[r]?.alloc ?? 0), 0), where: rels.filter((r) => last!.dirs[r]?.alloc).map((r) => path.join(home(), r)) })).filter((i) => i.bytes > 0)
+    ? INSIGHTS.map(([name, rels, note]) => ({ name, note: note ?? null, bytes: rels.reduce((a, r) => a + (last!.dirs[r]?.alloc ?? 0), 0), where: rels.filter((r) => last!.dirs[r]?.alloc).map((r) => path.join(home(), r)) })).filter((i) => i.bytes > 0)
     : []
   return {
     drives: d,

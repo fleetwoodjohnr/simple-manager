@@ -120,13 +120,13 @@ it('keeps a missing scan visible and only summarizes validated alerts without fi
 })
 
 describe('cleanup in the checkup', () => {
-  const item = (id: string, cls: 'safe' | 'regenerable' | 'review', mb: number, blockedBy: string | null = null) =>
-    ({ id, class: cls, name: id, path: `/home/u/${id}`, bytes: mb * 1024 ** 2, found: '', why: '', performance: '', functionality: '', recovery: '', blockedBy, stamp: 's' })
+  const item = (id: string, cls: 'safe' | 'regenerable' | 'unused' | 'review', mb: number, blockedBy: string | null = null) =>
+    ({ id, class: cls, name: id, path: `/home/u/${id}`, bytes: mb * 1024 ** 2, found: '', why: '', performance: '', functionality: '', recovery: '', blockedBy, removal: 'delete' as const, recommended: true, used: null, group: null, stamp: 's' })
 
   it('suggests caches and leftovers only, from 50 MB, with the estimate', async () => {
     const { fromCleanup } = await import('../../src/main/checkup')
     expect(fromCleanup([item('pip', 'regenerable', 40), item('old.iso', 'review', 4000)])).toEqual([])
-    const [r] = fromCleanup([item('pip', 'regenerable', 40), item('own', 'safe', 20), item('old.iso', 'review', 4000), item('firefox', 'regenerable', 900, 'Firefox is open')])
+    const [r] = fromCleanup([item('pip', 'regenerable', 40), item('own', 'safe', 20), item('old.iso', 'review', 4000), item('rust:nightly', 'unused', 500), item('firefox', 'regenerable', 900, 'Firefox is open')])
     expect(r).toMatchObject({ id: 'cleanup:recommended', severity: 'low', savings: 60 * 1024 ** 2, title: '60 MB of caches and leftovers can go', fix: { key: 'cleanup:recommended', admin: false, timed: false } })
     expect(r.detail).toContain('pip, own.')
   })
