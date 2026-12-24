@@ -144,3 +144,17 @@ was doing: `journalctl --user -t simple-manager.desktop | grep blocked`. Please 
 
 Reporting a problem: <https://github.com/fleetwoodjohnr/simple-manager/issues>. Attach the history export. Passwords,
 keys and tokens are removed from it before anything is written.
+
+## A system update offers another program with the same name
+
+Fedora's `simple-mail` is a library for developers, not the app Simple Mail. Simple Manager marks it and won't install it
+over the app, but `sudo dnf upgrade` in a terminal, or GNOME Software, would replace the app with it. To keep Fedora's
+package out for good:
+
+```sh
+sudo dnf config-manager setopt fedora.excludepkgs=simple-mail updates.excludepkgs=simple-mail
+```
+
+New versions of the app from its own release files still install (checked in a Fedora 45 container). To undo it, run
+`sudo dnf config-manager unsetopt fedora.excludepkgs updates.excludepkgs`. If you already exclude other packages from
+those repositories, add their names to the same list.
