@@ -8,6 +8,7 @@ describe('update sources', () => {
       { id: 'tzdata;2026f-1.fc45;noarch;updates', name: 'tzdata', version: '2026f-1.fc45', arch: 'noarch', repo: 'updates', summary: 'Timezone data', installed: '2026c-2.fc45', security: 'unknown', cves: [], bugs: ['https://bugzilla.redhat.com/show_bug.cgi?id=2562623'], restart: null, notes: 'Update to tzdata-2026f', issued: '2026-11-07' }
     ])
     expect(u).toMatchObject({ id: 'packagekit:tzdata;2026f-1.fc45;noarch;updates', key: 'packagekit:tzdata;noarch', installed: '2026c-2.fc45', available: '2026f-1.fc45', security: 'unknown', links: ['https://bugzilla.redhat.com/show_bug.cgi?id=2562623'] })
+    expect(fromPackageKit([{ name: 'simple-mail', other_project: 'https://github.com/cutelyst/simple-mail' }])[0].blocked).toMatch(/another program that is also called simple-mail .*would replace the one you have/)
     expect(fromPackageKit([{ security: 'maybe', restart: 'reboot' }])[0]).toMatchObject({ security: 'unknown', restart: null })
   })
 

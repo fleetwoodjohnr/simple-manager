@@ -184,6 +184,25 @@ class UpdateTests(unittest.TestCase):
         self.assertEqual((b["name"], b["later"], b["security"]), ("b", True, "yes"))  # still known from the package's own type
         self.assertFalse(packagekit.describe_updates(pkgs, [], {})[0]["later"])
 
+    def test_namesakes(self):
+        # Fedora 45: its simple-mail is a Qt library; the app Simple Mail, installed from a file, has the same name
+        home = {"simple-mail;0.1.3-1;x86_64;installed": "https://github.com/fleetwoodjohnr/simple-mail", "simple-mail;3.1.0-5.fc45;x86_64;fedora": "https://github.com/cutelyst/simple-mail",
+                "tool;1;x86_64;installed": "https://github.com/a/tool", "tool;2;x86_64;fedora": "https://GitHub.com/A/tool.git"}
+
+        def ask(installed, offered):
+            gen = packagekit._namesakes(installed, offered)
+            try:
+                req = next(gen)
+                gen.send({"about": [{"package-id": p, "url": u} for p, u in home.items() if any(q.startswith(p) for q in req[2][0])]})
+            except StopIteration as stop:
+                return stop.value
+        offered = ["simple-mail;3.1.0-5.fc45;x86_64;fedora", "tool;2;x86_64;fedora", "bash;6;x86_64;fedora"]
+        self.assertEqual(ask(["simple-mail;0.1.3-1;x86_64;installed:@commandline", "tool;1;x86_64;installed:@commandline", "bash;5;x86_64;installed:fedora"], offered),
+                         {"simple-mail;3.1.0-5.fc45;x86_64;fedora": "https://github.com/cutelyst/simple-mail"})
+        self.assertEqual(ask(["simple-mail;3.0;x86_64;installed:fedora"], offered), {})  # from the repository itself: its own update
+        for a, b in ((None, "https://github.com/a/b"), ("https://www.gnu.org/software/bash", "https://github.com/a/b"), ("https://github.com/a/b/", "http://github.com/a/b#readme")):
+            self.assertFalse(packagekit.other_project(a, b))
+
     def test_apt_policy(self):
         policy = lambda *table: "hello:\n  Installed: 0.1\n  Candidate: 2.10-5\n  Version table:\n" + "\n".join(table) + "\n"
         # Debian 13 container: a deb installed from a file, and one that shadows an archive package

@@ -246,6 +246,8 @@ def transaction(method, signature, args, interactive, on_done):
             out["packages"].append(v)
         elif name == "ErrorCode":
             out["error"] = v
+        elif name == "Details":
+            out.setdefault("about", []).append(v[0])
         elif name == "UpdateDetail":
             out.setdefault("details", []).append(v)
         elif name == "RequireRestart":
@@ -641,6 +643,31 @@ def describe_updates(packages, details, installed, asked=None):
     return out
 
 
+PROJECT_RE = re.compile(r"^https?://(?:www\.)?((?:github|gitlab|codeberg)\.[a-z]+/[^/\s]+/[^/\s?#]+)", re.I)
+
+
+def other_project(mine, theirs):
+    """Whether two packages of one name come from different projects: both home pages are code projects, and differ.
+    Anything less sure counts as the same program."""
+    a, b = PROJECT_RE.match(mine or ""), PROJECT_RE.match(theirs or "")
+    same = lambda m: m[1].lower().removesuffix(".git")  # noqa: E731
+    return bool(a and b) and same(a) != same(b)
+
+
+def _namesakes(installed, offered):
+    """Which of the offered package-ids are another program that only shares its name with a package installed from a
+    file: {id: its home page} (seen: Fedora's simple-mail, a Qt library, offered as an update of the app Simple Mail).
+    ponytail: rpm and PackageKit only; apt's policy path has no home pages at hand."""
+    mine = {split_id(p)["name"]: p for p in installed if _from_file(p)}
+    theirs = [p for p in offered if split_id(p)["name"] in mine]
+    if not theirs:
+        return {}
+    r = yield ("GetDetails", "(as)", (sorted({mine[split_id(p)["name"]] for p in theirs}) + theirs,), False)
+    key = lambda pid: pid.split(":", 1)[0]  # noqa: E731  # Details says "installed" where Resolve said "installed:@commandline"
+    url = {key(d.get("package-id", "")): d.get("url") for d in r.get("about", [])}
+    return {p: url[key(p)] for p in theirs if other_project(url.get(key(mine[split_id(p)["name"]])), url.get(key(p)))}
+
+
 def _updates(force):
     # force: download fresh lists even if the cached ones haven't expired (a repository's metadata can be a day or
     # two old by its own settings: seen with a third-party repository whose new build the dnf command already saw).
@@ -663,11 +690,13 @@ def _updates(force):
         asked.update(chunk)
         n = min(n * 4, 200) if time.monotonic() - t < 2 else n
     names = sorted({split_id(pid)["name"] for pid in ids})
-    installed = {}
+    installed, namesakes = {}, {}
     if names:
         inst = yield ("Resolve", "(tas)", (FILTER_INSTALLED, names), False)
         installed = {(split_id(pid)["name"], split_id(pid)["arch"]): split_id(pid)["version"] for _i, pid, _s in inst["packages"]}
-    return {"updates": describe_updates(r["packages"], details, installed, asked), "refresh_problem": refresh}
+        namesakes = yield from _namesakes([pid for _i, pid, _s in inst["packages"]], ids)
+    listed = describe_updates(r["packages"], details, installed, asked)
+    return {"updates": [{**u, "other_project": namesakes.get(u["id"])} for u in listed], "refresh_problem": refresh}
 
 
 def list_updates(params, done):
@@ -857,10 +886,14 @@ def _offered(name):
         if r.returncode != 0:
             raise Error("failed", f"Couldn't ask apt where {name} comes from.")
         return parse_apt_policy(r.stdout)
+    return sorted({split_id(pid)["repo"] or pid.split(";")[3] for pid in (yield from _offers(name))})
+
+
+def _offers(name):
     r = yield ("Resolve", "(tas)", (FILTER_NOT_INSTALLED, [name]), False)
     if r["error"]:
         raise Error("failed", r["error"][1].strip())
-    return sorted({split_id(pid)["repo"] or pid.split(";")[3] for _i, pid, _s in r["packages"]})
+    return [pid for _i, pid, _s in r["packages"]]
 
 
 def _origin(name):
@@ -869,7 +902,11 @@ def _origin(name):
     r = yield ("Resolve", "(tas)", (FILTER_INSTALLED, [name]), False)
     if r["error"] or not r["packages"]:
         raise Error("failed", r["error"][1].strip() if r["error"] else f"{name} isn't installed.")
-    return {"offered_by": (yield from _offered(name))}
+    if os.path.exists(APT_CACHE):
+        return {"offered_by": (yield from _offered(name))}
+    offers = yield from _offers(name)
+    namesakes = yield from _namesakes([pid for _i, pid, _s in r["packages"]], offers)
+    return {"offered_by": sorted({split_id(pid)["repo"] or pid.split(";")[3] for pid in offers if pid not in namesakes})}
 
 
 def origin(params, done):

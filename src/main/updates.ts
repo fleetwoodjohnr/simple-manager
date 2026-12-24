@@ -17,7 +17,7 @@ const strs = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is st
 
 // --- PackageKit (Linux)
 
-interface PkUpdate { id: string; name: string; version: string; arch: string; repo: string; summary: string; installed: string | null; security: string; cves: string[]; bugs: string[]; restart: string | null; notes: string; issued: string }
+interface PkUpdate { id: string; name: string; version: string; arch: string; repo: string; summary: string; installed: string | null; security: string; cves: string[]; bugs: string[]; restart: string | null; notes: string; issued: string; other_project?: string | null }
 
 export function fromPackageKit(raw: unknown): UpdateItem[] {
   return (Array.isArray(raw) ? (raw as PkUpdate[]) : []).map((u) => ({
@@ -35,7 +35,7 @@ export function fromPackageKit(raw: unknown): UpdateItem[] {
     issued: str(u.issued) || null,
     size: null,
     links: [...strs(u.cves), ...strs(u.bugs)],
-    blocked: null,
+    blocked: u.other_project ? `This is another program that is also called ${str(u.name)} (${str(u.other_project)}). Installing it would replace the one you have.` : null,
     skipped: false,
     experimental: false,
     detailsLater: (u as { later?: unknown }).later === true
