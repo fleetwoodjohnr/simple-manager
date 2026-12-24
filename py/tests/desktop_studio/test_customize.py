@@ -101,6 +101,8 @@ class RegistryTests(unittest.TestCase):
             schema = source.lookup(setting.schema, True) if source else None
             if schema is None:
                 continue
+            if setting.key == "accent-color" and not schema.has_key(setting.key):
+                continue  # GNOME has it since 47; without it the setting isn't shown
             with self.subTest(setting.id):
                 self.assertTrue(schema.has_key(setting.key), setting.key)
                 key = schema.get_key(setting.key)

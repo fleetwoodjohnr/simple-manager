@@ -101,6 +101,7 @@ class DesktopTests(unittest.TestCase):
         return {s["id"]: s["value"] for s in self.ask("state")["result"]["settings"]}, files
 
     def test_the_modern_look_and_the_way_back(self):
+        from gi.repository import Gio
         css = self.home + "/config/gtk-4.0/gtk.css"
         os.makedirs(os.path.dirname(css))
         with open(css, "w") as handle:
@@ -117,7 +118,9 @@ class DesktopTests(unittest.TestCase):
 
         self.assertNotIn("error", self.ask("look", **look))
         now, files = self.everything()
-        self.assertEqual((now["look.color"], now["look.accent"], now["look.system_accent"]), ("#12304d", "#5cc8ff", "teal"))
+        self.assertEqual((now["look.color"], now["look.accent"]), ("#12304d", "#5cc8ff"))
+        if Gio.SettingsSchemaSource.get_default().lookup("org.gnome.desktop.interface", True).has_key("accent-color"):  # GNOME 47 and later
+            self.assertEqual(now["look.system_accent"], "teal")
         self.assertTrue(now["top_bar.island"] and now["dock.status"] and now["dock.tiles"] and now["look.glass_overview"])
         self.assertEqual(now["snap.gaps"], 4, "how windows snap is not the look's business")
         self.assertTrue(files["config/gtk-4.0/gtk.css"].startswith("/* mine */\nwindow { color: red; }\n"))
