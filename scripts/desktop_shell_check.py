@@ -792,11 +792,15 @@ def island_settings():
     still("a thin line over a maximized window", lambda s: s["kind"] == "line" and s["shape"][1] <= 6)
     shot("line")
     ev("global._sm.win('Covering').make_fullscreen(); true")
+    still("nothing to see in fullscreen", lambda s: s["kind"] == "hidden")
+    desktop.set_value("island.over_fullscreen", False)
     until("gone in fullscreen", lambda: not ev("global._sm.module('top-bar').island._root.visible"))
+    desktop.set_value("island.over_fullscreen", True)
+    until("there again", lambda: ev("global._sm.module('top-bar').island._root.visible"))
     ev("global._sm.win('Covering').unmake_fullscreen(); global._sm.win('Covering').unmaximize(); true")
     desktop.set_value("chrome.top_bar.visibility", "always")
     still("the clock again", lambda s: s["kind"] == "clock")
-    ok("island: opens on a click if set so; a thin line over a maximized window, gone in fullscreen")
+    ok("island: opens on a click if set so; a thin line over a maximized window, nothing in fullscreen; not there at all if set so")
     a11y = Gio.Settings.new("org.gnome.desktop.a11y.interface")
     a11y.set_boolean("high-contrast", True)
     Gio.Settings.sync()
@@ -890,6 +894,12 @@ def begin_dock():
     return before, moved, home
 
 
+def push(dx, dy, times, pause=0.02):
+    """Moves the pointer on in small steps, as a hand does."""
+    ev(f"let n = 0; imports.gi.GLib.timeout_add(0, {int(pause * 1000)}, () => {{ global._sm.ptr.notify_relative_motion(imports.gi.GLib.get_monotonic_time(), {dx}, {dy}); return ++n < {times}; }}); true")
+    time.sleep(times * pause + 0.1)
+
+
 def dock_bar():
     """The top bar's buttons in the dock: their menus, by pointer and keyboard, and a dock that hides."""
     begin_dock()
@@ -934,6 +944,30 @@ def dock_bar():
     ev("global._sm.win('Wide').unmaximize(); true")
     dock("the dock back", lambda d: d["slide"] == 1)
     ok("dock: hides behind a maximized window, which gets the whole screen; Super+S brings it with its menu")
+
+    # -- by pointer, over a maximized and then a full-screen window, sliding as on a real screen
+    slides = ev("const S = imports.gi.St.Settings.get(), was = S.enable_animations; if (!was) S.uninhibit_animations(); was")
+
+    for state in ("maximize", "make_fullscreen"):
+        ev(f"global._sm.move(640, 300); global._sm.win('Wide').{state}(); true")
+        dock(f"hidden after {state}", lambda d: d["slide"] == 0)
+        time.sleep(0.5)
+        for turn in range(2):
+            ev("global._sm.move(640, 790); true")
+            push(0, 2, 40)  # gently: about 100 px a second
+            dock(f"{state}: the dock after a gentle push", lambda d: d["slide"] == 1)
+            for what, moves in (("resting", (0, 0, 60)), ("up onto the icons", (0, -4, 10)), ("over the clock", (12, 0, 14)), ("off its end", (12, 0, 14))):
+                push(*moves)
+                time.sleep(0.5)
+                if (d := ev(DOCK))["slide"] != 1:
+                    fail(f"{state}: the dock went while the pointer was {what}: {d}, the pointer at {ev('global.get_pointer().slice(0, 2)')}")
+            ev("global._sm.move(640, 300); true")
+            dock(f"{state}: hidden when the pointer leaves", lambda d: d["slide"] == 0)
+    ev("global._sm.win('Wide').unmake_fullscreen(); global._sm.win('Wide').unmaximize(); true")
+    dock("the dock back", lambda d: d["slide"] == 1)
+    if not slides:
+        ev("imports.gi.St.Settings.get().inhibit_animations(); true")
+    ok("dock: a gentle push brings it over a maximized and a full-screen window; it stays while the pointer is there, then goes")
 
 
 def dock_back():
@@ -1035,7 +1069,164 @@ def terminal():
     ok("terminal card: its window from terminal_widget.py, out of the window list")
 
 
-STEPS = [start, snapping_alone, snapping_tiled, snapping_off, presets, island, island_tabs, island_settings, island_drag, dock_bar, dock_back, look, terminal]
+def island_over_windows():
+    """The island by pointer, over a maximized and then a full-screen window: it comes, stays while it is used, and goes."""
+    use("preset-island")
+    dock("the bar in the dock", lambda d: d["active"])
+    desktop.set_value("island.open", "hover")
+    ev("global._sm.move(640, 300); true")
+    windows("Under")
+    quiet()
+    slides = ev("const S = imports.gi.St.Settings.get(), was = S.enable_animations; if (!was) S.uninhibit_animations(); was")
+    faults = []
+    for what in ("maximize", "make_fullscreen"):
+        ev(f"global._sm.move(640, 300); global._sm.win('Under').{what}(); true")
+        time.sleep(1.5)
+        for start in (640, 560):
+            ev(f"global._sm.move({start}, 40); true")
+            push(0, -2, 30)
+            time.sleep(0.8)
+            if not (ev(ISLAND)["island"] or {}).get("open"):
+                faults.append(f"{what}: pushed up at {start}, it stays closed")
+                continue
+            for how, moves in (("resting", (0, 0, 40)), ("down onto it", (0, 8, 12)), ("across it", (12, 0, 14)), ("back to the edge", (0, -8, 16)), ("along the edge", (-14, 0, 14))):
+                push(*moves)
+                time.sleep(0.5)
+                if not state()["open"]:
+                    faults.append(f"{what}: from {start}, it closed while the pointer was {how}, at {ev('global.get_pointer().slice(0, 2)')}")
+                    break
+            shot(f"over-{what}")
+            ev("global._sm.move(640, 600); true")
+            still(f"{what}: closed when the pointer leaves", lambda s: not s["open"])
+    ev("global._sm.win('Under').unmake_fullscreen(); global._sm.win('Under').unmaximize(); global._sm.win('Under').delete(1); true")
+    if not slides:
+        ev("imports.gi.St.Settings.get().inhibit_animations(); true")
+    if faults:
+        fail("\n".join(faults))
+    ok("island: a gentle push brings it over a maximized and a full-screen window; it stays while the pointer is on it, then goes")
+
+
+DING = "/usr/share/gnome-shell/extensions/ding@rastersoft.com"
+
+
+def icon_spacing():
+    """Desktop Icons NG with its cells closer together: every icon keeps its column and row, there and back."""
+    if not os.path.isdir(DING):
+        ok("icon spacing: skipped, no Desktop Icons NG here (SM_DING)")
+        return
+    folder = subprocess.run(["xdg-user-dir", "DESKTOP"], capture_output=True, text=True).stdout.strip() if shutil.which("xdg-user-dir") else ""
+    folder = folder if folder and folder != HOME else os.path.join(HOME, "Desktop")
+    os.makedirs(folder, exist_ok=True)
+    os.makedirs(os.path.join(HOME, ".config"), exist_ok=True)
+    with open(os.path.join(HOME, ".config/user-dirs.dirs"), "w", encoding="utf-8") as f:
+        f.write('XDG_DESKTOP_DIR="$HOME/Desktop"\n')
+    ev("imports.gi.GLib.reload_user_special_dirs_cache(); true")
+    names = [f"{i:02} " + ("Garden V2 Watering Schedule Estimates.txt" if i % 2 else "Holiday-Trip-Packing-Checklist-Draft.md") for i in range(14)]
+    for n in names:
+        open(os.path.join(folder, n), "w").close()
+
+    # a full first column, then one with holes that must stay holes
+    def places():
+        out = {}
+        for n in names:
+            info = Gio.File.new_for_path(os.path.join(folder, n)).query_info("metadata::nautilus-icon-position2", 0, None)
+            value = info.get_attribute_string("metadata::nautilus-icon-position2")
+            if value:
+                out[n] = tuple(round(float(v)) for v in value.split(","))
+        return out
+
+    def ding(js):
+        return ev(f"const d = Main.extensionManager.lookup('ding@rastersoft.com')?.stateObj, own = global._sm.studio()._panelController.iconSpacing; {js}")
+
+    def shown(what, spacing):
+        def check():
+            return ding("(d?.data?.currentProcess?.subprocess ? own.running ?? 'normal' : null)") == spacing and \
+                ev("global.get_window_actors().some(a => a.meta_window.get_gtk_application_id() === 'com.rastersoft.ding' || a.meta_window.title?.startsWith('Desktop Icons'))")
+        until(f"{what}: the icons", check, 30)
+        time.sleep(2.5)
+
+    def order(p):
+        """Each icon's column and row, by the distinct positions in use."""
+        xs, ys = (sorted({v[i] for v in p.values()}) for i in (0, 1))
+        return {n: (xs.index(v[0]), ys.index(v[1])) for n, v in p.items()}
+
+    def step(p):
+        return [min(b - a for a, b in zip(v, v[1:])) for v in (sorted({q[i] for q in p.values()}) for i in (0, 1))]
+    use("preset-island")
+    dock("the bar in the dock", lambda d: d["active"])
+    desktop.set_value("desktop.icon_spacing", "normal")
+    subprocess.run(["gsettings", "--schemadir", DING + "/schemas", "set", "org.gnome.shell.extensions.ding", "icon-size", "small"], check=True)
+    ev("Main.extensionManager.enableExtension('ding@rastersoft.com'); true")
+    shown("the first start", "normal")
+    # It learns the room for the bar only after its first start: place them again now that it is known.
+    until("the room for the bar", lambda: ding("d.getDesktopGeometry().recursiveUnpack()[0].marginTop") > 0)
+    ev("Main.extensionManager.disableExtension('ding@rastersoft.com'); true")
+    until("the icons gone", lambda: ding("d.data.currentProcess?.subprocess ?? null") is None)
+    for n in names:
+        subprocess.run(["gio", "set", "-d", os.path.join(folder, n), "metadata::nautilus-icon-position2"], check=True)
+    ev("Main.extensionManager.enableExtension('ding@rastersoft.com'); true")
+    shown("as it comes", "normal")
+    before = until("every icon has a place", lambda: (p := places()) and len(p) == len(names) and p)
+    if ding("Object.hasOwn(d, 'launchDesktop')"):
+        fail("with normal spacing Desktop Icons NG should be left alone")
+    shot("icons-normal")
+    steps = {"normal": step(before)}
+    for spacing in ("closer", "much-closer"):
+        desktop.set_value("desktop.icon_spacing", spacing)
+        shown(spacing, spacing)
+        now = places()
+        steps[spacing] = step(now)
+        if order(now) != order(before):
+            fail(f"{spacing}: the icons changed places: {order(before)} -> {order(now)}")
+        shot(f"icons-{spacing}")
+    if not all(a > b > c for a, b, c in zip(*(steps[s] for s in ("normal", "closer", "much-closer")))):
+        fail(f"the steps between icons: {steps}")
+    ok(f"icon spacing: closer and much closer, every icon in its column and row; steps {steps}")
+
+    pid = "d.data.currentProcess?.subprocess?.get_identifier() ?? null"
+    # -- other settings, Desktop Icons NG off and on, and one that stops at once
+    was = ding(pid)
+    desktop.set_value("desktop.grid", 10)
+    time.sleep(1)
+    if ding(pid) != was:
+        fail("another setting started the icons again")
+    ev("Main.extensionManager.disableExtension('ding@rastersoft.com'); true")
+    until("the icons gone", lambda: ding(pid) is None)
+    ev("Main.extensionManager.enableExtension('ding@rastersoft.com'); true")
+    shown("switched on again", "much-closer")
+    tight = places()
+    if tight != now:
+        fail(f"off and on moved the icons: {now} -> {tight}")
+    ev("Main.sessionMode.pushMode('unlock-dialog'); true")
+    time.sleep(2)
+    ev("Main.sessionMode.popMode('unlock-dialog'); true")
+    shown("after unlocking", "much-closer")
+    if places() != now:
+        fail(f"locking moved the icons: {now} -> {places()}")
+    desktop.set_value("desktop.icon_spacing", "normal")
+    shown("back to normal", "normal")
+    if order(places()) != order(before) or step(places()) != steps["normal"]:
+        fail(f"back to normal: {before} -> {places()}")
+    ok("icon spacing: other settings don't restart the icons; off and on, and a locked screen, keep them; back to normal, each is where it was")
+    enums = DING + "/app/enums.js"
+    if os.access(enums, os.W_OK):
+        with open(enums, encoding="utf-8") as f:
+            text = f.read()
+        with open(enums, "w", encoding="utf-8") as f:
+            f.write(text.replace("ICON_WIDTH = {", "ICON_WIDTH = 0 || {"))
+        desktop.set_value("desktop.icon_spacing", "closer")
+        time.sleep(3)
+        got = ding("own.running")
+        with open(enums, "w", encoding="utf-8") as f:
+            f.write(text)
+        if got not in ("normal", None):
+            fail(f"an unknown version should run as it is, not {got}")
+        ok("icon spacing: a version with other files is left as it is")
+    ev("Main.extensionManager.disableExtension('ding@rastersoft.com'); true")
+    desktop.set_value("desktop.icon_spacing", "normal")
+
+
+STEPS = [start, snapping_alone, snapping_tiled, snapping_off, presets, island, island_tabs, island_settings, island_drag, island_over_windows, dock_bar, dock_back, look, icon_spacing, terminal]
 
 if __name__ == "__main__":
     try:

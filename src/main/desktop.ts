@@ -207,6 +207,7 @@ export function toCall(c: unknown): [method: string, params: Record<string, unkn
       foreground: colour,
       opacity: (v) => typeof v === 'number' && v >= 0.05 && v <= 1,
       size: (v) => str(v, 20),
+      spacing: (v) => ['normal', 'closer', 'much-closer'].includes(v as string),
       theme: (v) => str(v, 200) // the sidecar takes only an installed theme
     }
     const keys = Object.keys(changes)

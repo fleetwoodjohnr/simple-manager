@@ -18,7 +18,8 @@ describe('the dynamic island', () => {
     expect(shownTabs(undefined)).toHaveLength(TABS.length)
   })
 
-  it('shows a line over a window, then the timer, the song and the time', () => {
+  it('shows nothing over a full-screen app, a line over a window, then the timer, the song and the time', () => {
+    expect(closedKind({ full: true, covered: true, timer: 5, song: {}, idle: 'clock' })).toBe('hidden')
     expect(closedKind({ covered: true, timer: 5, song: {}, idle: 'clock' })).toBe('line')
     expect(closedKind({ timer: 5, song: {}, idle: 'clock' })).toBe('timer')
     expect(closedKind({ song: {}, idle: 'hidden' })).toBe('song')

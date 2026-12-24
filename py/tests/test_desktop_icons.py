@@ -92,6 +92,13 @@ class SidecarTests(unittest.TestCase):
         self.assertIn("249,240,107", Path(self.home + "/config/simple-manager-desktop/desktop-icons.css").read_text())
         self.assertIn("simple-manager-desktop/desktop-icons.css", Path(self.home + "/config/gtk-4.0/gtk.css").read_text())
 
+    def test_the_spacing_is_saved_for_the_extension(self):
+        self.assertIsNone(self.ask("style_state")["result"]["spacing"])  # no Desktop Icons NG, no desktop parts
+        self.assertEqual(self.ask("style_set", changes={"spacing": "much-closer"})["result"]["problems"], [])
+        with open(self.home + "/config/simple-manager-desktop/desktop.json") as handle:
+            self.assertEqual(json.load(handle)["desktop"]["icon_spacing"], "much-closer")
+        self.assertEqual(self.ask("style_set", changes={"spacing": "none"})["error"]["code"], "refused")
+
     def test_refusals_change_nothing(self):
         for changes in ({"material": "glass"}, {"tint": "red"}, {"opacity": 2}, {"opacity": True}, {"theme": "Nope"},
                         {"size": "large"}, {"material": "solid", "artwork": "sepia"}, {"command": "rm"}, {}):

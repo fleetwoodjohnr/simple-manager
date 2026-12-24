@@ -67,6 +67,8 @@ describe('requests from the page', () => {
       'icons.style_set', { changes: { material: 'liquid', tint: '#F9F06B', opacity: 0.4 } }, 'Changed how desktop icons look'
     ])
     expect(toCall({ op: 'icon-style', changes: { size: 'large', theme: '' } })?.[0]).toBe('icons.style_set')
+    expect(toCall({ op: 'icon-style', changes: { spacing: 'much-closer' } })?.[1]).toEqual({ changes: { spacing: 'much-closer' } })
+    expect(toCall({ op: 'icon-style', changes: { spacing: 'none' } })).toBeNull()
     for (const changes of [{}, [], null, { material: 'glass' }, { tint: 'red' }, { opacity: 2 }, { opacity: '0.4' }, { command: 'x' }, { theme: 'x'.repeat(201) }])
       expect(toCall({ op: 'icon-style', changes })).toBeNull()
     // only its own fields go on, never inherited ones

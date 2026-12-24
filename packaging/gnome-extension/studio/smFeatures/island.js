@@ -21,6 +21,8 @@ import {button, clockTexts, cover, hbox, icon, label, vbox} from './islandUi.js'
 
 /** Room around the notch for its curved shoulders and its shadow. */
 const PAD = 36;
+/** How wide the edge reacts while only the thin line is there, or nothing over a full-screen app. */
+const REACH = 240;
 const LEVEL = {width: 268, height: 44, radius: 20};
 const OPEN_DELAY = 130, CLOSE_DELAY = 320, LEVEL_TIME = 1600, MOVE_TIME = 430;
 
@@ -69,7 +71,8 @@ export class Island {
         global.stage.connectObject('notify::key-focus', () => this._maybeClose(), this);
         global.display.connectObject(
             'restacked', () => this._windowsChanged(), 'notify::focus-window', () => this._windowsChanged(),
-            'grab-op-end', () => this._windowsChanged(), 'workareas-changed', () => this._windowsChanged(), this);
+            'grab-op-end', () => this._windowsChanged(), 'workareas-changed', () => this._windowsChanged(),
+            'in-fullscreen-changed', () => this._windowsChanged(), this);
         global.window_manager.connectObject(
             'size-changed', () => this._windowsChanged(), 'minimize', () => this._windowsChanged(),
             'unminimize', () => this._windowsChanged(), 'destroy', () => this._windowsChanged(), this);
@@ -101,6 +104,13 @@ export class Island {
         const before = JSON.stringify(shownTabs(this._values).map(([id]) => id));
         const first = !this._tabs;
         this._values = values;
+        const over = values.over_fullscreen !== false;
+        if (over !== this._over) {
+            this._over = over;
+            Main.layoutManager.untrackChrome(this._root);
+            this._root.show();
+            Main.layoutManager.trackChrome(this._root, {trackFullscreen: !over});
+        }
         this._syncGlass();
         if (first || before !== JSON.stringify(shownTabs(values).map(([id]) => id))) {
             this.close();
@@ -269,14 +279,15 @@ export class Island {
         this._notch.setVector('area', [Math.max(1, cw), Math.max(1, ch)]);
         this._notch.setVector('shape', [width, height, Math.min(radius, width / 2, height), shoulder]);
         this._notch.setVector('shade', [this._kind === 'line' && !this._isOpen ? 0.12 : 0.34]);
-        this._body.set_position(Math.round(middle - width / 2), 0);
-        this._body.set_size(Math.round(width), Math.max(2, Math.round(height)));
-        this._panel.set_position(Math.round((width - OPEN.width) / 2), 0);
+        const reach = this._covered || this._full ? Math.max(REACH, width) : width;
+        this._body.set_position(Math.round(middle - reach / 2), 0);
+        this._body.set_size(Math.round(reach), Math.max(2, Math.round(height)));
+        this._panel.set_position(Math.round((reach - OPEN.width) / 2), 0);
         const [, closed] = this._closed.get_preferred_width(-1);
         this._closed.height = this._closedHeight; // its width follows what it shows
-        this._closed.set_position(Math.round((width - closed) / 2), 0);
+        this._closed.set_position(Math.round((reach - closed) / 2), 0);
         this._level.set_size(LEVEL.width, LEVEL.height);
-        this._level.set_position(Math.round((width - LEVEL.width) / 2), 0);
+        this._level.set_position(Math.round((reach - LEVEL.width) / 2), 0);
     }
 
     /** The glass only as large as it has to be: at rest a small notch costs next to nothing to draw. */
@@ -287,9 +298,21 @@ export class Island {
         this._apply(this._shape);
     }
 
+    /** A full-screen app may draw straight to the screen; while the island is open over it, GNOME has to draw both. */
+    _drawOver(on) {
+        if (on === !!this._drawing)
+            return;
+        this._drawing = on;
+        if (on)
+            global.compositor.disable_unredirect();
+        else
+            global.compositor.enable_unredirect();
+    }
+
     _sync() {
         if (!this._monitor)
             return;
+        this._drawOver(this._isOpen);
         const open = this._isOpen, level = !open && !this._banner && !!this._levelId;
         const covered = this._kind === 'line' || this._kind === 'hidden';
         const target = this._target(), hidden = !open && !this._banner && !level && this._kind === 'hidden';
@@ -458,7 +481,7 @@ export class Island {
 
     _syncClosed() {
         const song = this._values.song !== false && !!this._song;
-        this._kind = closedKind({idle: this._values.idle, covered: this._covered, song, timer: timer.left > 0});
+        this._kind = closedKind({idle: this._values.idle, covered: this._covered, full: this._full, song, timer: timer.left > 0});
         this._cover.visible = this._title.visible = this._kind === 'song';
         this._bell.visible = this._count.visible = this._kind === 'timer';
         this._date.visible = this._kind === 'clock';
@@ -477,8 +500,11 @@ export class Island {
             const workspace = global.workspace_manager.get_active_workspace();
             const covered = global.get_window_actors().some(({meta_window: w}) => isAppWindow(w) && !w.minimized &&
                 w.located_on_workspace(workspace) && rectsIntersect(w.get_frame_rect(), strip));
-            if (covered !== this._covered) {
+            const full = m.inFullscreen;
+            if (covered !== this._covered || full !== this._full) {
                 this._covered = covered;
+                this._full = full;
+                this._apply(this._shape); // the reach can change while the shape stays
                 this._syncClosed();
             }
         });
@@ -539,7 +565,7 @@ export class Island {
     }
 
     _takesBanners() {
-        return this._values.popups !== false && this._root.visible && !this._isOpen && !!this._trayPlace &&
+        return this._values.popups !== false && this._root.visible && !this._full && !this._isOpen && !!this._trayPlace &&
             Main.messageTray.bannerAlignment === Clutter.ActorAlign.CENTER;
     }
 
@@ -565,7 +591,7 @@ export class Island {
     }
 
     _showLevel(gicon, text, level, most) {
-        if (this._values.popups === false || !this._root.visible || this._isOpen || this._banner || !gicon)
+        if (this._values.popups === false || !this._root.visible || this._full || this._isOpen || this._banner || !gicon)
             return false;
         this._levelIcon.gicon = gicon;
         this._levelLabel.text = text ?? '';
@@ -693,6 +719,7 @@ export class Island {
 
     destroy() {
         this._isOpen = false;
+        this._drawOver(false);
         this._cancel(...this._sources.keys());
         this._move?.stop();
         this._move = null;

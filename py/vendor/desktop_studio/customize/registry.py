@@ -250,6 +250,8 @@ SETTINGS: tuple[Setting, ...] = (
        choices=(("clock", "Show the time"), ("line", "Only a thin line"), ("hidden", "Hidden until pointed at"))),
     _s("island.popups", "top_bar", "Dynamic island", "Messages in the island", "bool", True, requires="top_bar.island",
        description="New notifications, volume and brightness show in the island for a moment"),
+    _s("island.over_fullscreen", "top_bar", "Dynamic island", "Open it over full-screen apps", "bool", True, requires="top_bar.island",
+       description="Push the pointer against the middle of the top edge during a video, a game or a full-screen web page"),
     *(_s(f"island.tab_{tab}", "top_bar", "Tabs of the island", label, "bool", True, requires="top_bar.island", description=about)
       for tab, label, about in ISLAND_TABS),
     _s("top_bar.floating", "top_bar", "Shape", "Floating bar", "bool", False,
@@ -341,6 +343,12 @@ SETTINGS: tuple[Setting, ...] = (
        "FOCUS_APPLICATION_WINDOWS", backend="gsettings", schema=DOCK, key="intellihide-mode",
        choices=(("ALL_WINDOWS", "Any window"), ("FOCUS_APPLICATION_WINDOWS", "The focused app's windows"),
                 ("MAXIMIZED_WINDOWS", "Maximized windows only"), ("ALWAYS_ON_TOP", "Always-on-top windows only"))),
+    _s("dock.push", "dock", "Behavior", "Push needed to bring it up", "float", 100.0, backend="gsettings",
+       schema=DOCK, key="pressure-threshold", minimum=5, maximum=200, step=5, digits=0, unit="px",
+       description="How far you push the pointer against the screen's edge before a hidden dock comes up: lower is easier"),
+    _s("dock.over_fullscreen", "dock", "Behavior", "Show over full-screen apps", "bool", False, backend="gsettings",
+       schema=DOCK, key="autohide-in-fullscreen",
+       description="Videos, games and F11 pages too: push the pointer against the screen's edge and the dock comes up"),
     _s("dock.all_monitors", "dock", "Behavior", "On every display", "bool", False, backend="gsettings",
        schema=DOCK, key="multi-monitor"),
 
@@ -349,6 +357,10 @@ SETTINGS: tuple[Setting, ...] = (
        description="Widgets move and resize in steps of this size"),
     _s("desktop.snap_distance", "desktop", "Arranging widgets", "Magnet distance", "int", 12, minimum=0,
        maximum=48, unit="px", description="How close to another widget's edge before it snaps; 0 is off"),
+    # Also on the Desktop icons page. The extension starts Desktop Icons NG with these cells (studio/iconSpacing.js).
+    _s("desktop.icon_spacing", "desktop", "Desktop", "Space between desktop icons", "enum", "normal",
+       choices=(("normal", "Normal"), ("closer", "Closer"), ("much-closer", "Much closer")),
+       description="Your icons keep their order; only the gaps change. For Desktop Icons NG"),
     _s("desktop.hot_corner", "desktop", "Desktop", "Hot corner opens the overview", "bool", True,
        backend="gsettings", schema=INTERFACE, key="enable-hot-corners"),
 

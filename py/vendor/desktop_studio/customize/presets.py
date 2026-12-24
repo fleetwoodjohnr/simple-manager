@@ -13,7 +13,7 @@ from .registry import BY_ID, SETTINGS
 
 _EXTRA = ("animations.enabled", "snap.edge_tiling", "dock.position", "dock.visibility", "dock.extend",
           "dock.length", "dock.transparency", "dock.shrink", "dock.indicator", "dock.intellihide_mode",
-          "dock.status", "dock.tiles", "dock.apps_first")
+          "dock.status", "dock.tiles", "dock.apps_first", "dock.push", "dock.over_fullscreen")
 _GROUPS = ("windows", "animations", "tiling", "snap", "top_bar", "chrome", "look", "notifications")
 _NOT_LOOK = {"windows.exclude", "top_bar.battery_percentage", "notifications.banners",
              "snap.gnome_edge_before"}
@@ -39,6 +39,7 @@ PRESETS = (
                 "look.glass_widgets": True, "look.glass_overview": True,
                 "dock.position": "BOTTOM", "dock.visibility": "intelligent", "dock.intellihide_mode": "MAXIMIZED_WINDOWS",
                 "dock.status": True, "dock.tiles": True, "dock.apps_first": True, "dock.shrink": True,
+                "dock.push": 15.0, "dock.over_fullscreen": True,
                 "snap.quarters": True, "snap.gaps": 8, "windows.shadow": "strong",
                 "animations.window_open": "scale", "animations.window_close": "fade",
                 "animations.duration": 200, "notifications.position": "center"}},

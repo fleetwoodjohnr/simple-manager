@@ -7,6 +7,7 @@ import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
+import {pointerInPanelCorridor} from '../chromeLogic.js';
 import {iconShape, tileColors, tileFit} from '../dockLogic.js';
 import {button, clockTexts, hbox, icon, label, vbox} from './islandUi.js';
 
@@ -15,6 +16,9 @@ const {CENTER, FILL} = Clutter.ActorAlign;
 const DOCK = 'dashtodockContainer';
 /** Space between the glass dock and the screen's edge, as in chromeLogic.js. */
 export const DOCK_GAP = 12;
+const WATCH_MS = 100;
+/** How many looks in a row must find the pointer gone before the dock goes. */
+const GONE_AFTER = 4;
 
 const docks = () => Main.layoutManager.uiGroup.get_children().filter(a => a.name === DOCK && a.dash && a._box);
 
@@ -108,6 +112,7 @@ export class DockBar {
         }, this);
         dock.connectObject('notify::allocation', () => this._fit(), this);
         dock._slider.connectObject('notify::slide-x', () => this._follow(), this);
+        dock.connectObject('showing', () => this._watch(), this); // the pointer brought it, over a window
         // Dash to Dock makes its icons fit the display's width: they share it with these buttons now.
         const dash = dock.dash;
         this._maxSize = [dash._maxWidth, dash._maxHeight];
@@ -202,6 +207,9 @@ export class DockBar {
         if (!dock)
             return;
         this._dock = null;
+        if (this._watchId)
+            GLib.source_remove(this._watchId);
+        this._watchId = 0;
         if (this._fitId)
             global.compositor.get_laters().remove(this._fitId);
         this._fitId = 0;
@@ -234,8 +242,10 @@ export class DockBar {
         for (const actor of [this._holder, this._start, this._status])
             actor.destroy();
         this._holder = this._background = this._start = this._status = null;
-        if (docks().includes(dock))
+        if (docks().includes(dock)) {
             dock.dash.setMaxSize(...this._maxSize);
+            dock.dash.requiresVisibility = false;
+        }
     }
 
     // -- menus over a dock that hides ----------------------------------------------------------------------------------
@@ -258,8 +268,32 @@ export class DockBar {
             return;
         this._releaseId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 400, () => {
             this._releaseId = 0;
-            if (this._dock && !this._openMenu())
+            if (this._dock && !this._openMenu() && !this._watchId)
                 this._dock.dash.requiresVisibility = false;
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    /**
+     * Keeps a dock that the pointer brought for as long as the pointer is along the bottom of the display. Dash to Dock
+     * alone lets it go the moment the pointer slips off one of its ends, or on an unlucky move while it slides in.
+     */
+    _watch() {
+        if (this._watchId)
+            return;
+        let gone = 0;
+        this._dock.dash.requiresVisibility = true;
+        this._watchId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, WATCH_MS, () => {
+            const {dash, _box: box} = this._dock, monitor = Main.layoutManager.primaryMonitor, [x, y] = global.get_pointer();
+            gone = monitor && pointerInPanelCorridor('bottom', monitor, {y: monitor.y + monitor.height - box.height}, x, y) ? 0 : gone + 1;
+            if (gone < GONE_AFTER) {
+                if (!dash.requiresVisibility) // Dash to Dock's own reason to show it ended
+                    dash.requiresVisibility = true;
+                return GLib.SOURCE_CONTINUE;
+            }
+            this._watchId = 0;
+            if (!this._openMenu())
+                dash.requiresVisibility = false;
             return GLib.SOURCE_REMOVE;
         });
     }
@@ -289,8 +323,6 @@ export class DockBar {
         if (this._releaseId)
             GLib.source_remove(this._releaseId);
         this._laterId = this._releaseId = 0;
-        if (this._dock)
-            this._dock.dash.requiresVisibility = false;
         this._leave();
     }
 }

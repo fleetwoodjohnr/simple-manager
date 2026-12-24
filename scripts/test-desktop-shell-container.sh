@@ -5,28 +5,30 @@
 # asked (org.gnome.Shell.Eval) where the windows went and what took effect. desktop_shell_check.py does the steps.
 # A test-only extension turns on the shell's unsafe mode, which Eval needs; it never ships.
 #   scripts/test-desktop-shell-container.sh [fedora release, default 45]
+#   SM_DING=/folder/of/ding@rastersoft.com: also the spacing of desktop icons, with that copy of Desktop Icons NG
 #   SM_ONLY=island,terminal: only those steps; SM_SHOTS=/an/empty/folder: pictures of the Island look go there
 set -eu
 cd "$(dirname "$0")/.."
 release=${1:-45}
-image=localhost/sm-desktop-shell-test:$release
+image=localhost/sm-desktop-shell-test:$release${SM_DING:+-icons}
 context=$(mktemp -d)
 trap 'rm -rf "$context"' EXIT
 # The packages once, cached as an image: the steps below run on a fresh container from it every time.
 cat > "$context/Containerfile" <<EOF
 FROM registry.fedoraproject.org/fedora:$release
 RUN dnf install -y gnome-shell gtk4 libadwaita vte291-gtk4 dbus-daemon python3-gobject mesa-dri-drivers util-linux \
-    gnome-shell-extension-dash-to-dock && dnf clean all
+    gnome-shell-extension-dash-to-dock ${SM_DING:+gvfs gnome-desktop4 nautilus xdg-user-dirs} && dnf clean all
 EOF
 podman build -q -t "$image" "$context" > /dev/null
 # GNOME Shell loads images through glycin, which sandboxes them with bwrap; under the container's SELinux label that
 # mount is refused. The container is throwaway.
-podman run --rm --security-opt label=disable -v "$PWD:/src:ro" -e SM_ONLY="${SM_ONLY:-}" -e SM_HOLD="${SM_HOLD:-}" ${SM_SHOTS:+-v "$SM_SHOTS:/shots"} ${SM_HOLD:+--name sm-desktop-hold} "$image" sh -euc '
+podman run --rm --security-opt label=disable -v "$PWD:/src:ro" -e SM_ONLY="${SM_ONLY:-}" -e SM_HOLD="${SM_HOLD:-}" ${SM_SHOTS:+-v "$SM_SHOTS:/shots"} ${SM_DING:+-v "$SM_DING:/ding:ro"} ${SM_HOLD:+--name sm-desktop-hold} "$image" sh -euc '
   echo "     $(rpm -q gnome-shell gnome-shell-extension-dash-to-dock)"
   uuid=simple-manager@fleetwoodjohnr.github.io
   ext=/usr/share/gnome-shell/extensions
   mkdir -p $ext/$uuid $ext/sm-test-unsafe@test "/opt/Simple Manager/resources"
   cp -r /src/packaging/gnome-extension/. $ext/$uuid/
+  if [ -d /ding ]; then cp -r /ding $ext/ding@rastersoft.com; chmod -R a+rX $ext/ding@rastersoft.com; chmod a+w $ext/ding@rastersoft.com/app/enums.js; fi
   ln -s /src/py "/opt/Simple Manager/resources/py" # where the rpm and deb put it, for the terminal widget
   printf "{\"uuid\": \"sm-test-unsafe@test\", \"name\": \"test\", \"description\": \"test\", \"shell-version\": [\"50\", \"51\"]}" > $ext/sm-test-unsafe@test/metadata.json
   printf "import {Extension} from \"resource:///org/gnome/shell/extensions/extension.js\";\nexport default class extends Extension { enable() { global.context.unsafe_mode = true; } disable() {} }\n" > $ext/sm-test-unsafe@test/extension.js

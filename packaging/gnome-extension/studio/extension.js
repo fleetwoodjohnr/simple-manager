@@ -305,6 +305,10 @@ export default class DesktopStudioExtension extends Extension {
             {name: 'window-rules', groups: ['rules'], create: () => new WindowRules()},
             {name: 'workspaces', groups: ['workspaces'], create: () => new WorkspaceWrap()},
             {name: 'widget-grid', groups: ['desktop'], create: () => new WidgetGrid()},
+            {name: 'icon-spacing', groups: ['desktop'], create: () => ({
+                update: ({desktop}) => this._panelController?.iconSpacing.set(desktop.icon_spacing),
+                destroy() {}, // the icons stay as they are behind the lock screen
+            })},
             {name: 'tiling', groups: ['tiling', 'rules'], create: () => new Tiling()},
             // Snapping takes tiled windows out of tiling (Simple Manager, local change).
             {name: 'snap', groups: ['snap', 'tiling'], create: () =>

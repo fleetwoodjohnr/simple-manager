@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.3.1 — 2026-12-24
+
+The dock and the island over windows that fill the screen, and desktop icons as close together as you like. **Log out and back in after
+updating**: they are in Simple Manager's GNOME extension, which GNOME loads at login. If the modern look is already on,
+press **Use this look** once more: it brings the two new dock settings.
+
+- **Fixed: the hidden dock hardly came up.** Dash to Dock wanted a hard shove against the bottom edge; with the modern
+  look a light push is enough now. **Push needed to bring it up**, under Dock, sets it.
+- **Fixed: the dock went away while you were using it.** It stays for as long as the pointer is along the bottom of the
+  screen, also beside its ends, and goes a moment after you leave.
+- **The dock comes up over full-screen apps too**: videos, games and F11 pages. With the modern look this is on; **Show
+  over full-screen apps**, under Dock, turns it off.
+- **Fixed: the island at the top was hard to open over a maximized window.** Only its thin line reacted; now twice that
+  width does, and it opens as before.
+- **The island opens over full-screen apps too**: push the pointer against the middle of the top edge. Nothing of it shows
+  until then. **Open it over full-screen apps**, under Top Bar, turns it off.
+- **Desktop icons closer together**: on the Desktop Icons page, **Space between them** is Normal, Closer or Much closer.
+  With small icons, Much closer takes at least a quarter less room. Every icon keeps its row and column, and Normal puts them back.
+  It needs Desktop Icons NG, whose own files stay as they are; if a new version of it can't do this, the icons simply
+  have their normal spacing.
+
 ## 1.3.0 — 2026-12-24
 
 One button for a whole modern desktop, in your colors. **Log out and back in after updating**: most of it is in Simple

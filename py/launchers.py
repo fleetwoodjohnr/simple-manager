@@ -187,9 +187,13 @@ STYLE = {
 def style_state():
     from desktop_studio import config
     from desktop_studio.backend.desktop_icons import ICON_SIZES, DesktopIcons
+    from desktop_studio.customize import Customizer
 
     icons = DesktopIcons.find()
+    # Simple Manager's GNOME extension sets the spacing, in its desktop parts (their switch: simple-manager-shell/desktop).
+    spaced = icons.ding_available and os.path.exists(os.path.join(GLib.get_user_config_dir(), "simple-manager-shell", "desktop"))
     return {"style": config.load().desktop_icon_options(), "size": icons.icon_size() if icons.ding_available else None,
+            "spacing": Customizer().get("desktop.icon_spacing") if spaced else None,
             "sizes": list(ICON_SIZES), "theme": icons.icon_theme(), "defaultTheme": icons.default_icon_theme(),
             "themes": [{"id": t.identifier, "name": t.name[:80]} for t in icons.themes()][:300]}
 
@@ -199,6 +203,7 @@ def style_set(changes):
     stylesheet changed (it reads it when it starts); size and theme apply at once."""
     from desktop_studio import config
     from desktop_studio.backend.desktop_icons import ICON_SIZES, DesktopIcons, restart_ding, sync_stylesheet
+    from desktop_studio.customize import BY_ID, Customizer
 
     if not isinstance(changes, dict) or not changes:
         raise ValueError("Nothing to change.")
@@ -207,6 +212,9 @@ def style_set(changes):
         if key == "size":
             if value not in ICON_SIZES or not icons.ding_available:
                 raise ValueError("That icon size can't be used here.")
+        elif key == "spacing":
+            if value not in dict(BY_ID["desktop.icon_spacing"].choices):
+                raise ValueError("That spacing can't be used here.")
         elif key == "theme":
             if value != "" and value not in [t.identifier for t in icons.themes()]:
                 raise ValueError("That icon theme isn't installed.")
@@ -214,6 +222,8 @@ def style_set(changes):
             raise ValueError("That isn't a desktop icon style.")
     if "size" in changes:
         icons.set_icon_size(changes["size"])
+    if "spacing" in changes:
+        Customizer().set("desktop.icon_spacing", changes["spacing"])
     if "theme" in changes:
         icons.set_icon_theme(changes["theme"] or None)
     style = {k: v for k, v in changes.items() if k in STYLE}

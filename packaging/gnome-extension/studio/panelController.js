@@ -16,6 +16,7 @@ import {
     rectsIntersect, revealAllowed,
 } from './chromeLogic.js';
 import {DesktopIconsIntegration} from './desktopIconsIntegration.js';
+import {IconSpacing} from './iconSpacing.js';
 
 // A burst of window changes (a resize, an app laying itself out) is decided
 // once it has been quiet this long, and never later than OVERLAP_MAX_WAIT_MS
@@ -69,6 +70,7 @@ export class PanelController {
         this._panelBox = Main.layoutManager.panelBox;
         this._panel = Main.panel;
         this._desktopIcons = new DesktopIconsIntegration(extensionUuid);
+        this.iconSpacing = new IconSpacing(); // here because it outlives the lock screen: the icons don't start again after it
         this._injections = new InjectionManager();
         this._chrome = null;
         this._css = null;
@@ -950,6 +952,7 @@ export class PanelController {
         } catch {
             // The stock barrier is a convenience; never fail teardown over it.
         }
+        this.iconSpacing.destroy();
         this._desktopIcons?.destroy();
         this._desktopIcons = null;
         if (this._stylesheetLoaded) {

@@ -25,8 +25,10 @@ export const SHOULDER = 12;
 /** The tabs that are switched on; a setting that is missing counts as on. */
 export const shownTabs = values => TABS.filter(([id]) => values?.[`tab_${id}`] !== false);
 
-/** What the closed island shows. A thin line stays while a window is where the island would be. */
-export function closedKind({idle, covered, song, timer}) {
+/** What the closed island shows. A thin line stays while a window is where the island would be, and nothing over a full-screen app. */
+export function closedKind({idle, covered, full, song, timer}) {
+    if (full)
+        return 'hidden';
     if (covered)
         return 'line';
     if (timer)

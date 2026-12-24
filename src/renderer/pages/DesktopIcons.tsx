@@ -25,7 +25,7 @@ function Group({ label, children }: { label: string; children: React.ReactNode }
   )
 }
 
-type LookChanges = Partial<IconStyle> & { size?: string; theme?: string }
+type LookChanges = Partial<IconStyle> & { size?: string; spacing?: NonNullable<IconLook['spacing']>; theme?: string }
 
 /** Size, glass, tint, artwork and label colour of the desktop icons, and the icon theme. A change is sent once the
  * controls have been still for a moment, so dragging the strength slider doesn't restart Desktop Icons NG each step. */
@@ -44,6 +44,21 @@ function Look({ look, change }: { look: IconLook; change: (c: DesktopChange, don
       {look.size !== null && (
         <Group label="Size">
           <Segmented label="Icon size" value={draft.size ?? look.size} onChange={(size) => set({ size })} options={look.sizes.map((s) => ({ value: s, label: s.charAt(0).toUpperCase() + s.slice(1) }))} />
+        </Group>
+      )}
+      {look.spacing !== null && (
+        <Group label="Space between them">
+          <Segmented<NonNullable<IconLook['spacing']>>
+            label="Space between icons"
+            value={draft.spacing ?? look.spacing}
+            onChange={(spacing) => set({ spacing })}
+            options={[
+              { value: 'normal', label: 'Normal' },
+              { value: 'closer', label: 'Closer' },
+              { value: 'much-closer', label: 'Much closer' }
+            ]}
+          />
+          <p className="mt-1.5 text-[12px] text-text-3">Your icons keep their order; only the gaps change. They blink once while they move.</p>
         </Group>
       )}
       <Group label="Behind each icon">

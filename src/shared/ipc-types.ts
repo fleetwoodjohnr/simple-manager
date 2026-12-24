@@ -789,6 +789,8 @@ export interface IconLook {
   /** Desktop Icons NG's icon size; null when it isn't installed */
   size: string | null
   sizes: string[]
+  /** How close the icons are; null when Simple Manager's desktop parts, which do it, are off or Desktop Icons NG is missing */
+  spacing: 'normal' | 'closer' | 'much-closer' | null
   /** GNOME's icon theme, for every app */
   theme: string
   defaultTheme: string
