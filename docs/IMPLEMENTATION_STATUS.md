@@ -2,7 +2,7 @@
 
 The persistent checklist for the milestones in the plan. ✅ = built and verified by the tests named; 🟡 = built, not verified on that platform; ⬜ = not built yet. Nothing is ticked without a test or a recorded manual check.
 
-Last updated: 2026-12-15, version 0.8.0.
+Last updated: 2026-12-24, version 1.3.0.
 
 ## M0 — Foundation ✅
 
