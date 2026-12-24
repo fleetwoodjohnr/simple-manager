@@ -14,7 +14,9 @@ import {monitorForEntry} from './geometry.js';
 const Shader = fragmentEffect('DesktopStudioWallpaperMask',
     'uniform vec2 card_size; uniform float card_radius;', `
             vec2 half_size = card_size * 0.5;
-            vec2 p = cogl_tex_coord_in[0].xy * card_size - half_size;
+            // Clutter draws the actor into a texture 3 px larger: 2 more at the left and top, 1 at the right and bottom
+            // (clutter_actor_box_enlarge_for_effects). Without this the corners stuck out from under the border.
+            vec2 p = cogl_tex_coord_in[0].xy * (card_size + 3.0) - 2.0 - half_size;
             vec2 q = abs(p) - half_size + vec2(card_radius);
             float distance = length(max(q, vec2(0.0)))
                 + min(max(q.x, q.y), 0.0) - card_radius;
@@ -30,6 +32,12 @@ class RoundedMask extends Shader {
             [Math.min(radius, width / 2, height / 2)]);
     }
 });
+
+/**
+ * How much of the wallpaper's light is left behind glass. Under glass in a color of one's own (`tinted`, Simple Manager)
+ * it is less, so that the glass can be more see-through and its white text still readable: chromeLogic.js BEHIND.
+ */
+const glassBrightness = ({dark, tinted}) => tinted ? 0.6 : dark ? 0.82 : 1.0;
 
 /**
  * Paint only wallpaper into a bounded offscreen surface. BACKGROUND blur reads
@@ -56,7 +64,7 @@ class WallpaperGlass extends St.Widget {
         this.add_child(this._sample);
         this._blur = new Shell.BlurEffect({
             mode: Shell.BlurMode.ACTOR,
-            brightness: style.dark ? 0.82 : 1.0,
+            brightness: glassBrightness(style),
         });
         this._sample.add_effect_with_name('desktop-studio-wallpaper-blur', this._blur);
         this._mask = new RoundedMask();
@@ -171,9 +179,9 @@ class WallpaperGlass extends St.Widget {
     }
 
     /** Change brightness (dark style) or corner radius in place. */
-    setAppearance({dark, corner_radius: cornerRadius} = {}) {
+    setAppearance({dark, tinted, corner_radius: cornerRadius} = {}) {
         if (dark !== undefined)
-            this._blur.brightness = dark ? 0.82 : 1.0;
+            this._blur.brightness = glassBrightness({dark, tinted});
         if (cornerRadius !== undefined)
             this._cornerRadius = Math.max(0, cornerRadius);
         this._geometryKey = null;

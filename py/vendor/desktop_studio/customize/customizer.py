@@ -116,7 +116,7 @@ class Customizer:
                 problems.update({i: f"Could not save: {exc}" for i in desktop})
             else:
                 applied.update(desktop)
-                if any(BY_ID[i].backend == "gtkcss" for i in desktop):
+                if any(BY_ID[i].backend == "gtkcss" or i in ("look.color", "look.accent") for i in desktop):
                     try:
                         self._window_css(written)
                     except OSError as exc:

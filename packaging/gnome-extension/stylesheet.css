@@ -618,7 +618,7 @@ StButton.sm-isl-card:active { background-color: rgba(255,255,255,0.22); }
 .sm-isl-picture:hover { border-color: rgba(255,255,255,0.6); }
 .sm-isl-file { padding: 8px; }
 .sm-isl-meter { padding: 8px 10px; spacing: 2px; }
-.sm-isl-switch { background-color: rgba(255,255,255,0.11); border-radius: 16px; min-height: 56px; }
+.sm-isl-switch { background-color: rgba(255,255,255,0.11); border-radius: 16px; min-height: 84px; }
 .sm-isl-switch:hover { background-color: rgba(255,255,255,0.18); }
 .sm-isl-switch-start { border-radius: 16px 0 0 16px; }
 .sm-isl-switch-more { border-radius: 0 16px 16px 0; width: 32px; margin-left: 1px; }

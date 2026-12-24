@@ -658,6 +658,21 @@ export interface DesktopSettings {
   profiles: DesktopProfile[]
   /** A preset being tried, the seconds left before it is undone, and the settings it changed. */
   pending: { profile: string; seconds: number; changed: string[] } | null
+  look: DesktopLook
+}
+
+/** The modern look: one dock and an island in the person's own colors. */
+export interface DesktopLook {
+  sets: { id: string; name: string; color: string; accent: string }[]
+  on: boolean
+  /** #rrggbb, or empty where each part has its own */
+  color: string
+  accent: string
+  windows: boolean
+  /** The desktop from before it is saved and can be put back. */
+  before: boolean
+  /** Dash to Dock is there to hold the apps and the clock. */
+  dock: boolean
 }
 
 /** Which of the two runs widgets, tiling and effects. */
@@ -683,6 +698,8 @@ export type DesktopChange =
   | { op: 'reset'; section: string }
   | { op: 'preview'; profile: string }
   | { op: 'keep' }
+  | { op: 'look'; color: string; accent: string; wallpaper: boolean; windows: boolean }
+  | { op: 'look-undo' }
   | { op: 'revert' }
   | { op: 'save'; name: string }
   | { op: 'delete'; profile: string }
@@ -716,7 +733,8 @@ export type DesktopChange =
   | { op: 'widget-order'; id: string; where: 'front' | 'back' }
   | { op: 'widget-geometry'; changes: { id:string; before:WidgetRect; after:WidgetRect }[] }
 
-export type DesktopOutcome = { ok: true; problems: string[]; clashes?: string[] } | { ok: false; message: string }
+/** nextLogin: saved, but it shows only after logging out and back in. */
+export type DesktopOutcome = { ok: true; problems: string[]; clashes?: string[]; nextLogin?: true } | { ok: false; message: string }
 
 /** Fedora Firewall GUI and Desktop Studio, while anything of theirs is left on this computer (null otherwise). */
 /** A Flatpak runtime or extension no installed app uses. */
@@ -1544,6 +1562,11 @@ export interface SimpleManagerApi {
   /** Copies Simple Manager's own wallpaper to your backgrounds: light first, then dark. */
   desktopOwnWallpaper(): Promise<{ uri: string; label: string; thumbnail: string }[]>
   desktopPage(): Promise<DesktopPage>
+  /** Why logging out and back in is due after an update, or null */
+  desktopLoginDue(): Promise<string | null>
+  /** Opens GNOME's own dialog, which asks first */
+  desktopLogOut(): Promise<Checked<null>>
+  desktopWallpaperColors(): Promise<Checked<{ color: string; accent: string }>>
   desktopAdopt(on: boolean): Promise<DesktopOutcome>
   desktopChange(change: DesktopChange): Promise<DesktopOutcome>
   desktopShortcuts(): Promise<Checked<DesktopShortcuts>>

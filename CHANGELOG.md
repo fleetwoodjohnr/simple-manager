@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.3.0 — 2026-12-24
+
+One button for a whole modern desktop, in your colors. **Log out and back in after updating**: most of it is in Simple
+Manager's GNOME extension, which GNOME loads at login. Updating changes nothing on your desktop by itself.
+
+- **Modern look**, a card at the top of Desktop & Customization: pick Dusk, Ocean, Forest, Rose or Graphite, your own two
+  colors, or take them from your wallpaper, then press **Use this look**. **Put my old desktop back** returns everything
+  as it was, wallpaper included. Your desktop is saved before the first change.
+- **One dock with everything**: search, your apps, tray icons, Wi-Fi, sound and battery, and the clock. The top bar goes
+  away and your windows get its space. The menus are GNOME's own and open above the dock. The dock steps aside for a
+  maximized window; push the pointer against the bottom edge to bring it back. It needs Dash to Dock at the bottom of the
+  screen; without it the normal bar returns. The Applications and Places menus go away with the bar.
+- **Matching app icons**: a logo gets a rounded tile in its own color, an icon that already is a tile is sized to match.
+- **Clearer glass in one color** for the island, dock, menus, widgets and overview, with thin outline icons in the
+  island. Text stays readable on any color you pick. High contrast still gets solid surfaces.
+- **App windows in your colors**: Files, Settings and other GNOME apps, after you reopen them. Apps with their own design
+  and most Flatpak apps keep theirs.
+- **The hills wallpaper in your colors**, light and dark.
+- **Fixed: the app didn't say that you had to log out after an update.** Overview and Desktop & Customization now show it
+  with a **Log out…** button, one notification says it too, and a look chosen before that is kept for the next login
+  instead of going back after 20 seconds.
+- Fixed: the dock's corners didn't match its glass after some presets.
+- Fixed: while a song played, the island stayed as low as its Music tab when you picked another tab, so the lower part of
+  that tab was cut off.
+
 ## 1.2.0 — 2026-12-24
 
 The dynamic island. **Log out and back in after updating**: it is in Simple Manager's GNOME extension, which GNOME loads

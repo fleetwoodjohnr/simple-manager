@@ -20,6 +20,7 @@ from typing import Any
 
 SECTIONS = (
     ("profiles", "Profiles & Presets", "preferences-desktop-appearance-symbolic"),
+    ("look", "Colors & Glass", "preferences-color-symbolic"),
     ("windows", "Windows", "preferences-desktop-apps-symbolic"),
     ("animations", "Animations", "media-playback-start-symbolic"),
     ("tiling", "Tiling & Snapping", "view-dual-symbolic"),
@@ -44,6 +45,10 @@ SCREENSAVER = "org.gnome.desktop.screensaver"
 SESSION = "org.gnome.desktop.session"
 NOTIFY = "org.gnome.desktop.notifications"
 DOCK = "org.gnome.shell.extensions.dash-to-dock"
+
+# GNOME's own accent colors, as libadwaita draws them.
+GNOME_ACCENTS = {"blue": "#3584e4", "teal": "#2190a4", "green": "#3a944a", "yellow": "#c88800", "orange": "#ed5b00",
+                 "red": "#e62d42", "pink": "#d56199", "purple": "#9141ac", "slate": "#6f8396"}
 
 OPEN_STYLES = (("gnome", "GNOME default"), ("fade", "Fade"), ("scale", "Zoom"), ("slide", "Slide up"),
                ("pop", "Pop"), ("none", "None"))
@@ -112,6 +117,25 @@ def _s(*args, **kwargs) -> Setting:
 
 
 SETTINGS: tuple[Setting, ...] = (
+    # -- colors and glass (Simple Manager) ---------------------------------------
+    _s("look.color", "look", "Colors", "Glass color", "color", "",
+       description="Tints the island, dock, menus, widgets and app windows. It is darkened where text would be hard to "
+                   "read. By default, each part has its own"),
+    _s("look.accent", "look", "Colors", "Highlight color", "color", "",
+       description="Marks what is on and the app you are using. By default, your system's accent color"),
+    _s("look.system_accent", "look", "Colors", "Accent color in apps", "enum", "blue", backend="gsettings",
+       schema=INTERFACE, key="accent-color", description="GNOME's own setting: apps can only use one of these",
+       choices=tuple((c, c.capitalize()) for c in GNOME_ACCENTS)),
+    _s("look.glass_menus", "look", "Glass", "Glass menus", "bool", False,
+       description="The calendar, notifications and quick settings as see-through panels with larger buttons"),
+    _s("look.glass_widgets", "look", "Glass", "Widgets in the same colors", "bool", False,
+       description="All widgets use the glass and highlight colors, instead of a color each"),
+    _s("look.glass_overview", "look", "Glass", "Blurred wallpaper in the overview", "bool", False,
+       description="Behind your windows and apps when you press Super, instead of plain gray"),
+    _s("look.app_windows", "look", "App windows", "Color app windows too", "bool", False, backend="gtkcss",
+       description="Files, Settings and other new GNOME apps get the glass color. Open apps change when you start them "
+                   "again. Flatpaks and apps with their own design stay as they are"),
+
     # -- windows ---------------------------------------------------------------
     _s("windows.active_opacity", "windows", "Transparency", "Focused window", "float", 1.0,
        minimum=0.5, maximum=1.0, step=0.05, digits=2, description="1 is fully opaque"),
@@ -238,11 +262,6 @@ SETTINGS: tuple[Setting, ...] = (
     _s("top_bar.show_activities", "top_bar", "Contents", "Workspace indicator", "bool", True),
     _s("top_bar.now_playing", "top_bar", "Contents", "Show what is playing", "bool", False,
        description="The song and its cover, beside the clock while music plays"),
-    _s("look.glass_menus", "top_bar", "Menus", "Glass menus", "bool", False,
-       description="The calendar, notifications and quick settings as dark see-through panels with larger buttons"),
-    _s("look.accent", "top_bar", "Menus", "Highlight color", "color", "",
-       description="Marks what is on in glass menus and the app you are using in the glass dock. "
-                   "By default, your system's accent color"),
     _s("top_bar.clock_position", "top_bar", "Contents", "Clock position", "enum", "center",
        choices=(("center", "Center"), ("left", "Left"), ("right", "Right"))),
     _s("clock.format", "top_bar", "Clock", "Time format", "enum", "24h", backend="gsettings",
@@ -294,6 +313,13 @@ SETTINGS: tuple[Setting, ...] = (
     _s("look.glass_dock", "dock", "Look", "Glass dock", "bool", False,
        description="Floats a little above the edge with the wallpaper blurred behind it; a dot marks open apps, "
                    "a bar the one you are using (with the default marker)"),
+    _s("dock.status", "dock", "Contents", "Wi-Fi, battery and clock in the dock", "bool", False,
+       description="Everything from the top bar moves into the dock, with a search button, and the bar goes away. "
+                   "For a dock at the bottom that isn't stretched; otherwise the bar stays"),
+    _s("dock.tiles", "dock", "Look", "Matching icon tiles", "bool", False,
+       description="Every app keeps its own icon, on a rounded tile of the same size"),
+    _s("dock.apps_first", "dock", "Contents", "Show Apps button at the start", "bool", False, backend="gsettings",
+       schema=DOCK, key="show-apps-at-top"),
     _s("dock.shrink", "dock", "Look", "Compact", "bool", False, backend="gsettings", schema=DOCK,
        key="custom-theme-shrink"),
     _s("dock.indicator", "dock", "Look", "Running apps marker", "enum", "DEFAULT", backend="gsettings",

@@ -5,6 +5,7 @@ import { firewalldFinding, macFinding, nftFinding, secureBootFinding, zoneOpenin
 import { Btn, Card, PageHeader, StatusChip } from '../ui'
 import { go, useApp, updateSettings } from '../app/store'
 import { bytes, duration } from './format'
+import { LogOutBanner } from './ModernLook'
 
 const INSTALL_LABEL: Record<string, string> = {
   development: 'Development build',
@@ -146,6 +147,7 @@ export function Overview() {
         }
       />
 
+      <LogOutBanner />
       {!onboarded && (
         <Card className="mb-4 border-accent/40 bg-accent-soft">
           <div className="flex items-start justify-between gap-4">

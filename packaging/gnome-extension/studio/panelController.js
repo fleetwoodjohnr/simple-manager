@@ -11,7 +11,7 @@ import GObject from 'gi://GObject';
 import {InjectionManager} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 import {
-    SettleTimer, automaticForeground, barOverlap, barShouldShow, chromeStylesheet, edgeActivation, glassStylesheet,
+    SettleTimer, automaticForeground, barOverlap, barShouldShow, chromeStylesheet, edgeActivation, glassColor, glassOpacity, glassStylesheet, normalizeHex,
     panelTranslation, pointerAtEdge, pointerInPanelCorridor, resolveChrome,
     rectsIntersect, revealAllowed,
 } from './chromeLogic.js';
@@ -77,7 +77,7 @@ export class PanelController {
         // The floating ("island") bar, from desktop.json. It lives here, not in
         // a session module, because it changes the strut: tearing it down at
         // the lock screen would resize every window behind the shield.
-        this._extras = {floating: false, margin: 0, radius: 0};
+        this._extras = {floating: false, margin: 0, radius: 0, color: '', gone: false};
         this._tracking = null;
         this._state = PANEL_STATES.SHOWN;
         this._shown = true;
@@ -99,6 +99,7 @@ export class PanelController {
         this._pressure = null;
         this._pressureBarrier = null;
         this._pressureTriggerId = 0;
+        this.dockReveal = null; // set by topBar.js while the bar's buttons are in the dock
         this.lookChanged = null; // set by topBar.js: the dynamic island follows the bar's height and color
         // Counted for the smoke test, which asserts a window dragged across the
         // strip produces no show/hide churn.
@@ -155,13 +156,20 @@ export class PanelController {
     apply(configured, dark) {
         const chrome = resolveChrome(configured, dark);
         const top = chrome.top_bar;
+        if (this._extras.color) {
+            // One color for all glass (Simple Manager), instead of the bar's and the dock's own.
+            for (const [name, surface] of Object.entries({top_bar: chrome.top_bar, dock: chrome.dock})) {
+                const blurred = this._extras.blurred?.includes(name), background = glassColor(this._extras.color, surface.opacity, blurred);
+                Object.assign(surface, {background, opacity: glassOpacity(background, surface.opacity, blurred), foreground: '#ffffff'});
+            }
+        }
         this._chrome = chrome;
         this._configured = configured;
         this._dark = dark;
 
         const {glass} = this._extras;
         const css = chromeStylesheet(chrome) + this._extrasStyle(top.position) +
-            glassStylesheet({accent: this._extras.accent, ...glass, notch: this._extras.island}, chrome, Main.getStyleVariant?.() !== 'light');
+            glassStylesheet({accent: this._extras.accent, color: this._extras.color, gone: this._extras.gone, ...glass, notch: this._extras.island}, chrome, Main.getStyleVariant?.() !== 'light');
         if (css !== this._css) {
             this._css = css;
             this._writeStylesheet(css);
@@ -171,7 +179,7 @@ export class PanelController {
         const geometryKey = `${top.position}:${top.height}:${this._margin}`;
         const behaviorKey = JSON.stringify([
             top.visibility, top.reveal_method, top.sensitivity, top.hide_when,
-            top.reveal_in_fullscreen,
+            top.reveal_in_fullscreen, this._extras.gone,
         ]);
         const geometryChanged = geometryKey !== this._geometryKey;
         const behaviorChanged = behaviorKey !== this._behaviorKey;
@@ -194,13 +202,16 @@ export class PanelController {
     }
 
     /** Floating bar margin and corner radius; a no-op when unchanged. */
-    setExtras({floating = false, margin = 0, radius = 0, island = false, accent = '', glass = {}} = {}) {
+    setExtras({floating = false, margin = 0, radius = 0, island = false, accent = '', color = '', blurred = [], gone = false, glass = {}} = {}) {
         const extras = {
             floating: floating === true,
             margin: Number.isFinite(margin) ? Math.max(0, Math.min(24, Math.round(margin))) : 0,
             radius: Number.isFinite(radius) ? Math.max(0, Math.min(24, Math.round(radius))) : 0,
             island,
             accent,
+            color: normalizeHex(color, ''),
+            blurred, // which surfaces have blurred wallpaper behind them: 'top_bar', 'dock'
+            gone, // every button of the bar is in the dock: there is no bar (dockBar.js)
             glass, // the islands, menus and dock (Simple Manager): chromeLogic.js glassStylesheet
         };
         if (JSON.stringify(extras) === JSON.stringify(this._extras))
@@ -226,7 +237,7 @@ export class PanelController {
     /** What the dynamic island takes over from the bar: its height, color and opacity (Simple Manager). */
     get barLook() {
         const {height, background, opacity, position} = this._top;
-        return {barHeight: position === 'bottom' ? 36 : height, background: automaticForeground(background) === '#ffffff' ? background : '#15131f', opacity};
+        return {barHeight: position === 'bottom' ? 36 : height, background: automaticForeground(background) === '#ffffff' ? background : '#15131f', opacity, tinted: !!this._extras.color};
     }
 
     get extras() {
@@ -336,7 +347,7 @@ export class PanelController {
 
     /** Stock chrome in always-visible mode; an owned overlay otherwise. */
     _syncTracking() {
-        const tracking = this._top.visibility === 'always' ? 'stock' : 'overlay';
+        const tracking = this._top.visibility === 'always' && !this._extras.gone ? 'stock' : 'overlay';
         if (tracking === this._tracking)
             return;
         this._tracking = tracking;
@@ -382,6 +393,7 @@ export class PanelController {
         return {
             mode: this._forced ? 'always' : top.visibility,
             locked: this._locked,
+            gone: this._extras.gone === true,
             overview: Main.overview.visible || Main.overview.animationInProgress,
             fullscreen: !!this._monitor()?.inFullscreen,
             revealInFullscreen: top.reveal_in_fullscreen,
@@ -618,6 +630,10 @@ export class PanelController {
     }
 
     _revealForMenu() {
+        if (this._extras.gone) {
+            this.dockReveal?.();
+            return;
+        }
         if (this._locked || this._top.visibility === 'always' ||
             this._state === PANEL_STATES.SHOWN)
             return;
@@ -628,7 +644,7 @@ export class PanelController {
     }
 
     _menuStateChanged(menu, open) {
-        if (this._destroyed || this._locked)
+        if (this._destroyed || this._locked || this._extras.gone)
             return;
         if (open) {
             if (this._state !== PANEL_STATES.SHOWN) {

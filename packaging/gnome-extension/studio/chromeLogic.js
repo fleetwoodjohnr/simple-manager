@@ -55,14 +55,58 @@ function channel(value) {
     return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
 }
 
-export function automaticForeground(background) {
-    const value = normalizeHex(background, '#000000');
-    const luminance = 0.2126 * channel(parseInt(value.slice(1, 3), 16)) +
+/** A color's brightness as the eye sees it, 0 to 1 (WCAG). */
+export function luminance(color) {
+    const value = normalizeHex(color, '#000000');
+    return 0.2126 * channel(parseInt(value.slice(1, 3), 16)) +
         0.7152 * channel(parseInt(value.slice(3, 5), 16)) +
         0.0722 * channel(parseInt(value.slice(5, 7), 16));
-    const white = 1.05 / (luminance + 0.05);
-    const black = (luminance + 0.05) / 0.05;
-    return white >= black ? '#ffffff' : '#000000';
+}
+
+/** How well two colors can be told apart, 1 to 21 (WCAG); text needs 4.5. */
+export function contrast(a, b) {
+    const [low, high] = [luminance(a), luminance(b)].sort((x, y) => x - y);
+    return (high + 0.05) / (low + 0.05);
+}
+
+/** `a` with `part` (0 to 1) of `b` in it. */
+export function mixHex(a, b, part) {
+    const from = rgb(a), to = rgb(b);
+    return `#${from.map((c, i) => Math.round(c + (to[i] - c) * part).toString(16).padStart(2, '0')).join('')}`;
+}
+
+export function automaticForeground(background) {
+    return contrast('#ffffff', background) >= contrast('#000000', background) ? '#ffffff' : '#000000';
+}
+
+/** The brightest the wallpaper can be behind glass in a color of one's own: blurred, widgetBackground.js darkens it. */
+const BEHIND = '#999999';
+
+/**
+ * The glass color as it is used (Simple Manager). Any color can be picked, but white text on it, over the brightest
+ * wallpaper there is, has to stay readable: a color too light for that is darkened until it does.
+ */
+export function glassColor(color, opacity = 1, blurred = true) {
+    let c = normalizeHex(color, '#2a2344');
+    for (let i = 0; i < 40 && contrast('#ffffff', mixHex(blurred ? BEHIND : '#ffffff', c, opacity)) < 4.5; i++)
+        c = mixHex(c, '#000000', 0.08);
+    return c;
+}
+
+/** The least opacity that leaves text readable on this glass, for a color that can't be made dark enough. */
+export function glassOpacity(color, opacity, blurred = true) {
+    let o = opacity;
+    while (o < 1 && contrast('#ffffff', mixHex(blurred ? BEHIND : '#ffffff', color, o)) < 4.5)
+        o = Math.min(1, o + 0.02);
+    return o;
+}
+
+/** A highlight color that can be read as text on dark glass: lightened as far as it has to be. */
+export function readableAccent(accent, glass) {
+    let c = accent;
+    for (let i = 0; i < 40 && contrast(c, glass) < 4.5; i++)
+        c = mixHex(c, '#ffffff', 0.08);
+    return contrast(c, glass) < 4.5 ? '#ffffff' : c;
 }
 
 export function resolveChrome(configured, dark = false) {
@@ -192,17 +236,20 @@ export const ISLAND_END_RADIUS = 15;
  * Pure, like chromeStylesheet, which it follows in the same file. `dark` is the shell's own style: the theme keeps
  * its text colours, so the glass under them has to be dark or light to match. Focus rings are the theme's own.
  */
-export function glassStylesheet({island, notch, menus, dock, accent} = {}, chrome, dark = true) {
+export function glassStylesheet({island, notch, menus, dock, accent, color, gone, overview} = {}, chrome, dark = true) {
     const bar = chrome.top_bar;
     const strong = /^#[0-9a-f]{6}$/i.test(accent ?? '') ? accent : null;
     const on = strong ?? '-st-accent-color';
+    // As text it has to be readable on the glass; as a surface it brings its own text color.
+    const onGlass = strong ? readableAccent(strong, bar.background) : on;
+    const surface = color ? dark ? glassColor(color, 0.93) : mixHex(color, '#ffffff', 0.93) : dark ? '#181524' : '#f7f6fc';
     const onText = strong ? automaticForeground(strong) : '-st-accent-fg-color';
     const ink = dark ? '#ffffff' : '#1b1826';
     let css = '';
     if (notch) {
         // Inside the dynamic island (stylesheet.css has the rest): what is on, in the highlight color.
         css += `
-.sm-isl-accent { color: ${on}; }
+.sm-isl-accent { color: ${onGlass}; }
 .sm-isl-on, .sm-isl-choice:checked, .sm-isl-switch:checked { background-color: ${on}; color: ${onText}; }
 .sm-isl-switch:checked:hover { background-color: st-lighten(${on}, 6%); }
 .sm-isl-slider { -barlevel-active-background-color: ${on}; }
@@ -234,10 +281,10 @@ export function glassStylesheet({island, notch, menus, dock, accent} = {}, chrom
         const buttons = inMenus(['.icon-button', '.button', '.message-list-clear-button', '.calendar .pager-button']);
         css += `
 .popup-menu-content, .candidate-popup-content {
-    background-color: ${dark ? 'rgba(24,21,36,0.93)' : 'rgba(247,246,252,0.95)'}; border: 1px solid ${rgba(ink, 0.12)};
+    background-color: ${rgba(surface, dark ? 0.93 : 0.95)}; border: 1px solid ${rgba(ink, 0.12)};
     box-shadow: 0 3px 10px 0 rgba(0,0,0,0.28);
 }
-.notification-banner { background-color: ${dark ? 'rgba(24,21,36,0.95)' : 'rgba(247,246,252,0.96)'}; border: 1px solid ${rgba(ink, 0.12)}; border-radius: 22px; }
+.notification-banner { background-color: ${rgba(surface, dark ? 0.95 : 0.96)}; border: 1px solid ${rgba(ink, 0.12)}; border-radius: 22px; }
 .datemenu-popover, .quick-settings { border-radius: 28px; }
 .quick-settings { padding: 18px; }
 ${buttons()} { background-color: ${tile}; }
@@ -280,10 +327,47 @@ ${raised('.bottom', 12, 22)}
 ${raised('.bottom.shrink', 12, 15)}
 ${raised('.bottom.extended', 0, 10)}
 ${raised('.bottom.extended.shrink', 0, 3)}
-#dashtodockContainer #dash .dash-background { border: none; border-radius: 24px; box-shadow: inset 0 0 0 1px ${rgba(d.foreground, 0.14)} !important; }
-#dashtodockContainer.extended #dash .dash-background { border-radius: 0; }
+#dashtodockContainer #dash .dash-background { border: none; border-radius: 24px !important; box-shadow: inset 0 0 0 1px ${rgba(d.foreground, 0.14)} !important; }
+#dashtodockContainer.extended #dash .dash-background { border-radius: 0 !important; }
 #dashtodockContainer #dash .app-grid-running-dot { width: 5px; height: 5px; border-radius: 3px; background-color: ${rgba(d.foreground, 0.65)} !important; }
 #dashtodockContainer #dash .focused .app-grid-running-dot { width: 20px; background-color: ${on} !important; }
+`;
+    }
+    if (gone) {
+        // The bar's buttons in the dock (dockBar.js): one glass behind all of it, so the apps' own background goes.
+        const d = chrome.dock, soft = part => rgba(d.foreground, part);
+        css += `
+#smDockGlass { background-color: ${rgba(d.background, d.opacity)}; border-radius: 24px; box-shadow: inset 0 0 0 1px ${soft(0.14)}; }
+#dashtodockContainer.bottom #dash .dash-background { background-color: transparent !important; box-shadow: none !important; }
+.sm-dock-button { margin: 0 0 12px 12px; padding: 11px; border-radius: 14px; color: ${d.foreground}; }
+.sm-dock-button:hover, .sm-dock-button:focus { background-color: ${soft(0.12)}; }
+.sm-dock-button:active { background-color: ${soft(0.2)}; }
+.sm-dock-status { margin-bottom: 12px; padding-right: 10px; }
+.sm-dock-line { width: 1px; height: 30px; margin: 0 8px 0 4px; background-color: ${soft(0.22)}; }
+#smDockStatus .panel-button { -natural-hpadding: 10px; -minimum-hpadding: 6px; margin: 9px 0; border-radius: 14px; color: ${d.foreground}; font-weight: 600; background-color: transparent; transition-duration: 150ms; }
+#smDockStatus .panel-button:hover, #smDockStatus .panel-button:focus { background-color: ${soft(0.12)}; }
+#smDockStatus .panel-button:active, #smDockStatus .panel-button:checked { background-color: ${soft(0.2)}; }
+#smDockStatus .panel-button.screen-recording-indicator { background-color: #c01c28; color: #ffffff; }
+#smDockStatus .panel-button.screen-sharing-indicator { background-color: #e66100; color: #ffffff; }
+#smDockStatus .system-status-icon { icon-size: 1.15em; padding: 0 4px; margin: 0 3px; }
+#smDockStatus .panel-status-indicators-box { spacing: 5px; }
+#smDockStatus .panel-status-indicators-box > .system-status-icon { padding: 0; }
+#smDockStatus .privacy-indicator { color: #ff9a3d; }
+.sm-dock-menu { -boxpointer-gap: 13px; }
+.sm-dock-clock { spacing: 8px; }
+.sm-dock-time { font-size: 14px; font-weight: 700; font-feature-settings: "tnum"; }
+.sm-dock-date { font-size: 12px; font-weight: 500; color: ${soft(0.72)}; }
+.sm-dock-news { width: 6px; height: 6px; border-radius: 3px; background-color: ${onGlass}; }
+`;
+    }
+    if (gone && notch) // the island is where the search field was, now that no bar is above it
+        css += '\n.search-entry { margin-top: 46px; }\n';
+    if (overview) {
+        css += `
+.sm-overview-tint { background-color: ${rgba(color ? glassColor(color, 0.5) : '#15131f', 0.5)}; }
+.search-entry { background-color: rgba(255,255,255,0.13); border: 1px solid rgba(255,255,255,0.12); color: #ffffff; padding: 10px 14px; }
+.search-entry:hover, .search-entry:focus { background-color: rgba(255,255,255,0.19); }
+.search-section-content { background-color: rgba(255,255,255,0.09); border-radius: 22px; }
 `;
     }
     return css;
@@ -311,6 +395,8 @@ export function edgeActivation(sensitivity) {
  */
 export function barShouldShow(situation) {
     const s = situation ?? {};
+    if (s.gone && !s.locked) // its buttons are in the dock (Simple Manager)
+        return false;
     if (s.locked || s.overview || s.mode === 'always')
         return true;
     if (s.menuOpen || s.keyFocus)
@@ -327,7 +413,7 @@ export function barShouldShow(situation) {
 /** Whether reaching the edge may reveal a hidden bar at all. */
 export function revealAllowed(situation) {
     const s = situation ?? {};
-    return !s.locked && !s.overview && s.mode !== 'always' &&
+    return !s.locked && !s.gone && !s.overview && s.mode !== 'always' &&
         (!s.fullscreen || !!s.revealInFullscreen);
 }
 

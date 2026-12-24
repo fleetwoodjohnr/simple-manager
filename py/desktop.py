@@ -12,6 +12,8 @@ from gi.repository import Gio, GLib
 from desktop_studio.customize import BY_ID, SECTIONS, SETTINGS, Customizer, PreviewSession, Unavailable
 from desktop_studio.customize.profiles import PROFILE_IDS, ProfileStore
 
+import looks
+
 PREVIEW_SECONDS = 20
 # Window rules need their own editor; Desktop Studio still has it.
 SHOWN = [s for s in SETTINGS if s.kind != "list" or s.items == "string"]
@@ -25,6 +27,108 @@ def _get():
         customizer = Customizer()
         _objects.update(customizer=customizer, store=ProfileStore(), session=PreviewSession(customizer))
     return _objects["customizer"], _objects["store"], _objects["session"]
+
+
+# -- the modern look: the Island preset, the person's own colors, the wallpaper and the colors of app windows in one step
+
+OLD_DESKTOP = "My desktop before"
+
+
+def _before_path():
+    return os.path.join(os.path.dirname(_get()[1].directory), "before-look.json")
+
+
+def _read_before():
+    """What the look changed, as it was: {"values": {id: value}, "active": profile id}, or None without a look."""
+    from desktop_studio import config
+    data = config.read_json(_before_path())
+    return data if isinstance(data, dict) and isinstance(data.get("values"), dict) else None
+
+
+def _look_state(customizer):
+    values = customizer.values(["look.color", "look.accent", "look.app_windows", "top_bar.island", "dock.status"])
+    return {"sets": looks.SETS, "on": values["top_bar.island"] is True and values["dock.status"] is True,
+            "color": values["look.color"], "accent": values["look.accent"], "windows": values["look.app_windows"],
+            "before": _read_before() is not None, "dock": customizer.available(BY_ID["dock.position"])}
+
+
+def use_look(color, accent, wallpaper, windows):
+    """Everything at once, and kept: there is no countdown, because the old desktop is saved first and can be put back."""
+    from desktop_studio import config
+    customizer, store, session = _get()
+    _no_preview(session)
+    for c in (color, accent):
+        if not isinstance(c, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", c):
+            raise ValueError("Choose a color first.")
+    if not isinstance(wallpaper, bool) or not isinstance(windows, bool):
+        raise ValueError("Invalid look.")
+    color, accent = color.lower(), accent.lower()
+    # How windows snap and tile is about working, not looks: that stays as it is.
+    wanted = {k: v for k, v in store.target(store.get("preset-island"), customizer.default).items() if not k.startswith(("tiling.", "snap."))}
+    wanted.update({"look.color": color, "look.accent": accent, "look.system_accent": looks.system_accent(accent), "look.app_windows": windows})
+    if wallpaper:
+        light, dark = looks.wallpapers(color, os.path.join(GLib.get_user_data_dir(), "backgrounds"))
+        wanted.update({"wallpaper.light": light, "wallpaper.dark": dark, "wallpaper.options": "zoom", "wallpaper.slideshow": False})
+    wanted = {i: v for i, v in wanted.items() if customizer.available(BY_ID[i])}
+    saved = _read_before()
+    now = {i: customizer.get(i) for i in wanted}
+    if saved is None or not _look_state(customizer)["on"]:
+        # The look isn't on: this is the desktop to come back to.
+        old = next((p for p in store.all() if not p.builtin and p.name == OLD_DESKTOP), None)
+        current = customizer.values(_available(customizer, PROFILE_IDS))
+        store.save_values(old.id, current) if old else store.create(OLD_DESKTOP, current)
+        before = {"values": now, "active": store.active()}
+    else:
+        # Other colors for a look that is on: what is saved stays, and only what it lacks is added.
+        before = {**saved, "values": {**now, **saved["values"]}}
+    config.write_json(_before_path(), before)
+    try:
+        _, problems = session.apply(wanted)
+        customizer.gsettings.sync()
+        for key, value in wanted.items():
+            if customizer.get(key) != value:
+                problems.setdefault(key, "It did not take effect.")
+        if problems:
+            raise ValueError(" ".join(_problems(problems)))
+    except Exception as error:
+        failed = revert()
+        if failed:  # what is saved stays, for another try at putting it back
+            raise ValueError(f"{error} Could not restore: {' '.join(failed)}") from error
+        if saved is None:
+            os.unlink(_before_path())
+        else:
+            config.write_json(_before_path(), saved)
+        raise
+    session.keep()
+    store.set_active("")
+    return {}
+
+
+def undo_look():
+    customizer, store, session = _get()
+    _no_preview(session)
+    saved = _read_before()
+    if saved is None:
+        raise ValueError("There is no old desktop to put back.")
+    _applied, problems = customizer.set_many({i: v for i, v in saved["values"].items() if i in BY_ID and customizer.available(BY_ID[i])})
+    customizer.gsettings.sync()
+    if problems:
+        raise ValueError(" ".join(_problems(problems)))
+    active = saved.get("active")
+    store.set_active(active if isinstance(active, str) else "")
+    os.unlink(_before_path())
+    return {}
+
+
+def wallpaper_colors():
+    """Two colors that suit the wallpaper in use, for the pickers."""
+    customizer, _store, _session = _get()
+    dark = Gio.Settings.new("org.gnome.desktop.interface").get_string("color-scheme") == "prefer-dark"
+    uri = customizer.get("wallpaper.dark" if dark else "wallpaper.light")
+    path = Gio.File.new_for_uri(uri).get_path() if uri.startswith("file://") else uri
+    if not path or not os.path.isfile(path):
+        raise ValueError("Your wallpaper isn't a picture on this computer.")
+    return looks.from_picture(path)
 
 
 def _available(customizer, ids):
@@ -66,7 +170,7 @@ def state():
         pending = {"profile": _preview["profile"], "seconds": max(0, round(_preview["deadline"] - GLib.get_monotonic_time() / 1e6)),
                    "changed": _preview["changed"]}
     return {"sections": [{"id": i, "label": label} for i, label, _icon in SECTIONS if i in used],
-            "settings": settings, "profiles": profiles, "pending": pending}
+            "settings": settings, "profiles": profiles, "pending": pending, "look": _look_state(customizer)}
 
 
 def _no_preview(session):

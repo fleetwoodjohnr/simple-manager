@@ -5,5 +5,5 @@
   "shell-version": ["50", "51"],
   "url": "https://github.com/fleetwoodjohnr/simple-manager",
   "session-modes": ["user", "unlock-dialog"],
-  "version": 6
+  "version": 7
 }

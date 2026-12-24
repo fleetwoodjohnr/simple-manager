@@ -338,19 +338,21 @@ PRESET_CHECKS = r"""
     const s = global._sm, v = VALUES, out = [];
     const want = (what, got, wanted) => { if (JSON.stringify(got) !== JSON.stringify(wanted)) out.push(`${what}: ${JSON.stringify(got)}, wanted ${JSON.stringify(wanted)}`); };
     const close = (what, got, wanted) => { if (Math.abs(got - wanted) > 0.01) out.push(`${what}: ${got}, wanted ${wanted}`); };
-    // top bar
+    // top bar, whose buttons may be in the dock
+    const gone = v['dock.status'], bar = s.module('top-bar');
+    want('bar in the dock', !!bar?._dockBar?.active, gone);
     want('top bar height', Main.panel.height, v['chrome.top_bar.height']);
     want('Activities shown', Main.panel.statusArea.activities.container.visible, v['top_bar.show_activities']);
     const clock = Main.panel.statusArea.dateMenu.container.get_parent();
-    want('clock position', clock === Main.panel._leftBox ? 'left' : clock === Main.panel._rightBox ? 'right' : 'center', v['top_bar.clock_position']);
+    if (!gone) want('clock position', clock === Main.panel._leftBox ? 'left' : clock === Main.panel._rightBox ? 'right' : 'center', v['top_bar.clock_position']);
     const margin = v['top_bar.floating'] && !v['top_bar.island'] ? v['top_bar.margin'] : 0;
     want('top bar width (floating)', Main.panel.width, Main.layoutManager.primaryMonitor.width - 2 * margin);
-    want('top bar blur', [Main.panel, Main.panel._rightBox].some(a => s.module('top-bar')?._blurs.has(a)), v['top_bar.blur']);
+    want('top bar blur', [Main.panel, Main.panel._rightBox].some(a => s.module('top-bar')?._blurs.has(a)), v['top_bar.blur'] && !gone);
     want('dynamic island', !!s.module('top-bar')?.island, v['top_bar.island']);
-    want('see-through bar', Main.panel.get_theme_node().get_background_color().alpha === 0, v['top_bar.island']);
+    want('see-through bar', Main.panel.get_theme_node().get_background_color().alpha === 0, v['top_bar.island'] && !gone);
     // the dock's background: its color and opacity as set, unless Dash to Dock is told to choose
     const find = (a, c) => a.has_style_class_name?.(c) ? a : a.get_children().map(x => find(x, c)).find(x => x);
-    const back = find(Main.layoutManager.uiGroup.get_children().find(a => a.name === 'dashtodockContainer'), 'dash-background');
+    const back = bar?._dockBar?.background ?? find(Main.layoutManager.uiGroup.get_children().find(a => a.name === 'dashtodockContainer'), 'dash-background');
     if (v['dock.transparency'] === 'DEFAULT' && back.mapped) close('dock opacity', back.get_theme_node().get_background_color().alpha / 255, v['chrome.dock.opacity']);
     // animations and banners
     close('animation speed', 1 / St.Settings.get().slow_down_factor, v['animations.speed']);
@@ -536,8 +538,15 @@ def state():
 
 def still(what, check):
     """Waits until the island has come to rest as `check` wants it."""
+    last = []
+
+    def twice():
+        """Two equal readings: without animations a new place is set at once, but drawn only in the next frame."""
+        s = state()
+        last.append(s and s["box"])
+        return s and not s["moving"] and None not in s["box"] and last[-2:] == [s["box"]] * 2 and check(s) and s
     try:
-        return until(what, lambda: (s := state()) and not s["moving"] and None not in s["box"] and check(s) and s)
+        return until(what, twice)
     except AssertionError as error:
         fail(f"{error}; it is {state()}, the pointer at {ev('global.get_pointer().slice(0, 2)')}, on {ev('`${global.stage.get_actor_at_pos(1, ...global.get_pointer().slice(0, 2))}`')}")
 
@@ -548,6 +557,7 @@ def quiet():
 
 def begin_island():
     use("preset-island")
+    desktop.set_value("dock.status", False)
     desktop.set_value("chrome.top_bar.visibility", "always")
     desktop.set_value("dock.visibility", "always")  # nothing has to hide while it is looked at
     ev(f"global._sm.move({AWAY[0]}, {AWAY[1]})")
@@ -568,15 +578,17 @@ def island():
     time.sleep(1.5)
     before = until("Minimal's own dock", lambda: (b := ev(ISLAND))["dockRadius"] == 18 and b)
     use("preset-island")
+    desktop.set_value("dock.status", False)  # the bar stays behind the island here; dock_bar has it in the dock
     desktop.set_value("dock.visibility", "always")  # nothing has to hide while it is looked at
     # closed
     now = still("the island", lambda s: s["kind"] == "clock")
     x, y, w, h = now["box"]
     if y != 0 or abs(x + w / 2 - 640) > 1 or not 140 <= w <= 260 or not 28 <= h <= 44 or not now["glass"]:
         fail(f"the closed island: {now}")
-    whole = ev(ISLAND)
-    if whole["bar"] != 0 or whole["clock"] != 0 or whole["dockRadius"] != 24 or not 200 < whole["menuAlpha"] < 255:
-        fail(f"the bar, the clock, the dock and the menus: {whole}")
+    try:
+        until("the look", lambda: (w := ev(ISLAND))["bar"] == 0 and w["clock"] == 0 and w["dockRadius"] == 24 and 200 < w["menuAlpha"] < 255)
+    except AssertionError:
+        fail(f"the bar, the clock, the dock and the menus: {ev(ISLAND)}")
     ok(f"island: a notch at the screen's edge, {w}×{h}, with the time {now['time']}; the bar around it is see-through")
     shot("closed")
     clients.append(subprocess.Popen([sys.executable, "-I", "-c", PLAYER]))
@@ -595,6 +607,10 @@ def island():
     until("the song's place", lambda: ev("global._sm.module('top-bar').island._current._length") == 240)
     ok("island: shows the song; pointed at, it opens on the music tab")
     shot("tab-music")
+    # the song's tab is lower than the others: the island follows at once, so that nothing is cut off
+    for name, height in (("calendar", 326), ("music", 232)):
+        click(f"global._sm.module('top-bar').island.tabs.find(t => t.id === '{name}').button")
+        still(f"{name}, {height} high", lambda s, n=name, h=height: s["tab"] == n and s["shape"] == [660, h])
     ev("const t = global._sm.module('top-bar').island._current; t._seek(120); true")
     until("a jump in the song", lambda: ev("Math.round(global._sm.module('top-bar').island._current._position)") >= 120)
     click("global._sm.module('top-bar').island._current._play")
@@ -834,6 +850,174 @@ def island_drag():
     ok("island: a file dragged from a window lands on the shelf")
 
 
+DOCK = r"""
+(() => {
+    const p = Main.panel, area = p.statusArea, m = global._sm.module('top-bar'), d = m?._dockBar;
+    const box = a => { const [x, y] = a.get_transformed_position(); const [w, h] = a.get_transformed_size(); return [x, y, w, h].map(Math.round); };
+    const names = b => b.get_children().map(c => Object.entries(area).find(([, i]) => i.container === c)?.[0] ?? '?');
+    const home = area.dateMenu.container.get_parent(), menu = [area.quickSettings, area.dateMenu].find(i => i.menu.isOpen)?.menu;
+    const dock = Main.layoutManager.uiGroup.get_children().find(a => a.name === 'dashtodockContainer');
+    return {active: d?.active ?? false, bar: Main.layoutManager.panelBox.visible, right: names(p._rightBox), clockIn: home === p._centerBox ? 'bar' : home?.name ?? null,
+        clockSeen: area.dateMenu.container.mapped && area.dateMenu.container.opacity === 255, status: d?._status ? names(d._status).filter(n => n !== '?') : null,
+        glass: d?.background ? box(d.background) : null, blurs: [...(m?._blurs ?? [])].map(([a]) => a === d?.background), slide: dock?._slider?.slide_x ?? null,
+        tiles: dock?.dash._box.get_children().map(i => i.child?.icon?.icon?.name ?? i.child?.icon?._iconBin?.child?.style_class ?? '') ?? [],
+        menu: menu ? box(menu.box) : null, menuName: menu ? (menu === area.dateMenu.menu ? 'clock' : 'quick') : null, area: (a => [a.x, a.y, a.width, a.height])(Main.layoutManager.getWorkAreaForMonitor(0))};
+})()
+"""
+
+
+def dock(what, check):
+    try:
+        return until(what, lambda: (d := ev(DOCK)) and check(d) and d)
+    except AssertionError as error:
+        fail(f"{error}; it is {ev(DOCK)}")
+
+
+def begin_dock():
+    """The bar as it was, and whether the dock has all of it, or the bar has it back."""
+    use("preset-minimal")
+    desktop.set_value("chrome.top_bar.visibility", "always")
+    before = dock("the bar as GNOME has it", lambda d: d["bar"] and d["clockIn"] == "bar" and d["area"][1] > 0)
+
+    def moved(d):
+        return d["active"] and not d["bar"] and d["area"][1] == 0 and d["clockSeen"] and d["right"] == [] and \
+            d["status"] == [*before["right"], "dateMenu"] and d["blurs"].count(True) == 1
+
+    def home(d):
+        return not d["active"] and d["right"] == before["right"] and d["clockIn"] == "bar"
+    use("preset-island")
+    dock("the bar in the dock", lambda d: moved(d) and abs(d["glass"][0] + d["glass"][2] / 2 - 640) <= 2 and 60 <= d["glass"][3] <= 90)
+    return before, moved, home
+
+
+def dock_bar():
+    """The top bar's buttons in the dock: their menus, by pointer and keyboard, and a dock that hides."""
+    begin_dock()
+    ok("dock: the bar is gone and its space free; tray, quick settings and clock are in the dock, on one sheet of glass")
+    shot("dock")
+
+    # -- menus, by pointer and by keyboard
+    def menu(name):
+        d = dock(f"the {name} menu", lambda d: d["menuName"] == name)
+        time.sleep(0.6)
+        d = ev(DOCK)
+        top, bottom = d["menu"][1], d["menu"][1] + d["menu"][3]
+        if top < 0 or bottom > d["glass"][1] + 2 or d["menu"][0] + d["menu"][2] > 1280:
+            fail(f"the {name} menu isn't above the dock: {d}")
+    for name, button in (("quick", "quickSettings"), ("clock", "dateMenu")):
+        click(f"Main.panel.statusArea.{button}")
+        menu(name)
+        shot(f"dock-{name}")
+        tap(0xff1b)
+        dock("closed", lambda d: not d["menu"])
+
+    def combo(key):
+        ev(f"global._sm.key(0xffeb, true); global._sm.key({key}, true); global._sm.key({key}, false); global._sm.key(0xffeb, false); true")
+    for name, key in (("quick", 0x73), ("clock", 0x76)):
+        combo(key)
+        menu(name)
+        combo(key)
+        dock("closed", lambda d: not d["menu"])
+    ok("dock: quick settings and the calendar open above it, by click and with Super+S and Super+V")
+
+    # -- a maximized window has the whole screen
+    windows("Wide")
+    ev("global._sm.move(640, 300); global._sm.win('Wide').maximize(); true")
+    dock("the dock hidden", lambda d: d["slide"] == 0)
+    if settle("Wide") != [0, 0, 1280, 800]:
+        fail(f"the maximized window: {frame('Wide')}")
+    combo(0x73)
+    dock("the dock with the menu", lambda d: d["slide"] == 1 and d["menuName"] == "quick")
+    menu("quick")
+    combo(0x73)
+    dock("hidden again", lambda d: d["slide"] == 0 and not d["menu"])
+    ev("global._sm.win('Wide').unmaximize(); true")
+    dock("the dock back", lambda d: d["slide"] == 1)
+    ok("dock: hides behind a maximized window, which gets the whole screen; Super+S brings it with its menu")
+
+
+def dock_back():
+    """The bar's buttons go back whenever the dock can't hold them, without losing one."""
+    before, moved, home = begin_dock()
+    # -- Dash to Dock makes a new dock, moves it, goes away
+    desktop.set_value("dock.position", "LEFT")
+    dock("the bar again with a dock at the side", lambda d: home(d) and d["bar"] and d["area"][1] > 0)
+    desktop.set_value("dock.position", "BOTTOM")
+    dock("back in the dock", moved)
+    for extend in (True, False):
+        desktop.set_value("dock.extend", extend)
+        dock("a stretched dock" if extend else "back in the dock", home if extend else moved)
+    ev("Main.extensionManager.disableExtension('dash-to-dock@micxgx.gmail.com'); true")
+    dock("the bar again without Dash to Dock", lambda d: home(d) and d["bar"])
+    ev("Main.extensionManager.enableExtension('dash-to-dock@micxgx.gmail.com'); true")
+    dock("back in the new dock", moved)
+    ok("dock: at the side, stretched or without Dash to Dock, the normal bar is back with every button; then the dock has them again")
+
+    # -- the lock screen, a tray icon that comes later, high contrast, the light style
+    ev("Main.sessionMode.pushMode('unlock-dialog'); true")
+    dock("the bar on the lock screen", lambda d: d["bar"] and not d["active"] and "quickSettings" in d["right"])
+    ev("Main.sessionMode.popMode('unlock-dialog'); true")
+    dock("the dock after unlocking", moved)
+    ev("import('resource:///org/gnome/shell/ui/panelMenu.js').then(m => Main.panel.addToStatusArea('sm-test-tray', new m.Button(0, 'Test tray'))); true")
+    dock("a tray icon that comes later", lambda d: d["right"] == [] and "sm-test-tray" in d["status"])
+    ev("Main.panel.statusArea['sm-test-tray'].destroy(); true")
+    dock("without it", moved)
+    a11y = Gio.Settings.new("org.gnome.desktop.a11y.interface")
+    a11y.set_boolean("high-contrast", True)
+    Gio.Settings.sync()
+    dock("high contrast", lambda d: d["active"] and d["blurs"] == [])
+    shot("dock-high-contrast")
+    a11y.set_boolean("high-contrast", False)
+    Gio.Settings.new("org.gnome.desktop.interface").set_string("color-scheme", "prefer-light")
+    Gio.Settings.sync()
+    dock("the light style", moved)
+    shot("dock-light")
+    Gio.Settings.new("org.gnome.desktop.interface").set_string("color-scheme", "prefer-dark")
+    Gio.Settings.sync()
+    ok("dock: the lock screen has the normal bar; late tray icons, high contrast and the light style work")
+
+    # -- off again
+    use("preset-minimal")
+    desktop.set_value("chrome.top_bar.visibility", "always")
+    after = dock("everything as before", lambda d: home(d) and d["bar"] and d["area"] == before["area"])
+    if [after[k] for k in ("right", "clockSeen")] != [before[k] for k in ("right", "clockSeen")]:
+        fail(f"after: {after}, before: {before}")
+    ok("dock: switched off, the bar is as it was")
+
+
+def look():
+    """The one button: everything of the look at once, in colors of one's own, and the desktop from before exactly back."""
+    use("preset-minimal")
+    desktop.set_value("chrome.top_bar.visibility", "always")
+    background = Gio.Settings.new("org.gnome.desktop.background")
+    before = dock("the bar", lambda d: d["bar"] and not d["active"])
+    values = {s["id"]: s["value"] for s in desktop.state()["settings"]}
+    desktop.use_look("#12304d", "#5cc8ff", True, True)
+    dock("the dock has the bar", lambda d: d["active"] and not d["bar"])
+    if "simple-manager-hills-12304d" not in background.get_string("picture-uri-dark"):
+        fail(f"the wallpaper: {background.get_string('picture-uri-dark')}")
+    glass = until("the colors on every surface", lambda: ev("""(() => {
+        const color = a => a.get_theme_node().get_background_color().to_string().slice(0, 7), m = global._sm.module('top-bar');
+        const w = global._sm.studio()._widgets[0].widget;
+        const got = {dock: color(m._dockBar.background), widget: w._style.background, accent: w._style.accent, island: m.island._values.background,
+            overview: Main.layoutManager.overviewGroup.get_first_child()?.name, tinted: [...m._blurs.values()].every(b => b._tinted)};
+        return got.dock === '#12304d' && got.widget === '#12304d' && got.accent === '#5cc8ff' && got.island === '#12304d' && got.overview === 'smOverviewGlass' && got.tinted ? got : null;
+    })()"""))
+    shot("look-ocean")
+    # a picture is behind all of it, at the corners too: nothing of the blur outside the glass
+    desktop.use_look("#ffffff", "#000000", False, False)  # the worst choice there is: still dark enough for white text
+    until("a readable glass", lambda: ev("""(() => {
+        const c = global._sm.module('top-bar')._dockBar?.background?.get_theme_node().get_background_color();
+        return c && Math.max(c.red, c.green, c.blue) < 110;
+    })()"""))
+    desktop.undo_look()
+    after = dock("the bar again", lambda d: d["bar"] and not d["active"] and d["area"] == before["area"])
+    if after["right"] != before["right"] or {s["id"]: s["value"] for s in desktop.state()["settings"]} != values:
+        fail(f"after: {after}, before: {before}")
+    until("no blurred overview", lambda: not ev("Main.layoutManager.overviewGroup.get_children().some(a => a.name === 'smOverviewGlass')"))
+    ok(f"look: one button changes dock, island, widgets, overview, wallpaper and app colors ({glass['dock']}); another puts everything back")
+
+
 def terminal():
     """A Terminal card gets its window from Simple Manager's terminal_widget.py (Desktop Studio's program is gone)."""
     import widgets
@@ -851,7 +1035,7 @@ def terminal():
     ok("terminal card: its window from terminal_widget.py, out of the window list")
 
 
-STEPS = [start, snapping_alone, snapping_tiled, snapping_off, presets, island, island_tabs, island_settings, island_drag, terminal]
+STEPS = [start, snapping_alone, snapping_tiled, snapping_off, presets, island, island_tabs, island_settings, island_drag, dock_bar, dock_back, look, terminal]
 
 if __name__ == "__main__":
     try:

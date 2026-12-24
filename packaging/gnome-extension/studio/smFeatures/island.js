@@ -17,7 +17,7 @@ import {WallpaperGlass} from '../widgetBackground.js';
 import {isAppWindow} from '../windowInfo.js';
 import {createTabs} from './islandTabs.js';
 import {mediaSource, playing} from './nowPlaying.js';
-import {button, cover, hbox, icon, label, vbox} from './islandUi.js';
+import {button, clockTexts, cover, hbox, icon, label, vbox} from './islandUi.js';
 
 /** Room around the notch for its curved shoulders and its shadow. */
 const PAD = 36;
@@ -50,14 +50,17 @@ const NotchEffect = GObject.registerClass(class SimpleManagerIslandNotchEffect e
  * Banners stay GNOME's: their buttons, sounds, Do Not Disturb and timing work as always; the notch only grows behind them.
  */
 export class Island {
-    constructor() {
+    /** @param {boolean} overClock - the bar and its clock are behind the island; otherwise they are in the dock */
+    constructor(overClock = true) {
+        this.overClock = overClock;
         this._values = {};
         this._shape = {width: 150, height: 32, radius: 16, shoulder: SHOULDER};
         this._sources = new Map();
         this._isOpen = false;
         this._fresh = new Set();
         this._buildActors();
-        this._hideClock();
+        if (overClock)
+            this._hideClock();
 
         this._st = St.Settings.get();
         this._st.connectObject('notify::high-contrast', () => this._syncGlass(), this);
@@ -202,16 +205,17 @@ export class Island {
             this._glass = null;
         } else if (!solid && !this._glass) {
             try {
-                this._glass = new WallpaperGlass(this._canvas, {monitor: 0}, {blur_radius: 30, corner_radius: 0, dark: true});
+                this._glass = new WallpaperGlass(this._canvas, {monitor: 0}, {blur_radius: 30, corner_radius: 0, dark: true, tinted: this._values.tinted});
                 this._canvas.insert_child_at_index(this._glass, 0);
             } catch (error) {
                 logError(error, 'desktop-studio: blur unavailable');
             }
         }
-        const {background = '#15131f', opacity = 0.62} = this._values;
+        const {background = '#15131f', opacity = 0.62, tinted} = this._values;
+        this._glass?.setAppearance({dark: true, tinted});
         const [r, g, b] = [1, 3, 5].map(i => parseInt(background.slice(i, i + 2), 16));
         const at = extra => solid || !this._glass ? 1 : Math.min(0.96, opacity + extra);
-        this._tint.style = `background-gradient-direction: vertical; background-gradient-start: rgba(${r},${g},${b},${at(0.18)}); background-gradient-end: rgba(${r},${g},${b},${at(-0.04)});`;
+        this._tint.style = `background-gradient-direction: vertical; background-gradient-start: rgba(${r},${g},${b},${at(0.14)}); background-gradient-end: rgba(${r},${g},${b},${at(0)});`;
     }
 
     /** The bar keeps its clock, so Super+V still opens GNOME's calendar there; the island covers it. */
@@ -391,6 +395,8 @@ export class Island {
         }
         if (focus)
             (tab.entry ?? tab.button).grab_key_focus();
+        if (this._isOpen)
+            this._sync(); // the song's tab is lower than the others
     }
 
     /** Keeps it open while something outside belongs to it: files dragged over, a file dialog. */
@@ -445,10 +451,7 @@ export class Island {
     }
 
     _tick() {
-        const now = GLib.DateTime.new_now_local(), s = this._interface;
-        const seconds = s.get_boolean('clock-show-seconds') ? ':%S' : '';
-        this._time.text = now.format(s.get_string('clock-format') === '24h' ? `%H:%M${seconds}` : `%-I:%M${seconds} %p`);
-        this._dateText = now.format('%a %-d %b');
+        [this._time.text, this._dateText] = clockTexts(this._interface, '%a %-d %b');
         this._syncClosed();
         this._tabs?.forEach(tab => tab.minute?.());
     }

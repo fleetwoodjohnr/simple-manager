@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { launch, quit, stubSaveDialog, tempDir } from './helpers'
@@ -288,6 +288,96 @@ test('desktop: studio keeps edits local until reviewed and applied', async () =>
     if (shots) await page.screenshot({ path: path.join(shots, 'studio-island.png') })
     await button('Discard').click()
   } finally {
+    await quit(app)
+  }
+})
+
+/** What GNOME Shell answers about Simple Manager's extension, on the private bus: `gnome-extensions info` asks it. */
+const SHELL = `
+import sys
+from gi.repository import Gio, GLib
+xml = "<node><interface name='org.gnome.Shell.Extensions'><method name='GetExtensionInfo'><arg type='s' direction='in'/><arg type='a{sv}' direction='out'/></method></interface></node>"
+def call(_c, _s, _p, _i, _m, args, inv):
+    inv.return_value(GLib.Variant('(a{sv})', ({'uuid': GLib.Variant('s', args.unpack()[0]), 'name': GLib.Variant('s', 'Simple Manager'), 'path': GLib.Variant('s', '/x'),
+        'version': GLib.Variant('d', float(sys.argv[1])), 'state': GLib.Variant('d', 1.0), 'enabled': GLib.Variant('b', True)},)))
+def got(conn, _n):
+    conn.register_object('/org/gnome/Shell/Extensions', Gio.DBusNodeInfo.new_for_xml(xml).interfaces[0], call, None, None)
+Gio.bus_own_name(Gio.BusType.SESSION, 'org.gnome.Shell.Extensions', 0, got, lambda *_: print('ready', flush=True), None)
+GLib.MainLoop().run()
+`
+
+test('desktop: the modern look, with colors of one’s own, and back; the log-out notice after an update', async () => {
+  test.skip(!process.env.SM_PRIVATE_DESKTOP, 'changes GNOME settings: scripts/test-desktop-settings.sh runs it on a private session bus with a throwaway home')
+  const config = process.env.XDG_CONFIG_HOME!
+  const stored = () => JSON.parse(readFileSync(path.join(config, 'simple-manager-desktop', 'desktop.json'), 'utf8'))
+  const uuid = 'simple-manager@fleetwoodjohnr.github.io'
+  const version = JSON.parse(readFileSync('packaging/gnome-extension/metadata.json', 'utf8')).version as number
+  const shell = async (v: number) => {
+    const p = spawn('python3', ['-c', SHELL, String(v)], { stdio: ['ignore', 'pipe', 'inherit'] })
+    await new Promise((ready) => p.stdout.once('data', ready))
+    return p
+  }
+  execFileSync('gsettings', ['set', 'org.gnome.shell', 'enabled-extensions', `['${uuid}']`])
+  mkdirSync(path.join(config, 'simple-manager-shell'), { recursive: true })
+  writeFileSync(path.join(config, 'simple-manager-shell', 'desktop'), '')
+  let gnome = await shell(version - 1)
+  const { app, page } = await launch()
+  try {
+    // never the real dialog, whatever bus this runs on
+    await app.evaluate(({ ipcMain }) => {
+      const g = globalThis as { loggedOut?: number }
+      g.loggedOut = 0
+      ipcMain.removeHandler('desktop:log-out')
+      ipcMain.handle('desktop:log-out', () => (g.loggedOut!++, { ok: true, value: null }))
+    })
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1280, 860))
+    const banner = page.getByRole('region', { name: 'Log out to finish the update' })
+    await nav(page, 'Overview').click()
+    await expect(banner).toContainText('Log out and back in to finish the update', { timeout: 60_000 })
+    await nav(page, 'Desktop & Customization').click()
+    await banner.getByRole('button', { name: 'Log out…' }).click()
+    await expect.poll(() => app.evaluate(() => (globalThis as { loggedOut?: number }).loggedOut)).toBe(1)
+    const card = page.getByRole('region', { name: 'Modern look' })
+    const result = page.getByRole('status', { name: 'Result' })
+    await expect(card.getByRole('button', { name: 'Put my old desktop back' })).toHaveCount(0)
+    const before = stored()
+    // while a login is due a preset is kept, not tried for 20 seconds
+    await page.getByRole('region', { name: 'Presets and your profiles' }).getByRole('button', { name: 'Try Compact' }).click()
+    await expect(result).toHaveText('Saved. You’ll see it after you log out and back in.')
+    await expect(page.getByRole('group', { name: 'Preset being tried' })).toHaveCount(0)
+    const kept = stored()
+    expect(kept).not.toEqual(before)
+
+    gnome.kill()
+    gnome = await shell(version)
+    await nav(page, 'Overview').click()
+    await nav(page, 'Desktop & Customization').click()
+    await expect(card).toBeVisible()
+    await expect(banner).toHaveCount(0)
+    await card.getByRole('button', { name: 'Forest' }).click()
+    await expect(card.getByLabel('Glass color')).toHaveValue('#17372b')
+    if (shots) await page.screenshot({ path: path.join(shots, 'modern-look.png') })
+    const axe = await new AxeBuilder({ page }).include('[aria-label="Modern look"]').withTags(['wcag2a', 'wcag2aa', 'wcag22aa']).setLegacyMode().analyze()
+    expect(axe.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([])
+    await card.getByLabel('Highlight color').fill('#ffcc00')
+    await card.getByRole('button', { name: 'Use this look' }).click()
+    await expect(result).toContainText('Your new look is on.')
+    expect(stored().look).toMatchObject({ color: '#17372b', accent: '#ffcc00', app_windows: true })
+    expect(stored().dock.status).toBe(true)
+    const css = path.join(config, 'gtk-4.0', 'gtk.css')
+    expect(readFileSync(css, 'utf8')).toContain('--accent-bg-color: #ffcc00')
+    expect(readdirSync(path.join(process.env.XDG_DATA_HOME!, 'backgrounds'))).toContain('simple-manager-hills-17372b-dark.svg')
+    // the wallpaper's colors go into the pickers: these hills are green
+    await card.getByRole('button', { name: 'Take colors from my wallpaper' }).click()
+    await expect.poll(async () => { const c = await card.getByLabel('Glass color').inputValue(); return parseInt(c.slice(3, 5), 16) > parseInt(c.slice(1, 3), 16) && c !== '#17372b' }).toBe(true)
+    await card.getByRole('button', { name: 'Put my old desktop back' }).click()
+    await expect(result).toHaveText('Your old desktop is back.')
+    expect(stored()).toEqual(kept)
+    expect(existsSync(css) ? readFileSync(css, 'utf8') : '').not.toContain('--accent')
+    await expect(card.getByRole('button', { name: 'Use this look' })).toBeEnabled()
+  } finally {
+    gnome.kill()
+    rmSync(path.join(config, 'simple-manager-shell', 'desktop'), { force: true })
     await quit(app)
   }
 })

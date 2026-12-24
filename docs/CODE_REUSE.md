@@ -49,3 +49,5 @@ Runtime: `electron-updater` (MIT). Everything else is bundled at build time: Rea
 M8 (0.8.0) copied no code: the checkup, troubleshooting, backup status and automation modules are new, written for Simple Manager (they read the other modules and the system's own tools).
 
 The Island look and its dynamic island follow [PixelPerch](https://github.com/Rover1218/PixelPerch) (MIT), an app for Windows: a notch in dark glass that opens into tabs, one highlight color, and which tabs there are. It is written new for GNOME; no code, icons or pictures were taken from it; the wallpaper is drawn for Simple Manager.
+
+`packaging/gnome-extension/icons/` holds 44 outline icons from Microsoft's [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons) 1.1.348 (MIT, the license is beside them), renamed to GNOME's icon names, for the island and the dock. Pictures only; no dependency.

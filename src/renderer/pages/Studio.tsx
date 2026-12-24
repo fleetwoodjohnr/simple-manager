@@ -16,7 +16,8 @@ function Scene({ v, image, select }: { v: Values; image?: string; select: (secti
   const bottom = v['chrome.top_bar.position'] === 'bottom'
   const tile = v['tiling.enabled']
   const edge = (s: string) => (s === 'top' || s === 'bottom' || s === 'left' || s === 'right' ? s : 'bottom')
-  const panel = String(v['chrome.top_bar.background'] || '#171720')
+  const status = !!v['dock.status'] && dock === 'bottom'
+  const panel = String(v['look.color'] || v['chrome.top_bar.background'] || '#171720')
   const opacity = Number(v['chrome.top_bar.opacity'])
   const radius = Number(v['windows.corner_radius']) || 8
   const size = Number(v['dock.icon_size']) / 12
@@ -68,16 +69,16 @@ function Scene({ v, image, select }: { v: Values; image?: string; select: (secti
           left: floating ? Number(v['top_bar.margin']) / 9 + 'cqw' : 0,
           right: floating ? Number(v['top_bar.margin']) / 9 + 'cqw' : 0,
           height: Math.max(5, Number(v['chrome.top_bar.height']) / 6) + 'cqw',
-          ...(island ? {} : bar)
+          ...(island || status ? {} : bar)
         }}
       >
-        <span className={pill} style={island ? bar : undefined}>
+        <span className={cx(pill, status && 'invisible')} style={island ? bar : undefined}>
           <span className="h-1 w-4 rounded bg-current" />
           <span className="size-1 rounded-full bg-current" />
         </span>
         <span
           className={island ? 'absolute left-1/2 top-0 flex h-[115%] -translate-x-1/2 items-center gap-1 rounded-b-[2cqw] px-[3cqw] shadow-lg' : pill}
-          style={island ? { backgroundColor: 'color-mix(in srgb, #15131f 92%, transparent)' } : undefined}
+          style={island ? { backgroundColor: `color-mix(in srgb, ${v['look.color'] ? panel : '#15131f'} 92%, transparent)` } : undefined}
         >
           {!!v['top_bar.now_playing'] && (
             <>
@@ -86,7 +87,7 @@ function Scene({ v, image, select }: { v: Values; image?: string; select: (secti
           )}
           Mon 10∶24
         </span>
-        <span className={pill} style={island ? bar : undefined}>
+        <span className={cx(pill, status && 'invisible')} style={island ? bar : undefined}>
           <Wifi size="3cqw" />
           <BatteryFull size="3cqw" />
         </span>
@@ -142,7 +143,7 @@ function Scene({ v, image, select }: { v: Values; image?: string; select: (secti
         )}
         style={{
           [edge(dock)]: !vertical && bottom === (dock !== 'top') ? '15%' : '3%',
-          background: `color-mix(in srgb, ${String(v['chrome.dock.background'] || '#19172e')} ${Math.max(30, Number(v['chrome.dock.opacity']) * 100)}%, transparent)`,
+          background: `color-mix(in srgb, ${String(v['look.color'] || v['chrome.dock.background'] || '#19172e')} ${Math.max(30, Number(v['chrome.dock.opacity']) * 100)}%, transparent)`,
           backdropFilter: glass ? 'blur(6px)' : undefined
         }}
       >
@@ -156,6 +157,12 @@ function Scene({ v, image, select }: { v: Values; image?: string; select: (secti
             size={size + 'cqw'}
           />
         ))}
+        {status && (
+          <span className="flex items-center gap-[1cqw] border-l border-white/25 pl-[1.2cqw] text-[1.8cqw]">
+            <Wifi size="2.6cqw" />
+            <BatteryFull size="2.6cqw" /> 10∶24
+          </span>
+        )}
       </button>
     </div>
   )

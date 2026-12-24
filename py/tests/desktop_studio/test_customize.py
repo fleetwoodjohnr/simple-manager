@@ -118,7 +118,7 @@ class DesktopStoreTests(TemporaryDirectoryTest):
         self.assertEqual(data["windows"]["corner_radius"], 12)
         self.assertEqual(data["tiling"]["gaps_inner"], 8)
         self.assertEqual(data["windows"]["shadow"], "default")  # gtkcss settings travel too
-        self.assertNotIn("dock", data)  # GNOME settings do not
+        self.assertEqual(set(data["dock"]), {"status", "tiles"})  # Dash to Dock's own settings do not
         self.assertNotIn("chrome", data)
 
     def test_invalid_values_read_as_defaults(self):

@@ -5,6 +5,7 @@ import { Loader2, RefreshCw } from 'lucide-react'
 import type { DesktopChange, DesktopOutcome, DesktopOwner, DesktopPage as Data, DesktopSetting, DesktopSettings } from '../../shared/ipc-types'
 import { Btn, Card, Modal, PageHeader, StatusChip, cx, inputCls } from '../ui'
 import { Control } from './DesktopControl'
+import { LogOutBanner, ModernLook } from './ModernLook'
 import { Studio } from './Studio'
 import { ShortcutsPage } from './Shortcuts'
 import { WidgetsPage } from './Widgets'
@@ -38,7 +39,7 @@ export function DesktopPage() {
     try {
       const r = await action()
       const success = r.ok && !r.problems.length
-      const done = typeof then === 'function' ? then(r) : then
+      const done = r.ok && r.nextLogin ? 'Saved. You’ll see it after you log out and back in.' : typeof then === 'function' ? then(r) : then
       setResult(!r.ok ? { ok: false, text: r.message } : r.problems.length ? { ok: false, text: `Not changed: ${r.problems.join('; ')}` } : done ? { ok: true, text: done } : null)
       return success
     } catch (e) {
@@ -79,6 +80,8 @@ export function DesktopPage() {
           {result.text}
         </p>
       )}
+      <LogOutBanner />
+      {s && !s.pending && <ModernLook settings={s} owner={d?.owner ?? null} busy={busy} change={change} />}
       {s && !s.pending && <Studio settings={s} busy={busy} submit={change} open={id=>{setSection(id);setSearch('');document.getElementById('desktop-editors')?.scrollIntoView()}}/>}
       {d && <Owner owner={d.owner} busy={busy} adopt={(on) => run(() => window.simpleManager.desktopAdopt(on), on ? 'Simple Manager runs your desktop now.' : 'Given back.')} />}
       {d && !d.settings.ok && <p role="alert" className="mt-3 text-[13px]">{d.settings.message}</p>}
@@ -150,7 +153,6 @@ function Owner({ owner, busy, adopt }: { owner: DesktopOwner | null; busy: boole
     <Card title={title} actions={<StatusChip status={owner.running === 'none' ? 'unsupported' : 'healthy'} label={ours ? 'Simple Manager' : owner.running === 'studio' ? 'Desktop Studio' : 'Off'} />}>
       <p className="text-[13px] leading-relaxed text-text-2">{text}</p>
       {owner.waiting && !ours && <p className="mt-1 text-[13px] leading-relaxed text-text-2">{owner.waiting}</p>}
-      {owner.outdated && <p role="status" className="mt-1 text-[13px] leading-relaxed">{owner.outdated}</p>}
       <div className="mt-3 flex gap-2">
         {!ours && (
           <Btn onClick={() => setAsking(true)} disabled={busy || !!owner.waiting}>

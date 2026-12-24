@@ -22,7 +22,7 @@ import {
 import {
     ISLAND_DIR, STATE_DIR, addReminder, addTodo, completeReminder, loadReminders, loadTodos, readJson, removeTodo, updateTodo, writeJson,
 } from '../store.js';
-import {button, choices, cover, drawing, empty, entry, filling, hbox, icon, iconButton, label, scroll, thumbnail, vbox, wrapped} from './islandUi.js';
+import {button, choices, cover, drawing, empty, entry, filling, hbox, icon, iconButton, label, scroll, symbol, thumbnail, vbox, wrapped} from './islandUi.js';
 import {mediaSource} from './nowPlaying.js';
 
 const {CENTER, START, END} = Clutter.ActorAlign;
@@ -184,7 +184,7 @@ class Music extends Tab {
             this._coverUrl = trackCoverUrl;
             this._cover.show_cover(trackCoverUrl);
         }
-        this._playIcon.icon_name = status === 'Playing' ? 'media-playback-pause-symbolic' : 'media-playback-start-symbolic';
+        this._playIcon.gicon = symbol(status === 'Playing' ? 'media-playback-pause-symbolic' : 'media-playback-start-symbolic');
         this._previous.reactive = !!player.canGoPrevious;
         this._next.reactive = !!player.canGoNext;
         if (this._dotCount !== players.length) {
@@ -1427,7 +1427,7 @@ class Clipboard extends Tab {
                 this._render();
             }), new St.Widget({x_expand: true}), this.entry, button(this._pauseIcon, 'sm-isl-icon-button', () => {
                 this._paused = !this._paused;
-                this._pauseIcon.icon_name = this._paused ? 'media-playback-start-symbolic' : 'media-playback-pause-symbolic';
+                this._pauseIcon.gicon = symbol(this._paused ? 'media-playback-start-symbolic' : 'media-playback-pause-symbolic');
             }, 'Stop or go on remembering'), iconButton('Clear, except what is pinned', 'user-trash-symbolic', () => {
                 this._items = this._items.filter(i => i.pinned);
                 this._render();

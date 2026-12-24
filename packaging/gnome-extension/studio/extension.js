@@ -28,6 +28,7 @@ import {
 } from './geometry.js';
 import {avoidOverlap, displayPlacement} from './layoutLogic.js';
 import {CONFIG_PATH, STATE_DIR, isOwnWrite, readJson, resolvePaths, watchJson, writeJson} from './store.js';
+import {glassColor, readableAccent} from './chromeLogic.js';
 import {TerminalHost} from './terminalHost.js';
 import {systemIsDark} from './themeLogic.js';
 import {newsOptions, rectanglesOverlap, widgetLayer} from './widgetLogic.js';
@@ -195,6 +196,7 @@ export default class DesktopStudioExtension extends Extension {
         this._widgets = [];
         this._stateMonitors = new Map();
         this._configMonitor = null;
+        this._builtConfig = null;
         this._rebuildId = 0;
         this._saveId = 0;
         this._pendingGeometry = new Map();
@@ -291,7 +293,13 @@ export default class DesktopStudioExtension extends Extension {
         return [
             {name: 'notifications', groups: ['notifications'], create: () => new NotificationStyle()},
             {name: 'background', groups: ['wallpaper'], create: () => new BackgroundEffects()},
-            {name: 'top-bar', groups: ['top_bar', 'look', 'island'], create: () => new TopBarExtras(this._panelController)},
+            {name: 'top-bar', groups: ['top_bar', 'look', 'island', 'dock'], create: () => new TopBarExtras(this._panelController)},
+            {name: 'widget-look', groups: ['look'], create: () => new WidgetLook(look => {
+                this._widgetLook = look;
+                // The first time is before the widgets are built, the last is while they are taken away.
+                if (this._builtConfig && !this._disabling)
+                    this._editMode ? this._rebuildPending = true : this._scheduleRebuild();
+            })},
             {name: 'animations', groups: ['animations'], create: () => new WindowAnimations()},
             {name: 'window-effects', groups: ['windows', 'rules'], create: () => new WindowEffects()},
             {name: 'window-rules', groups: ['rules'], create: () => new WindowRules()},
@@ -328,7 +336,7 @@ export default class DesktopStudioExtension extends Extension {
         this._builtConfig = config;
         this._chromeFingerprint = chromeFingerprint(config);
         this._syncShellTheme(config);
-        const baseStyle = resolveStyle(config.style ?? {}, this._interfaceSettings);
+        const baseStyle = {...resolveStyle(config.style ?? {}, this._interfaceSettings), ...this._widgetLook};
 
         for (const entry of config.widgets ?? []) {
             if (entry.enabled === false)
@@ -920,6 +928,32 @@ export default class DesktopStudioExtension extends Extension {
         this._builtConfig = config;
         this._chromeFingerprint = chromeFingerprint(config);
         writeJson(CONFIG_PATH, config);
+    }
+}
+
+/** The desktop's glass and highlight colors on every widget (Simple Manager); null leaves widgets their own. */
+class WidgetLook {
+    constructor(changed) {
+        this._changed = changed;
+        this._key = 'null';
+    }
+
+    update({look}) {
+        const {glass_widgets: on, color, accent} = look, opacity = 0.45;
+        const values = on === true ? {
+            ...DARK_GLASS, tinted: true, opacity, background: glassColor(color || '#2a2344', opacity), corner_radius: 24,
+            ...accent ? {accent: readableAccent(accent, '#2a2838'), colorful_accents: false} : {},
+        } : null;
+        const key = JSON.stringify(values);
+        if (key === this._key)
+            return;
+        this._key = key;
+        this._changed(values);
+    }
+
+    destroy() {
+        if (this._key !== 'null')
+            this._changed(null);
     }
 }
 

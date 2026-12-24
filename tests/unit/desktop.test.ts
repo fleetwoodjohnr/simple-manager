@@ -2,7 +2,8 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { adopt, DESKTOP_STUDIO, toCall, toOwner } from '../../src/main/desktop'
+import metadata from '../../packaging/gnome-extension/metadata.json'
+import { adopt, changeFromPage, DESKTOP_STUDIO, loginNotice, toCall, toOwner } from '../../src/main/desktop'
 import { EXTENSION, formatStrv, parseStrv, shellFlag } from '../../src/main/shell-extension'
 
 // GNOME's lists and the running shell, in memory
@@ -16,7 +17,8 @@ vi.mock('../../src/main/exec', () => ({
   }
 }))
 vi.mock('../../src/main/platform/detect', () => ({ detect: async () => ({ os: { family: 'linux' }, desktop: { environment: 'GNOME' } }) }))
-vi.mock('../../src/main/sidecar', () => ({ call: async () => null }))
+const asked = vi.hoisted(() => [] as [string, unknown][])
+vi.mock('../../src/main/sidecar', () => ({ call: async (method: string, params: unknown) => (asked.push([method, params]), null) }))
 vi.mock('../../src/main/activity', () => ({ record: () => {} }))
 
 const base = { info: 'Name: Simple Manager\n  Version: 2\n  State: ACTIVE\n', enabled: [EXTENSION], disabled: [] as string[], allOff: false, studio: true, asked: true }
@@ -40,7 +42,9 @@ describe('who runs the desktop', () => {
 
   it('asks for a new login while GNOME runs the extension from before this update', () => {
     expect(toOwner(base)).toMatchObject({ running: 'manager', waiting: null, outdated: expect.stringMatching(/Log out and back in/) })
-    expect(toOwner({ ...base, info: 'Version: 4\nState: ACTIVE' }).outdated).toBeNull()
+    for (let v = 2; v < metadata.version; v++) expect(toOwner({ ...base, info: `Version: ${v}\nState: ACTIVE` }).outdated).toMatch(/Log out/)
+    expect(toOwner({ ...base, info: `Version: ${metadata.version}\nState: ACTIVE` }).outdated).toBeNull()
+    expect(toOwner({ ...base, enabled: [] }).outdated).toBeNull() // switched off: nothing is waiting
     expect(toOwner({ ...base, info: 'Version: 1\nState: ACTIVE' }).outdated).toBeNull() // waiting says it
   })
 })
@@ -50,6 +54,12 @@ describe('requests from the page', () => {
     expect(toCall({ op: 'set', id: 'tiling.enabled', value: true })?.[0]).toBe('desktop.set')
     expect(toCall({ op: 'preview', profile: 'preset-minimal' })).toEqual(['desktop.preview', { profile: 'preset-minimal' }, null])
     for (const bad of [null, {}, { op: 'prepare' }, { op: 'set', id: 'x', value: { a: 1 } }, { op: 'set', id: 'x', value: NaN }, { op: 'save', name: 'x'.repeat(81) }]) expect(toCall(bad)).toBeNull()
+  })
+
+  it('passes a look with two real colors only', () => {
+    const look = { op: 'look', color: '#2A2344', accent: '#2ce5ee', wallpaper: true, windows: false }
+    expect(toCall(look)?.slice(0, 2)).toEqual(['desktop.look', { color: '#2A2344', accent: '#2ce5ee', wallpaper: true, windows: false }])
+    for (const bad of [{ color: 'red' }, { accent: '#2ce5ee;' }, { wallpaper: 1 }, { windows: undefined }]) expect(toCall({ ...look, ...bad })).toBeNull()
   })
 
   it('passes an icon look of known fields and plain values only', () => {
@@ -102,6 +112,27 @@ describe.skipIf(process.platform === 'win32')('handing the desktop over and back
     await adopt(false)
     expect(enabled()).toEqual(['other@x'])
     expect(existsSync(shellFlag('no-shield'))).toBe(false)
+  })
+
+  it('keeps a look at once while a login is due, and tells once for each update', async () => {
+    gnome.info = `Version: ${metadata.version}\nState: ACTIVE`
+    asked.length = 0
+    expect(await changeFromPage({ op: 'preview', profile: 'preset-island' })).toEqual({ ok: true, problems: [] })
+    expect(asked.map(([m]) => m)).toEqual(['desktop.preview'])
+    const told: string[] = []
+    const file = path.join(dir, 'state', 'login-notice')
+    await loginNotice(file, (t) => told.push(t))
+    expect(told).toEqual([])
+
+    gnome.info = `Version: ${metadata.version - 1}\nState: ACTIVE`
+    asked.length = 0
+    expect(await changeFromPage({ op: 'preview', profile: 'preset-island' })).toEqual({ ok: true, problems: [], nextLogin: true })
+    expect(await changeFromPage({ op: 'draft', mode: 'try', changes: [{ id: 'a', before: 1, value: 2 }] })).toMatchObject({ nextLogin: true })
+    expect(await changeFromPage({ op: 'set', id: 'windows.corner_radius', value: 3 })).toEqual({ ok: true, problems: [] })
+    expect(asked.map(([m, p]) => `${m} ${(p as { mode?: string }).mode ?? ''}`.trim())).toEqual(['desktop.preview', 'desktop.keep', 'desktop.draft apply', 'desktop.set'])
+    await loginNotice(file, (t) => told.push(t))
+    await loginNotice(file, (t) => told.push(t))
+    expect(told).toHaveLength(1)
   })
 
   it('changes nothing while GNOME still runs the old extension', async () => {

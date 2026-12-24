@@ -12,7 +12,8 @@ from __future__ import annotations
 from .registry import BY_ID, SETTINGS
 
 _EXTRA = ("animations.enabled", "snap.edge_tiling", "dock.position", "dock.visibility", "dock.extend",
-          "dock.length", "dock.transparency", "dock.shrink", "dock.indicator", "dock.intellihide_mode")
+          "dock.length", "dock.transparency", "dock.shrink", "dock.indicator", "dock.intellihide_mode",
+          "dock.status", "dock.tiles", "dock.apps_first")
 _GROUPS = ("windows", "animations", "tiling", "snap", "top_bar", "chrome", "look", "notifications")
 _NOT_LOOK = {"windows.exclude", "top_bar.battery_percentage", "notifications.banners",
              "snap.gnome_edge_before"}
@@ -29,14 +30,15 @@ MANAGED = tuple(
 # leaves the background at its default, which is that color and opacity.
 PRESETS = (
     {"id": "island", "name": "Island", "icon": "view-continuous-symbolic",
-     "description": "A dynamic island at the top: point at it for music, search, calendar, files and quick controls. "
-                    "With a glass dock and dark glass menus in one highlight color.",
+     "description": "A dynamic island at the top instead of a bar: point at it for music, search, calendar, files and "
+                    "quick controls. One glass dock holds your apps, Wi-Fi, battery and the clock.",
      "values": {"top_bar.island": True, "top_bar.show_activities": False,
                 "top_bar.blur": True, "top_bar.now_playing": True, "chrome.top_bar.height": 36,
-                "chrome.top_bar.background": "#15131f", "chrome.top_bar.opacity": 0.62,
-                "look.glass_menus": True, "look.glass_dock": True, "look.accent": "#2ce5ee",
-                "dock.position": "BOTTOM", "dock.visibility": "intelligent",
-                "chrome.dock.background": "#15131f", "chrome.dock.opacity": 0.62,
+                "chrome.top_bar.opacity": 0.45, "chrome.dock.opacity": 0.45,
+                "look.color": "#2a2344", "look.accent": "#2ce5ee", "look.glass_menus": True, "look.glass_dock": True,
+                "look.glass_widgets": True, "look.glass_overview": True,
+                "dock.position": "BOTTOM", "dock.visibility": "intelligent", "dock.intellihide_mode": "MAXIMIZED_WINDOWS",
+                "dock.status": True, "dock.tiles": True, "dock.apps_first": True, "dock.shrink": True,
                 "snap.quarters": True, "snap.gaps": 8, "windows.shadow": "strong",
                 "animations.window_open": "scale", "animations.window_close": "fade",
                 "animations.duration": 200, "notifications.position": "center"}},

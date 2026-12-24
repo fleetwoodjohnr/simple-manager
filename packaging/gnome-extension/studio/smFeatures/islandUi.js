@@ -30,9 +30,27 @@ export function wrapped(text, style_class = '', params = {}) {
     return l;
 }
 
+const drawn = Gio.File.new_for_uri(import.meta.url).resolve_relative_path('../../../icons');
+const symbols = new Map();
+
+/** The picture for one of GNOME's icon names: from this extension's own thin set if it has it (icons/), else the theme's. */
+export function symbol(name) {
+    if (!symbols.has(name)) {
+        const file = drawn.get_child(`${name}.svg`);
+        symbols.set(name, file.query_exists(null) ? new Gio.FileIcon({file}) : new Gio.ThemedIcon({name}));
+    }
+    return symbols.get(name);
+}
+
 export const icon = (what, icon_size, style_class = '') => new St.Icon({
-    ...(typeof what === 'string' ? {icon_name: what} : {gicon: what}), icon_size, style_class, y_align: CENTER, x_align: CENTER,
+    gicon: typeof what === 'string' ? symbol(what) : what, icon_size, style_class, y_align: CENTER, x_align: CENTER,
 });
+
+/** The time and the date as texts, the time as GNOME's clock settings want it. `settings`: org.gnome.desktop.interface */
+export function clockTexts(settings, date) {
+    const now = GLib.DateTime.new_now_local(), seconds = settings.get_boolean('clock-show-seconds') ? ':%S' : '';
+    return [now.format(settings.get_string('clock-format') === '24h' ? `%H:%M${seconds}` : `%-I:%M${seconds} %p`), now.format(date)];
+}
 
 /** `what`: an actor, or the button's text. `name` is read out, and needed where there is no text. */
 export function button(what, style_class, act, name = null, params = {}) {

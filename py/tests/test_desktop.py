@@ -89,6 +89,58 @@ class DesktopTests(unittest.TestCase):
         self.assertEqual(self.value(radius["id"]), 18)
         self.assertIsNone(self.ask("state")["result"]["pending"])
 
+    def everything(self):
+        """Every value there is, and the files the look writes to, to compare before and after."""
+        files = {}
+        for path in ("config/gtk-3.0/gtk.css", "config/gtk-4.0/gtk.css"):
+            try:
+                with open(f"{self.home}/{path}") as handle:
+                    files[path] = handle.read()
+            except FileNotFoundError:
+                files[path] = None
+        return {s["id"]: s["value"] for s in self.ask("state")["result"]["settings"]}, files
+
+    def test_the_modern_look_and_the_way_back(self):
+        css = self.home + "/config/gtk-4.0/gtk.css"
+        os.makedirs(os.path.dirname(css))
+        with open(css, "w") as handle:
+            handle.write("/* mine */\nwindow { color: red; }\n")
+        for key, value in (("windows.corner_radius", 7), ("snap.gaps", 4), ("look.accent", "#112233"), ("wallpaper.blur", 12)):
+            self.assertNotIn("error", self.ask("set", id=key, value=value))
+        self.ask("save", name="Mine")
+        before = self.everything()
+        look = dict(color="#12304D", accent="#5cc8ff", wallpaper=True, windows=True)
+        for bad in (dict(look, color="blue"), dict(look, accent="#5cc8ff; }"), dict(look, windows="yes")):
+            self.assertIn("error", self.ask("look", **bad))
+        self.assertEqual(self.everything(), before)
+        self.assertIn("error", self.ask("look.undo"))
+
+        self.assertNotIn("error", self.ask("look", **look))
+        now, files = self.everything()
+        self.assertEqual((now["look.color"], now["look.accent"], now["look.system_accent"]), ("#12304d", "#5cc8ff", "teal"))
+        self.assertTrue(now["top_bar.island"] and now["dock.status"] and now["dock.tiles"] and now["look.glass_overview"])
+        self.assertEqual(now["snap.gaps"], 4, "how windows snap is not the look's business")
+        self.assertTrue(files["config/gtk-4.0/gtk.css"].startswith("/* mine */\nwindow { color: red; }\n"))
+        self.assertIn("--accent-bg-color: #5cc8ff", files["config/gtk-4.0/gtk.css"])
+        self.assertNotIn("--accent", files["config/gtk-3.0/gtk.css"])
+        hills = self.home + "/data/backgrounds/simple-manager-hills-12304d-dark.svg"
+        self.assertTrue(os.path.exists(hills))
+        state = self.ask("state")["result"]
+        self.assertEqual((state["look"]["on"], state["look"]["before"], state["pending"]), (True, True, None))
+        self.assertIn("My desktop before", [p["name"] for p in state["profiles"]])
+        # other colors, twice: what was saved is still the desktop from before the look
+        self.assertNotIn("error", self.ask("look", **dict(look, color="#45203a", wallpaper=False)))
+        self.assertNotIn("error", self.ask("look", **dict(look, color="#26282e", windows=False)))
+        self.assertNotIn("--accent", self.everything()[1]["config/gtk-4.0/gtk.css"])
+        self.assertEqual([p["name"] for p in self.ask("state")["result"]["profiles"]].count("My desktop before"), 1)
+
+        self.assertNotIn("error", self.ask("look.undo"))
+        self.assertEqual(self.everything(), before)
+        state = self.ask("state")["result"]
+        self.assertEqual([p["name"] for p in state["profiles"] if p["active"]], ["Mine"])
+        self.assertEqual((state["look"]["on"], state["look"]["before"]), (False, False))
+        self.assertIn("error", self.ask("look.undo"))
+
     def test_refusals(self):
         self.assertEqual(self.ask("set", id="nope", value=1)["error"]["code"], "refused")
         self.assertIn("on or off", self.ask("set", id="tiling.enabled", value="yes")["error"]["message"])

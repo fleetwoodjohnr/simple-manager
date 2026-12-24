@@ -198,9 +198,12 @@ function registerIpc() {
     }))
   })
   handle('desktop:page', () => desktop.page())
+  handle('desktop:login-due', () => desktop.loginDue())
+  handle('desktop:log-out', () => desktop.logOut())
+  handle('desktop:wallpaper-colors', () => desktop.wallpaperColors())
   handle('desktop:adopt', (_e, on: unknown) => desktop.adopt(on))
   handle('desktop:change', async (_e, c: unknown) => {
-    const r = await desktop.change(c)
+    const r = await desktop.changeFromPage(c)
     // a deleted profile's daily switch goes with it
     const p = (c as { op?: unknown; profile?: unknown } | null)?.profile
     if (r.ok && (c as { op?: unknown }).op === 'delete' && typeof p === 'string' && (await automation.profileSchedules())[p]) await automation.setProfileSchedule(p, null).catch(() => undefined)
@@ -475,6 +478,7 @@ if (task) {
     buildMenu()
     createWindow(await store.getSettings())
     autoupdate.start(() => mainWindow)
+    void desktop.loginNotice(path.join(app.getPath('userData'), 'login-notice'), (text) => autoupdate.notify(() => mainWindow, 'Log out to finish updating Simple Manager', text)).catch(() => undefined)
     void automation.repoint().catch(() => undefined)
     void changes.revertLeftOver().catch(() => undefined)
     scheduleUpdateCheck(() => mainWindow)

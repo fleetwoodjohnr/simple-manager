@@ -18,7 +18,7 @@ async function metered(): Promise<boolean | null> {
   return call<{ metered: boolean | null }>('system.metered', {}, 10_000).then((r) => r.metered, () => null)
 }
 
-function notify(win: () => BrowserWindow | null, title: string, body: string): void {
+export function notify(win: () => BrowserWindow | null, title: string, body: string): void {
   if (!Notification.isSupported()) return
   const n = new Notification({ title, body })
   n.on('click', () => {

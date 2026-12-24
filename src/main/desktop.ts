@@ -7,6 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { Checked, DesktopIcons, DesktopOutcome, IconLook, DesktopOwner, DesktopPage, DesktopRules, DesktopSettings, DesktopShortcuts, DesktopWidgets, PlaceResult } from '../shared/ipc-types'
 import { net } from 'electron'
+import metadata from '../../packaging/gnome-extension/metadata.json'
 import * as activity from './activity'
 import { runTool } from './exec'
 import { detect } from './platform/detect'
@@ -16,9 +17,9 @@ import { EXTENSION, extensionInstalled, formatStrv, parseStrv, shellFlag, shellS
 export const DESKTOP_STUDIO = 'desktop-studio@jrf.local'
 /** The first version of our extension that has the desktop parts. */
 const WITH_DESKTOP = 2
-/** The version this build installs (packaging/gnome-extension/metadata.json). GNOME keeps running the one it loaded at
- * login, so an older one running means a login is due. */
-const CURRENT = 4
+/** The version this build installs, read when it is built, so it can't fall behind. GNOME keeps running the one it loaded
+ * at login, so an older one running means a login is due. */
+const CURRENT = metadata.version
 
 const dataDirs = () => [process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local/share'), ...(process.env.XDG_DATA_DIRS || '/usr/local/share:/usr/share').split(':')].filter(Boolean)
 const studioInstalled = () => dataDirs().some((d) => existsSync(path.join(d, 'gnome-shell', 'extensions', DESKTOP_STUDIO, 'metadata.json')))
@@ -39,8 +40,8 @@ export function toOwner(s: { info: string | null; enabled: string[]; disabled: s
           : null
   const running = studioOn ? 'studio' : s.asked && on(EXTENSION) && !waiting ? 'manager' : 'none'
   const outdated =
-    version >= WITH_DESKTOP && version < CURRENT
-      ? 'Log out and back in to finish the update: until then GNOME runs the previous version of Simple Manager’s extension, and window snapping works the old way.'
+    version >= WITH_DESKTOP && version < CURRENT && on(EXTENSION)
+      ? 'Log out and back in to finish the update. GNOME still runs the previous version of Simple Manager’s desktop parts, so new looks and settings are saved but don’t show until then.'
       : null
   return { running, adopted: s.asked, studioInstalled: s.studio, waiting, outdated }
 }
@@ -62,6 +63,27 @@ async function owner(): Promise<DesktopOwner | null> {
     studio: studioInstalled(),
     asked: existsSync(shellFlag('desktop'))
   })
+}
+
+/** Why a new login is due, in words, or null. */
+export async function loginDue(): Promise<string | null> {
+  if ((await supported()) !== null) return null
+  return (await owner())?.outdated ?? null
+}
+
+/** GNOME's own dialog, which asks before it logs anyone out. */
+export async function logOut(): Promise<Checked<null>> {
+  const r = await runTool('gnome-session-quit', ['--logout'], { timeoutMs: 10_000 })
+  return r?.code === 0 ? { ok: true, value: null } : { ok: false, message: 'GNOME didn’t open its log-out dialog. Log out from the menu at the edge of your screen.' }
+}
+
+/** The version whose notice was shown is kept in `file`: one notification for each update, not one at each start. */
+export async function loginNotice(file: string, show: (text: string) => void): Promise<void> {
+  const due = await loginDue()
+  if (!due || (await readFile(file, 'utf8').catch(() => '')) === String(CURRENT)) return
+  await mkdir(path.dirname(file), { recursive: true })
+  await writeFile(file, String(CURRENT))
+  show(due)
 }
 
 async function supported(): Promise<string | null> {
@@ -158,6 +180,10 @@ export function toCall(c: unknown): [method: string, params: Record<string, unkn
   }
   if (r.op === 'set' && str(r.id) && value(r.value)) return ['desktop.set', { id: r.id, value: r.value }, 'Changed a desktop setting']
   if (r.op === 'reset' && str(r.section)) return ['desktop.reset', { section: r.section }, 'Reset desktop settings']
+  const hex = (v: unknown) => str(v, 7) && /^#[0-9a-fA-F]{6}$/.test(v)
+  if (r.op === 'look' && hex(r.color) && hex(r.accent) && typeof r.wallpaper === 'boolean' && typeof r.windows === 'boolean')
+    return ['desktop.look', { color: r.color, accent: r.accent, wallpaper: r.wallpaper, windows: r.windows }, 'Changed the desktop to the modern look']
+  if (r.op === 'look-undo') return ['desktop.look.undo', {}, 'Put the old desktop back']
   if (r.op === 'preview' && str(r.profile)) return ['desktop.preview', { profile: r.profile }, null]
   if (r.op === 'keep') return ['desktop.keep', {}, 'Kept a desktop preset']
   if (r.op === 'revert') return ['desktop.revert', {}, null]
@@ -234,6 +260,30 @@ export function toCall(c: unknown): [method: string, params: Record<string, unkn
   if (r.op === 'rules' && Array.isArray(r.rules) && r.rules.length <= 100 && r.rules.every((x) => x && typeof x === 'object' && !Array.isArray(x)) && JSON.stringify(r.rules).length <= 200_000)
     return ['desktop.rules.save', { rules: r.rules }, 'Changed the window rules']
   return null
+}
+
+/** Colors that go with the wallpaper in use, for the pickers. */
+export async function wallpaperColors(): Promise<Checked<{ color: string; accent: string }>> {
+  const reason = await supported()
+  if (reason) return { ok: false, message: reason }
+  try {
+    return { ok: true, value: await call<{ color: string; accent: string }>('desktop.look.colors') }
+  } catch (e) {
+    return { ok: false, message: (e as Error).message }
+  }
+}
+
+/**
+ * A change asked for on the page. While a new login is due most of a look can't be seen, so nothing is tried for 20
+ * seconds and undone: it is kept, and shows after logging in.
+ */
+export async function changeFromPage(c: unknown): Promise<DesktopOutcome> {
+  const r = (c ?? {}) as Record<string, unknown>
+  const shows = r.op === 'look' || r.op === 'preview' || (r.op === 'draft' && r.mode !== 'save')
+  if (!shows || !(await loginDue())) return change(c)
+  const done = await change(r.op === 'draft' ? { ...r, mode: 'apply' } : c)
+  const kept = done.ok && r.op === 'preview' ? await change({ op: 'keep' }) : done
+  return kept.ok && done.ok ? { ...done, nextLogin: true } : kept
 }
 
 export async function change(c: unknown): Promise<DesktopOutcome> {

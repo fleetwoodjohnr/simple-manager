@@ -296,7 +296,60 @@ SHADOWS = {
 }
 
 
+def mix(a: str, b: str, part: float) -> str:
+    """#rrggbb `a` with `part` (0 to 1) of `b` in it, as in the extension's chromeLogic.js."""
+    pairs = [(int(a[i:i + 2], 16), int(b[i:i + 2], 16)) for i in (1, 3, 5)]
+    return "#" + "".join(f"{round(x + (y - x) * part):02x}" for x, y in pairs)
+
+
+def contrast(a: str, b: str) -> float:
+    """How well two colors can be told apart, 1 to 21 (WCAG); text needs 4.5."""
+    def light(color):
+        c = [int(color[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+        r, g, b = (v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in c)
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+    low, high = sorted((light(a), light(b)))
+    return (high + 0.05) / (low + 0.05)
+
+
+def app_colors(color: str, accent: str, dark: bool) -> dict:
+    """GNOME apps' own color names (libadwaita) in the desktop's colors. Text on them always keeps a contrast of 7."""
+    if dark:
+        base = mix(color, "#0b0a12", 0.35)
+        while contrast(base, "#ffffff") < 12:
+            base = mix(base, "#000000", 0.1)
+        shades = {"window": base, "view": mix(base, "#000000", 0.18), "headerbar": base, "headerbar-backdrop": base,
+                  "sidebar": mix(base, "#ffffff", 0.045), "secondary-sidebar": mix(base, "#ffffff", 0.025),
+                  "dialog": mix(base, "#ffffff", 0.05), "popover": mix(base, "#ffffff", 0.075)}
+    else:
+        shades = {"window": mix(color, "#ffffff", 0.94), "view": "#ffffff", "headerbar": mix(color, "#ffffff", 0.94),
+                  "headerbar-backdrop": mix(color, "#ffffff", 0.96), "sidebar": mix(color, "#ffffff", 0.90),
+                  "secondary-sidebar": mix(color, "#ffffff", 0.92), "dialog": mix(color, "#ffffff", 0.96), "popover": "#ffffff"}
+    colors = {f"--{name}-bg-color": value for name, value in shades.items() if name != "headerbar-backdrop"}
+    colors["--headerbar-backdrop-color"] = shades["headerbar-backdrop"]
+    if accent:
+        colors["--accent-bg-color"] = accent
+        colors["--accent-fg-color"] = "#ffffff" if contrast(accent, "#ffffff") >= 4.5 else "#101014"
+    return colors
+
+
+def render_app_css(values: dict, gtk_version: str) -> str:
+    """The desktop's colors on GNOME apps' windows (Simple Manager). Only what runs outside a sandbox reads this file."""
+    color, accent = (c if re.fullmatch(r"#[0-9a-fA-F]{6}", c or "") else "" for c in
+                     (values.get("look.color"), values.get("look.accent")))
+    if gtk_version != "gtk-4.0" or values.get("look.app_windows") is not True or not color:
+        return ""
+    return "".join(
+        f"@media (prefers-color-scheme: {style}) {{\n  :root {{\n"
+        + "".join(f"    {name}: {value};\n" for name, value in app_colors(color, accent, style == "dark").items())
+        + "  }\n}\n" for style in ("dark", "light"))
+
+
 def render_window_css(values: dict, gtk_version: str) -> str:
+    return render_shadow_css(values, gtk_version) + render_app_css(values, gtk_version)
+
+
+def render_shadow_css(values: dict, gtk_version: str) -> str:
     shadow = values.get("windows.shadow", "default")
     if shadow not in SHADOWS:
         return ""
