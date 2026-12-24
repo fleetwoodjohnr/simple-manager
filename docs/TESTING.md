@@ -159,6 +159,9 @@ Anything that changes the firewall, DNS, packages, encryption, boot settings or 
 | 2026-12-23 | 1.1.0 work, `scripts/test-desktop-shell-container.sh` with the new `island` step (headless GNOME Shell 50 and 51, Dash to Dock 110, a stand-in music player): three pills, blurred wallpaper exactly behind them and the dock, the song shown and gone when paused, high contrast, everything taken away by another preset; all nine presets | pass, after fixing the bar's stylesheet lost when GNOME changes theme, the dock opacity in four presets and banner opacity |
 | 2026-12-23 | 1.1.0 work, real update check on the development laptop, read-only: 17 GitHub apps listed (16 up to date, Simple Manager updates itself), no problems; Fedora's `simple-mail` library recognized as another program | pass |
 | 2026-12-23 | 1.1.0 work, real scan and cleanup list on the development laptop, read-only: 113 items; nothing removed | pass |
+| 2026-12-24 | 1.1.0 release: CI run 51508649781 (Linux x64 and ARM64, Windows, macOS; installs on Fedora 44/45, Debian 13, Ubuntu 22.04/24.04) | pass |
+| 2026-12-24 | `scripts/test-lifecycle-container.sh`, 1.0.2 → 1.1.0, rpm on Fedora 45 and deb on Debian 13 | pass |
+| 2026-12-24 | Real update: published 1.0.2 AppImage (hash checked against its `release-meta.json`) → 1.1.0 from GitHub | pass |
 
 ## Desktop service and package checks
 

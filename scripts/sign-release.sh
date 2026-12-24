@@ -19,7 +19,12 @@ if (!fs.readFileSync("src/main/update-keys.ts", "utf8").includes(pub)) { console
 [ "$(gh release view "$tag" --repo "$repo" --json isDraft -q .isDraft)" = true ] || { echo "$tag is not a draft release" >&2; exit 1; }
 work=$(mktemp -d "${TMPDIR:-/var/tmp}/simple-manager-sign.XXXXXX")
 trap 'rm -rf "$work"' EXIT
-gh release download "$tag" --repo "$repo" --dir "$work"
+# Over 1 GB: four files at a time, each tried up to five times (GitHub drops a connection now and then). A file cut short
+# is fetched anew, and the provenance check below refuses anything that isn't the file CI built.
+gh release view "$tag" --repo "$repo" --json assets -q '.assets[].name' | xargs -P 4 -I '{}' sh -c '
+  for _ in 1 2 3 4 5; do gh release download "$1" --repo "$2" --dir "$3" --clobber --pattern "$4" && exit 0; sleep 5; done
+  echo "could not download $4" >&2; exit 1' sh "$tag" "$repo" "$work" '{}'
+[ "$(ls "$work" | wc -l)" = "$(gh release view "$tag" --repo "$repo" --json assets -q '.assets | length')" ] || { echo "some files are missing" >&2; exit 1; }
 rm -f "$work/release-meta.json" "$work/release-meta.json.sig" "$work/SHA256SUMS"
 for f in "$work"/*; do
   gh attestation verify "$f" --repo "$repo" --signer-workflow "$repo/.github/workflows/ci.yml" --source-ref "refs/tags/$tag" > /dev/null
