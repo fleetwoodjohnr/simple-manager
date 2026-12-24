@@ -563,7 +563,7 @@ test('install wizard: an AppImage from a GitHub project, checked, reviewed, then
   await page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: /^Applications/ }).click()
   await page.getByRole('button', { name: 'Install…' }).click()
   const dialog = page.getByRole('dialog', { name: 'Install an app' })
-  await expect(dialog.getByRole('list', { name: 'Simple Suite apps' }).getByRole('listitem')).toHaveCount(10)
+  await expect(dialog.getByRole('list', { name: 'Simple Suite apps' }).getByRole('listitem')).toHaveCount(14)
   if (suite && process.arch === 'x64') {
     await dialog.getByRole('button', { name: `Look up ${suite.name}` }).click()
     await expect(dialog.getByRole('definition').filter({ hasText: /^Suite-App-2\.0\.0\.AppImage$/ })).toBeVisible()

@@ -78,7 +78,7 @@ function Scene({ v, image, select }: { v: Values; image?: string; select: (secti
         <span className={pill} style={island ? bar : undefined}>
           {!!v['top_bar.now_playing'] && (
             <>
-              <Music size="2.4cqw" /> Song ·
+              <Music size="2.4cqw" /> {'Song ·\u00a0'}
             </>
           )}
           Mon 10∶24

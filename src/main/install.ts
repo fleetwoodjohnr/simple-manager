@@ -24,7 +24,13 @@ const NAMES: Record<string, string> = {
   'fleetwoodjohnr/simple-setup': 'Simple Setup',
   'fleetwoodjohnr/simple-budget': 'Simple Budget',
   'fleetwoodjohnr/simple-vault': 'Simple Vault',
-  'fleetwoodjohnr/simple-pod': 'Simple Pod'
+  'fleetwoodjohnr/simple-pod': 'Simple Pod',
+  'fleetwoodjohnr/simple-connect': 'Simple Connect',
+  'fleetwoodjohnr/simple-share': 'Simple Share',
+  'fleetwoodjohnr/simple-files': 'Simple Files',
+  'fleetwoodjohnr/simple-id': 'Simple ID',
+  'fleetwoodjohnr/simple-mail': 'Simple Mail',
+  'fleetwoodjohnr/simple-game': 'Simple Games'
 }
 
 export async function catalog(): Promise<Checked<InstallCatalogEntry[]>> {

@@ -521,7 +521,14 @@ def island():
     if not all(0 < p[0] < 255 and p[1] > 0 for p in now["pills"]) or not (left[0] >= 8 and left[0] + left[2] < middle[0] and middle[0] + middle[2] < right[0] and right[0] + right[2] <= 1272):
         fail(f"the islands: {now['pills']}")
     ok(f"island: three pills {left}, {middle}, {right}; the song and artist beside the clock")
-    if len(now["blurs"]) != 4 or not all(near(surface, glass, 1) and shown for surface, glass, shown, _d in now["blurs"]) or not any(d for *_x, d in now["blurs"]):
+
+    def behind():
+        blurs = ev(ISLAND)["blurs"]
+        return len(blurs) == 4 and all(near(surface, glass, 1) and shown for surface, glass, shown, _d in blurs) and any(d for *_x, d in blurs)
+    try:
+        until("the glass in place", behind, 5)
+    except AssertionError:
+        now = ev(ISLAND)
         fail(f"blurred wallpaper exactly behind the three pills and the dock: {now['blurs']}")
     ok("island: blurred wallpaper sits exactly behind each pill and the dock")
     if now["dockRadius"] != 24 or now["dock"][1] + now["dock"][3] > 792 or not 200 < now["menuAlpha"] < 255:

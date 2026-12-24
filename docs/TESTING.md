@@ -156,6 +156,9 @@ Anything that changes the firewall, DNS, packages, encryption, boot settings or 
 | 2026-12-21 | v1.0.2 tag CI (run 50903716018): Linux x64 and ARM64, Windows, macOS; clean installs on Ubuntu 24.04 and 22.04, Fedora 44 and 45, Debian 13 | pass on every job (Linux x64: unit 270 with 2 skipped, Python 232, e2e 53 passed and 23 skipped on the dev build, 55 and 21 on the packaged one; idle cost on the runner: Overview 0.3%, Performance 2.0%, Applications 0.0%, Storage 0.1% of one core, 347–383 MB PSS) |
 | 2026-12-21 | Lifecycle, `scripts/test-lifecycle-container.sh`: the published 1.0.1 rpm and deb (checked against its signed `release-meta.json`), upgraded to the 1.0.2 draft's (checked against GitHub's digests), the helper deleted and reinstalled, then uninstalled, in Fedora 45 and Debian 13 containers | pass on both; both packages carry `terminal_widget.py`, the vendored `terminal.py` and `desktop_icons.py`, and the extension at version 4 |
 | 2026-12-21 | Real update: published 1.0.1 AppImage (hash checked against its signed `release-meta.json`) → 1.0.2 from GitHub | pass |
+| 2026-12-23 | 1.1.0 work, `scripts/test-desktop-shell-container.sh` with the new `island` step (headless GNOME Shell 50 and 51, Dash to Dock 110, a stand-in music player): three pills, blurred wallpaper exactly behind them and the dock, the song shown and gone when paused, high contrast, everything taken away by another preset; all nine presets | pass, after fixing the bar's stylesheet lost when GNOME changes theme, the dock opacity in four presets and banner opacity |
+| 2026-12-23 | 1.1.0 work, real update check on the development laptop, read-only: 17 GitHub apps listed (16 up to date, Simple Manager updates itself), no problems; Fedora's `simple-mail` library recognized as another program | pass |
+| 2026-12-23 | 1.1.0 work, real scan and cleanup list on the development laptop, read-only: 113 items; nothing removed | pass |
 
 ## Desktop service and package checks
 
