@@ -90,7 +90,8 @@ interface DraftOptions {
 }
 
 type GitHub = (args: string[]) => string
-const github: GitHub = (args) => execFileSync('gh', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }).trim()
+// No limit on the answer: the list of releases grows with every one, and passed Node's 1 MB at 1.3.4.
+const github: GitHub = (args) => execFileSync('gh', args, { encoding: 'utf8', maxBuffer: Infinity, stdio: ['ignore', 'pipe', 'inherit'] }).trim()
 
 /** Leave the release as a draft, including on a retry after a partial upload. */
 export function draftRelease({ tag, sha, repo, dir, files, notesFile }: DraftOptions, gh: GitHub = github): string {
