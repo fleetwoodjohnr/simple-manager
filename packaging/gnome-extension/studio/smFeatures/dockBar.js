@@ -9,11 +9,13 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {pointerInPanelCorridor} from '../chromeLogic.js';
 import {iconShape, tileColors, tileFit} from '../dockLogic.js';
-import {button, clockTexts, hbox, icon, label, vbox} from './islandUi.js';
+import {button, clockTexts, drawOver, hbox, icon, label, vbox} from './islandUi.js';
 
 const {CENTER, FILL} = Clutter.ActorAlign;
 /** The name Dash to Dock gives each of its docks. */
 const DOCK = 'dashtodockContainer';
+/** Dash to Dock's State.HIDDEN. */
+const HIDDEN = 0;
 /** Space between the glass dock and the screen's edge, as in chromeLogic.js. */
 export const DOCK_GAP = 12;
 const WATCH_MS = 100;
@@ -314,6 +316,7 @@ class DockHolds {
         this._menuOpen = menuOpen;
         this._docks = new Set();
         this._waiting = new Map();
+        this._drawOver = drawOver();
     }
 
     sync() {
@@ -328,8 +331,18 @@ class DockHolds {
                     Object.getPrototypeOf(dock)._animateOut.call(dock, time, delay);
             };
             dock._box.connectObject('notify::hover', () => dock._box.hover && this._wait(dock), this);
-            dock.connectObject('destroy', () => this._drop(dock), this);
+            dock.connectObject('destroy', () => this._drop(dock), 'notify::dock-state', () => this._draw(), 'notify::visible', () => this._draw(), this);
         }
+        this._draw();
+    }
+
+    /**
+     * Dash to Dock asks for this only over full-screen windows.
+     * ponytail: also on for a dock that is out over nothing, so a full-screen video on another display isn't put straight
+     * on the screen then; look at Dash to Dock's _intellihide if that ever costs too much.
+     */
+    _draw() {
+        this._drawOver([...this._docks].some(d => d.visible && d.dockState !== HIDDEN && (d.autohideEnabled || d.intellihideEnabled)));
     }
 
     _inUse(dock) {
@@ -358,6 +371,7 @@ class DockHolds {
             GLib.source_remove(this._waiting.get(dock));
         this._waiting.delete(dock);
         this._docks.delete(dock);
+        this._draw();
     }
 
     destroy() {

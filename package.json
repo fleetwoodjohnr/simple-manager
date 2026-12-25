@@ -1,7 +1,7 @@
 {
   "name": "simple-manager",
   "productName": "Simple Manager",
-  "version": "1.3.3",
+  "version": "1.3.4",
   "description": "Manage, secure, update and maintain your computer from one place",
   "main": "out/main/index.js",
   "homepage": "https://github.com/fleetwoodjohnr/simple-manager",

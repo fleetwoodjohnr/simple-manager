@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.3.4 — 2026-12-25
+
+The dock no longer flashes over a maximized window. **Log out and back in after updating**: the fix is in Simple
+Manager's GNOME extension, which GNOME loads at login.
+
+- **Fixed: the dock flashed over a maximized window, with Auto-hide and with Intelligent hide.** It was out, but GNOME
+  didn't draw it. The modern look takes the top bar away, so a maximized window covers the whole display, and GNOME may
+  put such a window straight on the screen, without the dock over it. It drew the dock only while something moved.
+  1.3.1, 1.3.2 and 1.3.3 changed when the dock hides, which was not the cause of this. Now GNOME draws the dock for as
+  long as it is out.
+- **Fixed: the same for the island's thin line and its volume display** over a maximized window.
+- Full-screen videos and games still go straight to the screen while neither the dock nor the island is over them.
+
 ## 1.3.3 — 2026-12-25
 
 The dock no longer drops and comes back under the pointer. **Log out and back in after updating**: the fix is in Simple

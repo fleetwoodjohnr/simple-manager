@@ -30,6 +30,24 @@ export function wrapped(text, style_class = '', params = {}) {
     return l;
 }
 
+/**
+ * For whatever the shell shows over windows. GNOME may put the picture of a window that covers a whole display straight on
+ * the screen, without anything the shell draws over it, and with the bar in the dock a maximized window covers it too: the
+ * dock was out, but flashed or wasn't seen. While this is on, GNOME draws both. Call it with whether it has to.
+ */
+export function drawOver() {
+    let on = false;
+    return want => {
+        if (want === on)
+            return;
+        on = want;
+        if (on)
+            global.compositor.disable_unredirect();
+        else
+            global.compositor.enable_unredirect();
+    };
+}
+
 const drawn = Gio.File.new_for_uri(import.meta.url).resolve_relative_path('../../../icons');
 const symbols = new Map();
 

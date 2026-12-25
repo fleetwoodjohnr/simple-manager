@@ -72,6 +72,20 @@ Promise.all([import('gi://Clutter'), import('gi://GLib')]).then(([C, G]) => {
     s.module = name => s.studio()?._desktopSettings?.module(name) ?? null;
     if (!s.watching) {
         s.watching = true;
+        // Who draws over a window that covers a display has to hold this, or GNOME shows that window's picture alone. No
+        // headless shell ever does that, so what is looked at is the hold itself: the dock's and the island's own, because
+        // the shell takes one too for as long as anything moves.
+        const compositor = s.compositor = global.compositor;
+        s.drawn = {dock: 0, island: 0};
+        for (const [name, step] of [['disable_unredirect', 1], ['enable_unredirect', -1]]) {
+            const real = compositor[name];
+            compositor[name] = () => {
+                const [, caller, ...above] = new Error().stack.split('\n');
+                if (caller.includes('/simple-manager@')) // not GNOME's banners, which our code only passes on
+                    s.drawn[above.slice(0, 2).join().includes('/dockBar.js') ? 'dock' : 'island'] += step;
+                real.call(compositor);
+            };
+        }
         global.display.connect('grab-op-begin', () => { s.grabs++; });
     }
     s.ready = true;
@@ -1002,7 +1016,9 @@ def dock_stays():
     def come():
         go((640, 700))
         push(0, 25, 20, 0.01)
-        time.sleep(0.4)
+        # Seen to be out, and the menus to be open or closed: on a busy computer a fixed wait clicked beside a dock that still slid in.
+        until("the dock out", lambda: ev("global._sm.module('top-bar')._dockBar._dock.dockState === 2"))
+        time.sleep(0.2)
 
     def along():
         for at in (on, beside, on):
@@ -1014,10 +1030,12 @@ def dock_stays():
     def bar_menu():
         come()
         click(area)
-        time.sleep(0.5)
+        until("the menu open", lambda: ev(f"{area}.menu.isOpen && {area}.menu.box.mapped"))
+        time.sleep(0.4)
         go(middle(f"{area}.menu.box"))
         time.sleep(0.6)
         click(area)
+        until("the menu closed", lambda: ev(f"!{area}.menu.isOpen"))
         time.sleep(0.7)
 
     def app_menu():
@@ -1121,10 +1139,14 @@ def dock_holds():
             for at in ((x + 3, y + h - 1), (x + w / 2, y + h - 1), (x + w - 3, y + h - 20), (x + w / 2, y + h - 40)):
                 ev(f"global._sm.move({at[0]}, {at[1]}); true")
                 time.sleep(0.8)
-            here = ev("global._sm.holdLog")
+            here, drawn = ev("global._sm.holdLog"), ev("global._sm.drawn.dock")
             ev(f"global._sm.move({x + w / 2}, {y + h / 2}); true")
             time.sleep(1.5)
-            log = ev("global._sm.holdLog")
+            log, left = ev("global._sm.holdLog"), ev("global._sm.drawn.dock")
+            # With intelligent hide the other display's dock is out: no window is over there.
+            others = ev("+Main.layoutManager.uiGroup.get_children().some(a => a.name === 'dashtodockContainer' && a.dockState !== 0)")
+            if (drawn, left) != (1, others) or (mode == "auto" and others):
+                faults.append(f"display {monitor}, {mode}: GNOME has to draw the dock over the window: held {drawn} times while it is out, {left} once it is gone")
             if here != ["coming", "out"] or log != ["coming", "out", "going", "hidden"]:
                 faults.append(f"display {monitor}, {mode}: {here} with the pointer along the bottom, {log} in all")
     ev("global._sm.win('Held').delete(global.get_current_time()); true")
@@ -1134,7 +1156,7 @@ def dock_holds():
         ev("imports.gi.St.Settings.get().inhibit_animations(); true")
     if faults:
         fail("the dock:\n     " + "\n     ".join(faults))
-    ok("dock: on every display, hidden either way, it stays while the pointer is along the bottom under it, then goes")
+    ok("dock: on every display, hidden either way, it stays while the pointer is along the bottom under it, drawn over the window, then goes")
 
 
 def dock_back():
@@ -1183,6 +1205,8 @@ def dock_back():
     after = dock("everything as before", lambda d: home(d) and d["bar"] and d["area"] == before["area"])
     if [after[k] for k in ("right", "clockSeen")] != [before[k] for k in ("right", "clockSeen")]:
         fail(f"after: {after}, before: {before}")
+    if ev("global._sm.drawn.dock") != 0:
+        fail(f"drawing the dock over windows is still held, {ev('global._sm.drawn.dock')} times")
     ok("dock: switched off, the bar is as it was")
 
 
@@ -1245,10 +1269,11 @@ def island_over_windows():
     windows("Under")
     quiet()
     slides = ev("const S = imports.gi.St.Settings.get(), was = S.enable_animations; if (!was) S.uninhibit_animations(); was")
-    faults = []
+    faults, drawn = [], {}
     for what in ("maximize", "make_fullscreen"):
         ev(f"global._sm.move(640, 300); global._sm.win('Under').{what}(); true")
         time.sleep(1.5)
+        drawn[what] = ev("global._sm.drawn.island")
         for start in (640, 560):
             ev(f"global._sm.move({start}, 40); true")
             push(0, -2, 30)
@@ -1256,6 +1281,7 @@ def island_over_windows():
             if not (ev(ISLAND)["island"] or {}).get("open"):
                 faults.append(f"{what}: pushed up at {start}, it stays closed")
                 continue
+            drawn[f"{what}, open"] = ev("global._sm.drawn.island")
             for how, moves in (("resting", (0, 0, 40)), ("down onto it", (0, 8, 12)), ("across it", (12, 0, 14)), ("back to the edge", (0, -8, 16)), ("along the edge", (-14, 0, 14))):
                 push(*moves)
                 time.sleep(0.5)
@@ -1265,6 +1291,9 @@ def island_over_windows():
             shot(f"over-{what}")
             ev("global._sm.move(640, 600); true")
             still(f"{what}: closed when the pointer leaves", lambda s: not s["open"])
+    # Nothing of it shows over a full-screen app, which may then draw straight to the screen; everywhere else GNOME draws both.
+    if drawn != {"maximize": 1, "maximize, open": 1, "make_fullscreen": 0, "make_fullscreen, open": 1}:
+        faults.append(f"GNOME has to draw the island over the window, its thin line too: held {drawn}")
     ev("global._sm.win('Under').unmake_fullscreen(); global._sm.win('Under').unmaximize(); global._sm.win('Under').delete(1); true")
     if not slides:
         ev("imports.gi.St.Settings.get().inhibit_animations(); true")

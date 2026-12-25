@@ -17,7 +17,7 @@ import {WallpaperGlass} from '../widgetBackground.js';
 import {isAppWindow} from '../windowInfo.js';
 import {createTabs} from './islandTabs.js';
 import {mediaSource, playing} from './nowPlaying.js';
-import {button, clockTexts, cover, hbox, icon, label, vbox} from './islandUi.js';
+import {button, clockTexts, cover, drawOver, hbox, icon, label, vbox} from './islandUi.js';
 
 /** Room around the notch for its curved shoulders and its shadow. */
 const PAD = 36;
@@ -59,6 +59,7 @@ export class Island {
         this._shape = {width: 150, height: 32, radius: 16, shoulder: SHOULDER};
         this._sources = new Map();
         this._isOpen = false;
+        this._drawOver = drawOver();
         this._fresh = new Set();
         this._buildActors();
         if (overClock)
@@ -298,24 +299,13 @@ export class Island {
         this._apply(this._shape);
     }
 
-    /** A full-screen app may draw straight to the screen; while the island is open over it, GNOME has to draw both. */
-    _drawOver(on) {
-        if (on === !!this._drawing)
-            return;
-        this._drawing = on;
-        if (on)
-            global.compositor.disable_unredirect();
-        else
-            global.compositor.enable_unredirect();
-    }
-
     _sync() {
         if (!this._monitor)
             return;
-        this._drawOver(this._isOpen);
         const open = this._isOpen, level = !open && !this._banner && !!this._levelId;
         const covered = this._kind === 'line' || this._kind === 'hidden';
         const target = this._target(), hidden = !open && !this._banner && !level && this._kind === 'hidden';
+        this._drawOver(open || (!hidden && !!(this._covered || this._full)));
         fade(this._panel, open, open ? 220 : 90);
         fade(this._level, level);
         fade(this._closed, !open && !this._banner && !level && !covered);
