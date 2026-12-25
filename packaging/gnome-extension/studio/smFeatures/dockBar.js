@@ -113,6 +113,8 @@ export class DockBar {
         dock.connectObject('notify::allocation', () => this._fit(), this);
         dock._slider.connectObject('notify::slide-x', () => this._follow(), this);
         dock.connectObject('showing', () => this._watch(), this); // the pointer brought it, over a window
+        // Or got onto one that was out already: a window can fill the screen, or a menu close, while it is there.
+        box.connectObject('notify::hover', () => box.hover && this._watch(), this);
         // Dash to Dock makes its icons fit the display's width: they share it with these buttons now.
         const dash = dock.dash;
         this._maxSize = [dash._maxWidth, dash._maxHeight];
@@ -275,8 +277,9 @@ export class DockBar {
     }
 
     /**
-     * Keeps a dock that the pointer brought for as long as the pointer is along the bottom of the display. Dash to Dock
-     * alone lets it go the moment the pointer slips off one of its ends, or on an unlucky move while it slides in.
+     * Keeps a dock that the pointer is on for as long as it is along the bottom of the display, or in a menu of the dock.
+     * Dash to Dock alone lets it go the moment the pointer slips off one of its ends, or on an unlucky move while it
+     * slides in, and for an instant when a menu closes.
      */
     _watch() {
         if (this._watchId)
@@ -284,16 +287,16 @@ export class DockBar {
         let gone = 0;
         this._dock.dash.requiresVisibility = true;
         this._watchId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, WATCH_MS, () => {
-            const {dash, _box: box} = this._dock, monitor = Main.layoutManager.primaryMonitor, [x, y] = global.get_pointer();
-            gone = monitor && pointerInPanelCorridor('bottom', monitor, {y: monitor.y + monitor.height - box.height}, x, y) ? 0 : gone + 1;
+            const {dash, _box: box, _menuOpened: appMenu} = this._dock, monitor = Main.layoutManager.primaryMonitor, [x, y] = global.get_pointer();
+            const there = monitor && pointerInPanelCorridor('bottom', monitor, {y: monitor.y + monitor.height - box.height}, x, y);
+            gone = there || appMenu || this._openMenu() ? 0 : gone + 1;
             if (gone < GONE_AFTER) {
                 if (!dash.requiresVisibility) // Dash to Dock's own reason to show it ended
                     dash.requiresVisibility = true;
                 return GLib.SOURCE_CONTINUE;
             }
             this._watchId = 0;
-            if (!this._openMenu())
-                dash.requiresVisibility = false;
+            dash.requiresVisibility = false;
             return GLib.SOURCE_REMOVE;
         });
     }

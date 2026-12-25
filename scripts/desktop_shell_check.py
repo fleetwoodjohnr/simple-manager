@@ -970,6 +970,109 @@ def dock_bar():
     ok("dock: a gentle push brings it over a maximized and a full-screen window; it stays while the pointer is there, then goes")
 
 
+DOCK_LOG = r"""(() => {
+    const s = global._sm, d = s.module('top-bar')._dockBar._dock, names = ['hidden', 'coming', 'out', 'going'];
+    s.dockLog = [];
+    if (s.logged !== d) {
+        s.logged = d;
+        d.connect('notify::dock-state', () => s.dockLog.push(names[d.dockState]));
+        d.connect('destroy', () => s.dockLog.push('destroyed'));
+    }
+    return true;
+})()"""
+
+
+def dock_stays():
+    """A dock over a window that fills the screen comes once and goes once, however the pointer got onto it. Every change
+    is written down as it happens: looking now and then missed a dock that went and came back at once."""
+    begin_dock()
+    slides = ev("const S = imports.gi.St.Settings.get(), was = S.enable_animations; if (!was) S.uninhibit_animations(); was")
+    windows("Filled")
+    area, on, beside = "Main.panel.statusArea.quickSettings", (640, 770), (30, 795)
+    app = "global._sm.module('top-bar')._dockBar._dock.dash._showAppsIcon"
+    faults = []
+
+    def go(at):
+        ev(f"global._sm.move({at[0]}, {at[1]}); true")
+        time.sleep(0.25)
+
+    def middle(js):
+        return ev(f"(a => {{ const [x, y] = a.get_transformed_position(); return [x + a.width / 2, y + a.height / 2]; }})({js})")
+
+    def come():
+        go((640, 700))
+        push(0, 25, 20, 0.01)
+        time.sleep(0.4)
+
+    def along():
+        for at in (on, beside, on):
+            go(at)
+        push(0, -14, 8, 0.01)  # off its top for a moment, as a hand does
+        push(0, 14, 8, 0.01)
+        time.sleep(0.6)
+
+    def bar_menu():
+        come()
+        click(area)
+        time.sleep(0.5)
+        go(middle(f"{area}.menu.box"))
+        time.sleep(0.6)
+        click(area)
+        time.sleep(0.7)
+
+    def app_menu():
+        come()
+        at = middle(app)
+        go(at)
+        ev(f"{app}.popupMenu(); true")
+        time.sleep(0.4)
+        go((at[0], at[1] - 130))
+        time.sleep(0.6)
+        go(at)
+        tap(0xff1b)
+        time.sleep(0.7)
+
+    def visit(what, begin, expected, fill="maximize"):
+        ev(f"global._sm.move(640, 300); global._sm.win('Filled').{fill}(); true")
+        dock(f"{what}: hidden at first", lambda d: d["slide"] == 0)
+        time.sleep(0.3)
+        ev(DOCK_LOG)
+        begin()
+        along()
+        here = ev("global._sm.dockLog")
+        go((640, 300))
+        time.sleep(1)
+        log = ev("global._sm.dockLog")
+        if here != expected or log != [*expected, "going", "hidden"]:
+            faults.append(f"{what}: {here} with the pointer there, {log} in all")
+
+    def already_out():
+        ev("global._sm.win('Filled').unmake_fullscreen(); global._sm.win('Filled').unmaximize(); true")
+        dock("the dock back", lambda d: d["slide"] == 1)
+        time.sleep(0.3)
+        go(on)
+        ev(DOCK_LOG)
+        ev("global._sm.win('Filled').maximize(); true")
+        time.sleep(0.8)
+    shown = ["coming", "out"]
+    # As after an update from 1.3.0, whose look didn't set these two, and as the look sets them now.
+    for push_needed, full in ((100.0, False), (15.0, True)):
+        desktop.set_value("dock.push", push_needed)
+        desktop.set_value("dock.over_fullscreen", full)
+        visit(f"push {push_needed:.0f}", come, shown)
+        visit(f"push {push_needed:.0f}, a window that fills the screen under a dock in use", already_out, [])
+    visit("full screen", come, shown, "make_fullscreen")
+    ev("global._sm.win('Filled').unmake_fullscreen(); true")
+    visit("back from quick settings", bar_menu, shown)
+    visit("back from an app's menu", app_menu, shown)
+    ev("global._sm.win('Filled').unmaximize(); true")
+    if not slides:
+        ev("imports.gi.St.Settings.get().inhibit_animations(); true")
+    if faults:
+        fail("the dock:\n     " + "\n     ".join(faults))
+    ok("dock: comes once and goes once, also after its menus, and when a window fills the screen while the pointer is on it")
+
+
 def dock_back():
     """The bar's buttons go back whenever the dock can't hold them, without losing one."""
     before, moved, home = begin_dock()
@@ -1226,7 +1329,7 @@ def icon_spacing():
     desktop.set_value("desktop.icon_spacing", "normal")
 
 
-STEPS = [start, snapping_alone, snapping_tiled, snapping_off, presets, island, island_tabs, island_settings, island_drag, island_over_windows, dock_bar, dock_back, look, icon_spacing, terminal]
+STEPS = [start, snapping_alone, snapping_tiled, snapping_off, presets, island, island_tabs, island_settings, island_drag, island_over_windows, dock_bar, dock_stays, dock_back, look, icon_spacing, terminal]
 
 if __name__ == "__main__":
     try:

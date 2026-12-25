@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.3.2 — 2026-12-24
+
+The dock over windows that fill the screen, this time for every way of getting onto it. **Log out and back in after
+updating**, then open Simple Manager once.
+
+- **Fixed: the dock flashed, and left while you were on it.** 1.3.1 held it only when the pointer had pushed it up. A dock
+  that was already there when an app filled the screen still left as soon as the pointer slipped off it, and closing one of
+  its menus hid it and showed it again. Now it stays while the pointer is on it or in its menus, comes once and goes once.
+- **Fixed: the dock was still hard to bring up after updating to 1.3.1.** The light push and the dock over full-screen apps
+  needed **Use this look** pressed once more. Now a modern look that is on gets new settings by itself when Simple Manager
+  starts. What you set yourself stays, and **Put my old desktop back** still restores everything.
+
 ## 1.3.1 — 2026-12-24
 
 The dock and the island over windows that fill the screen, and desktop icons as close together as you like. **Log out and back in after

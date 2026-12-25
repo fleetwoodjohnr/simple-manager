@@ -52,6 +52,31 @@ def _look_state(customizer):
             "before": _read_before() is not None, "dock": customizer.available(BY_ID["dock.position"])}
 
 
+def _look_values(customizer, store):
+    """The look's settings that can be set here. How windows snap and tile is about working, not looks: that stays as it is."""
+    return {k: v for k, v in store.target(store.get("preset-island"), customizer.default).items()
+            if not k.startswith(("tiling.", "snap.")) and customizer.available(BY_ID[k])}
+
+
+def top_up_look():
+    """After an update: a look that is on gets the settings it has gained since, once, unless the person chose their own."""
+    from desktop_studio import config
+    customizer, store, session = _get()
+    saved = _read_before()
+    if session.active or saved is None or not _look_state(customizer)["on"]:
+        return {"changed": []}
+    new = {i: v for i, v in _look_values(customizer, store).items() if i not in saved["values"]}
+    now = {i: customizer.get(i) for i in new}
+    wanted = {i: v for i, v in new.items() if now[i] != v and now[i] == customizer.default(i)}
+    if new:  # first, so that the way back always knows them
+        config.write_json(_before_path(), {**saved, "values": {**now, **saved["values"]}})
+    _applied, problems = customizer.set_many(wanted)
+    customizer.gsettings.sync()
+    if problems:
+        raise ValueError(" ".join(_problems(problems)))
+    return {"changed": sorted(wanted)}
+
+
 def use_look(color, accent, wallpaper, windows):
     """Everything at once, and kept: there is no countdown, because the old desktop is saved first and can be put back."""
     from desktop_studio import config
@@ -63,8 +88,7 @@ def use_look(color, accent, wallpaper, windows):
     if not isinstance(wallpaper, bool) or not isinstance(windows, bool):
         raise ValueError("Invalid look.")
     color, accent = color.lower(), accent.lower()
-    # How windows snap and tile is about working, not looks: that stays as it is.
-    wanted = {k: v for k, v in store.target(store.get("preset-island"), customizer.default).items() if not k.startswith(("tiling.", "snap."))}
+    wanted = _look_values(customizer, store)
     wanted.update({"look.color": color, "look.accent": accent, "look.system_accent": looks.system_accent(accent), "look.app_windows": windows})
     if wallpaper:
         light, dark = looks.wallpapers(color, os.path.join(GLib.get_user_data_dir(), "backgrounds"))

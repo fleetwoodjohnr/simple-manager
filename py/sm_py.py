@@ -1401,7 +1401,7 @@ def _customize(params, done, name, *keys):
 
 
 for _name, _fn, _keys in (("draft", "draft", ("changes", "mode", "name")), ("look", "use_look", ("color", "accent", "wallpaper", "windows")),
-                          ("look.undo", "undo_look", ()), ("look.colors", "wallpaper_colors", ()), ("state", "state", ()), ("set", "set_value", ("id", "value")), ("reset", "reset", ("section",)),
+                          ("look.undo", "undo_look", ()), ("look.top-up", "top_up_look", ()), ("look.colors", "wallpaper_colors", ()), ("state", "state", ()), ("set", "set_value", ("id", "value")), ("reset", "reset", ("section",)),
                           ("preview", "preview", ("profile",)), ("keep", "keep", ()), ("revert", "revert", ()),
                           ("save", "save_profile", ("name",)), ("delete", "delete_profile", ("profile",)),
                           ("duplicate", "duplicate_profile", ("profile", "name")), ("rename", "rename_profile", ("profile", "name")),

@@ -479,6 +479,7 @@ if (task) {
     createWindow(await store.getSettings())
     autoupdate.start(() => mainWindow)
     void desktop.loginNotice(path.join(app.getPath('userData'), 'login-notice'), (text) => autoupdate.notify(() => mainWindow, 'Log out to finish updating Simple Manager', text)).catch(() => undefined)
+    void desktop.topUpLook()
     void automation.repoint().catch(() => undefined)
     void changes.revertLeftOver().catch(() => undefined)
     scheduleUpdateCheck(() => mainWindow)

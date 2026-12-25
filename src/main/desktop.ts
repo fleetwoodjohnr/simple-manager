@@ -92,6 +92,18 @@ async function supported(): Promise<string | null> {
   return null
 }
 
+/** At each start: a modern look from before an update gets the settings that came with it, without pressing its button again. */
+export async function topUpLook(): Promise<void> {
+  if (await supported()) return
+  const label = 'Brought the modern look up to date'
+  try {
+    const { changed } = await call<{ changed: string[] }>('desktop.look.top-up')
+    if (changed.length) activity.record('desktop', label, 'ok')
+  } catch (e) {
+    activity.record('desktop', label, 'failed', (e as Error).message)
+  }
+}
+
 const settings = async (): Promise<Checked<DesktopSettings>> => {
   try {
     return { ok: true, value: await call<DesktopSettings>('desktop.state') }

@@ -144,6 +144,42 @@ class DesktopTests(unittest.TestCase):
         self.assertEqual((state["look"]["on"], state["look"]["before"]), (False, False))
         self.assertIn("error", self.ask("look.undo"))
 
+    def test_an_update_brings_the_look_its_new_settings(self):
+        if next(s["problem"] for s in self.ask("state")["result"]["settings"] if s["id"] == "dock.push"):
+            self.skipTest("no Dash to Dock here")
+        push, full = self.value("dock.push"), self.value("dock.over_fullscreen")
+        saved = self.home + "/config/simple-manager-desktop/before-look.json"
+
+        def as_by_an_older_version(**now):
+            """The look as 1.3.0 left it: without these two, neither set nor saved."""
+            with open(saved) as handle:
+                data = json.load(handle)
+            for key in ("dock.push", "dock.over_fullscreen"):
+                data["values"].pop(key, None)
+            with open(saved, "w") as handle:
+                json.dump(data, handle)
+            self.ask("set", id="dock.push", value=now.get("push", push))
+            self.ask("set", id="dock.over_fullscreen", value=full)
+
+        before = self.everything()
+        self.assertEqual(self.ask("look.top-up")["result"], {"changed": []})
+        self.assertEqual(self.everything(), before, "without the look nothing changes")
+        self.assertNotIn("error", self.ask("look", color="#12304d", accent="#5cc8ff", wallpaper=False, windows=False))
+        with_look = self.everything()
+        as_by_an_older_version()
+        self.assertEqual(self.ask("look.top-up")["result"], {"changed": ["dock.over_fullscreen", "dock.push"]})
+        self.assertEqual(self.everything(), with_look)
+        self.ask("set", id="dock.push", value=60.0)
+        self.assertEqual(self.ask("look.top-up")["result"], {"changed": []}, "only once: changed since, it stays")
+        self.assertEqual(self.value("dock.push"), 60.0)
+        as_by_an_older_version(push=45.0)
+        self.assertEqual(self.ask("look.top-up")["result"], {"changed": ["dock.over_fullscreen"]}, "the person's own value stays")
+        self.assertEqual(self.value("dock.push"), 45.0)
+        as_by_an_older_version()
+        self.ask("look.top-up")
+        self.assertNotIn("error", self.ask("look.undo"))
+        self.assertEqual(self.everything(), before)
+
     def test_refusals(self):
         self.assertEqual(self.ask("set", id="nope", value=1)["error"]["code"], "refused")
         self.assertIn("on or off", self.ask("set", id="tiling.enabled", value="yes")["error"]["message"])
