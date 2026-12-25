@@ -1073,6 +1073,70 @@ def dock_stays():
     ok("dock: comes once and goes once, also after its menus, and when a window fills the screen while the pointer is on it")
 
 
+def scale_primary(factor):
+    """The first screen at this scale, as Settings -> Displays does it; the others stay beside it."""
+    name, path = "org.gnome.Mutter.DisplayConfig", "/org/gnome/Mutter/DisplayConfig"
+    serial, monitors, _logical, _props = bus.call_sync(name, path, name, "GetCurrentState", None, None, 0, 5000, None).unpack()
+    logical, x = [], 0
+    for i, ((connector, *_), modes, _) in enumerate(monitors):
+        mode = next(m for m in modes if m[6].get("is-current"))
+        chosen = min(mode[5], key=lambda v: abs(v - (factor if i == 0 else 1.0)))
+        logical.append((x, 0, chosen, 0, i == 0, [(connector, mode[0], {})]))
+        x += round(mode[1] / chosen)
+    bus.call_sync(name, path, name, "ApplyMonitorsConfig",
+                  GLib.Variant("(uua(iiduba(ssa{sv}))a{sv})", (serial, 1, logical, {})), None, 0, 10000, None)
+    time.sleep(2)
+
+
+def dock_holds():
+    """A dock that hides, on every display and in both ways of hiding, the first display scaled as a laptop's: once
+    brought up it stays while the pointer is along the bottom under it, past its ends and in the gap below it."""
+    begin_dock()
+    desktop.set_value("dock.push", 15.0)
+    desktop.set_value("dock.over_fullscreen", True)
+    desktop.set_value("dock.all_monitors", True)
+    slides = ev("const S = imports.gi.St.Settings.get(), was = S.enable_animations; if (!was) S.uninhibit_animations(); was")
+    scale_primary(1.25)
+    windows("Held")
+    screens = ev("Main.layoutManager.monitors.map(m => [m.x, m.y, m.width, m.height])")
+    if len(screens) < 2:
+        fail(f"this step wants two screens (SM_SCREENS): {screens}")
+    faults = []
+    for monitor, (x, y, w, h) in enumerate(screens):
+        for mode in ("auto", "intelligent"):
+            desktop.set_value("dock.visibility", mode)
+            of = f"Main.layoutManager.uiGroup.get_children().find(a => a.name === 'dashtodockContainer' && a.monitorIndex === {monitor})"
+            until(f"a dock on display {monitor}", lambda: ev(f"!!{of}"))
+            ev(f"global._sm.move({x + w / 2}, {y + h / 2}); global._sm.win('Held').unmaximize(); global._sm.win('Held').move_to_monitor({monitor}); global._sm.win('Held').maximize(); true")
+            until(f"display {monitor}, {mode}: hidden", lambda: ev(f"{of}.dockState === 0"), 20)
+            time.sleep(0.5)
+            ev(f"""(() => {{ const d = {of}; global._sm.holdLog = [];
+                if (!d._smLogged) {{ d._smLogged = true; d.connect('notify::dock-state', () => global._sm.holdLog.push(['hidden', 'coming', 'out', 'going'][d.dockState])); }}
+                return true; }})()""")
+            ev(f"global._sm.move({x + w / 2}, {y + h - 8}); true")
+            time.sleep(0.2)
+            push(0, 2, 40)
+            until(f"display {monitor}, {mode}: it comes", lambda: ev(f"{of}.dockState === 2"))
+            time.sleep(0.5)
+            for at in ((x + 3, y + h - 1), (x + w / 2, y + h - 1), (x + w - 3, y + h - 20), (x + w / 2, y + h - 40)):
+                ev(f"global._sm.move({at[0]}, {at[1]}); true")
+                time.sleep(0.8)
+            here = ev("global._sm.holdLog")
+            ev(f"global._sm.move({x + w / 2}, {y + h / 2}); true")
+            time.sleep(1.5)
+            log = ev("global._sm.holdLog")
+            if here != ["coming", "out"] or log != ["coming", "out", "going", "hidden"]:
+                faults.append(f"display {monitor}, {mode}: {here} with the pointer along the bottom, {log} in all")
+    ev("global._sm.win('Held').delete(global.get_current_time()); true")
+    scale_primary(1.0)
+    desktop.set_value("dock.all_monitors", False)
+    if not slides:
+        ev("imports.gi.St.Settings.get().inhibit_animations(); true")
+    if faults:
+        fail("the dock:\n     " + "\n     ".join(faults))
+    ok("dock: on every display, hidden either way, it stays while the pointer is along the bottom under it, then goes")
+
+
 def dock_back():
     """The bar's buttons go back whenever the dock can't hold them, without losing one."""
     before, moved, home = begin_dock()
@@ -1329,7 +1393,7 @@ def icon_spacing():
     desktop.set_value("desktop.icon_spacing", "normal")
 
 
-STEPS = [start, snapping_alone, snapping_tiled, snapping_off, presets, island, island_tabs, island_settings, island_drag, island_over_windows, dock_bar, dock_stays, dock_back, look, icon_spacing, terminal]
+STEPS = [start, snapping_alone, snapping_tiled, snapping_off, presets, island, island_tabs, island_settings, island_drag, island_over_windows, dock_bar, dock_stays, dock_holds, dock_back, look, icon_spacing, terminal]
 
 if __name__ == "__main__":
     try:

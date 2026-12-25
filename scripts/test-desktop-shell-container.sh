@@ -6,6 +6,7 @@
 # A test-only extension turns on the shell's unsafe mode, which Eval needs; it never ships.
 #   scripts/test-desktop-shell-container.sh [fedora release, default 45]
 #   SM_DING=/folder/of/ding@rastersoft.com: also the spacing of desktop icons, with that copy of Desktop Icons NG
+#   SM_SCREENS: the virtual displays, the first is the main one; dock_holds wants two
 #   SM_ONLY=island,terminal: only those steps; SM_SHOTS=/an/empty/folder: pictures of the Island look go there
 set -eu
 cd "$(dirname "$0")/.."
@@ -22,7 +23,7 @@ EOF
 podman build -q -t "$image" "$context" > /dev/null
 # GNOME Shell loads images through glycin, which sandboxes them with bwrap; under the container's SELinux label that
 # mount is refused. The container is throwaway.
-podman run --rm --security-opt label=disable -v "$PWD:/src:ro" -e SM_ONLY="${SM_ONLY:-}" -e SM_HOLD="${SM_HOLD:-}" ${SM_SHOTS:+-v "$SM_SHOTS:/shots"} ${SM_DING:+-v "$SM_DING:/ding:ro"} ${SM_HOLD:+--name sm-desktop-hold} "$image" sh -euc '
+podman run --rm --security-opt label=disable -v "$PWD:/src:ro" -e SM_ONLY="${SM_ONLY:-}" -e SM_HOLD="${SM_HOLD:-}" -e SM_SCREENS="${SM_SCREENS:-1280x800 1024x768}" ${SM_SHOTS:+-v "$SM_SHOTS:/shots"} ${SM_DING:+-v "$SM_DING:/ding:ro"} ${SM_HOLD:+--name sm-desktop-hold} "$image" sh -euc '
   echo "     $(rpm -q gnome-shell gnome-shell-extension-dash-to-dock)"
   uuid=simple-manager@fleetwoodjohnr.github.io
   ext=/usr/share/gnome-shell/extensions
@@ -43,7 +44,9 @@ podman run --rm --security-opt label=disable -v "$PWD:/src:ro" -e SM_ONLY="${SM_
   as_tester mkdir -p /home/tester/.config/simple-manager-desktop /home/tester/.local/share/simple-manager-desktop /home/tester/.config/simple-manager-shell
   as_tester gsettings set org.gnome.shell enabled-extensions "[\"sm-test-unsafe@test\", \"$uuid\", \"dash-to-dock@micxgx.gmail.com\"]"
   as_tester gsettings set org.gnome.shell welcome-dialog-last-shown-version "999" # its tour would cover the screen
-  as_tester gnome-shell --headless --wayland --no-x11 --virtual-monitor 1280x800 > /tmp/shell.log 2>&1 &
+  screens=""
+  for size in $SM_SCREENS; do screens="$screens --virtual-monitor $size"; done
+  as_tester gnome-shell --headless --wayland --no-x11 $screens > /tmp/shell.log 2>&1 &
   as_tester gdbus wait --session --timeout 90 org.gnome.Shell
   sleep 5
   if [ -n "${SM_HOLD:-}" ]; then echo "bus=$bus"; echo held; sleep infinity; fi

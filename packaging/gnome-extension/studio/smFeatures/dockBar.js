@@ -17,7 +17,7 @@ const DOCK = 'dashtodockContainer';
 /** Space between the glass dock and the screen's edge, as in chromeLogic.js. */
 export const DOCK_GAP = 12;
 const WATCH_MS = 100;
-/** How many looks in a row must find the pointer gone before the dock goes. */
+/** How many looks in a row must find the dock out of use before it may go. */
 const GONE_AFTER = 4;
 
 const docks = () => Main.layoutManager.uiGroup.get_children().filter(a => a.name === DOCK && a.dash && a._box);
@@ -38,6 +38,7 @@ export class DockBar {
         this._home = Main.panel._rightBox;
         this._laterId = 0;
         this._dock = this._told = null;
+        this._holds = new DockHolds(dock => dock === this._dock && !!this._openMenu());
         this._home.connectObject('child-added', () => this._queue(), this); // a tray icon that comes later
         Main.layoutManager.connectObject('monitors-changed', () => this.sync(), this);
         Main.layoutManager.uiGroup.connectObject('child-added', (_g, actor) => actor.name === DOCK && this._queue(), this);
@@ -74,6 +75,7 @@ export class DockBar {
     }
 
     sync() {
+        this._holds.sync();
         const dock = this._find();
         if (dock !== this._dock) {
             this._leave();
@@ -112,9 +114,6 @@ export class DockBar {
         }, this);
         dock.connectObject('notify::allocation', () => this._fit(), this);
         dock._slider.connectObject('notify::slide-x', () => this._follow(), this);
-        dock.connectObject('showing', () => this._watch(), this); // the pointer brought it, over a window
-        // Or got onto one that was out already: a window can fill the screen, or a menu close, while it is there.
-        box.connectObject('notify::hover', () => box.hover && this._watch(), this);
         // Dash to Dock makes its icons fit the display's width: they share it with these buttons now.
         const dash = dock.dash;
         this._maxSize = [dash._maxWidth, dash._maxHeight];
@@ -209,9 +208,6 @@ export class DockBar {
         if (!dock)
             return;
         this._dock = null;
-        if (this._watchId)
-            GLib.source_remove(this._watchId);
-        this._watchId = 0;
         if (this._fitId)
             global.compositor.get_laters().remove(this._fitId);
         this._fitId = 0;
@@ -270,33 +266,8 @@ export class DockBar {
             return;
         this._releaseId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 400, () => {
             this._releaseId = 0;
-            if (this._dock && !this._openMenu() && !this._watchId)
+            if (this._dock && !this._openMenu())
                 this._dock.dash.requiresVisibility = false;
-            return GLib.SOURCE_REMOVE;
-        });
-    }
-
-    /**
-     * Keeps a dock that the pointer is on for as long as it is along the bottom of the display, or in a menu of the dock.
-     * Dash to Dock alone lets it go the moment the pointer slips off one of its ends, or on an unlucky move while it
-     * slides in, and for an instant when a menu closes.
-     */
-    _watch() {
-        if (this._watchId)
-            return;
-        let gone = 0;
-        this._dock.dash.requiresVisibility = true;
-        this._watchId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, WATCH_MS, () => {
-            const {dash, _box: box, _menuOpened: appMenu} = this._dock, monitor = Main.layoutManager.primaryMonitor, [x, y] = global.get_pointer();
-            const there = monitor && pointerInPanelCorridor('bottom', monitor, {y: monitor.y + monitor.height - box.height}, x, y);
-            gone = there || appMenu || this._openMenu() ? 0 : gone + 1;
-            if (gone < GONE_AFTER) {
-                if (!dash.requiresVisibility) // Dash to Dock's own reason to show it ended
-                    dash.requiresVisibility = true;
-                return GLib.SOURCE_CONTINUE;
-            }
-            this._watchId = 0;
-            dash.requiresVisibility = false;
             return GLib.SOURCE_REMOVE;
         });
     }
@@ -327,6 +298,76 @@ export class DockBar {
             GLib.source_remove(this._releaseId);
         this._laterId = this._releaseId = 0;
         this._leave();
+        this._holds.destroy();
+    }
+}
+
+/**
+ * Keeps a dock that hides out for as long as it is in use, on every display: while the pointer is along the bottom
+ * under it, or a menu of it is open. Dash to Dock alone lets go when the pointer slips off one of its ends, and in
+ * "auto-hide" even while its dock is asked to stay: it went and came back with the next push. However Dash to Dock
+ * decides to hide a dock, it ends in _animateOut, so that is where it is refused.
+ */
+class DockHolds {
+    /** @param {(dock: object) => boolean} menuOpen - whether one of the bar's menus is open over this dock */
+    constructor(menuOpen) {
+        this._menuOpen = menuOpen;
+        this._docks = new Set();
+        this._waiting = new Map();
+    }
+
+    sync() {
+        for (const dock of docks()) {
+            if (this._docks.has(dock) || dock.position !== St.Side.BOTTOM)
+                continue;
+            this._docks.add(dock);
+            dock._animateOut = (time, delay) => {
+                if (this._waiting.has(dock) || this._inUse(dock))
+                    this._wait(dock);
+                else
+                    Object.getPrototypeOf(dock)._animateOut.call(dock, time, delay);
+            };
+            dock._box.connectObject('notify::hover', () => dock._box.hover && this._wait(dock), this);
+            dock.connectObject('destroy', () => this._drop(dock), this);
+        }
+    }
+
+    _inUse(dock) {
+        const monitor = Main.layoutManager.monitors[dock.monitorIndex], [x, y] = global.get_pointer();
+        return !!dock._menuOpened || this._menuOpen(dock) ||
+            (!!monitor && pointerInPanelCorridor('bottom', monitor, {y: monitor.y + monitor.height - dock._box.height}, x, y));
+    }
+
+    /** Once it has been out of use for a moment, Dash to Dock decides again. */
+    _wait(dock) {
+        if (this._waiting.has(dock))
+            return;
+        let gone = 0;
+        this._waiting.set(dock, GLib.timeout_add(GLib.PRIORITY_DEFAULT, WATCH_MS, () => {
+            gone = this._inUse(dock) ? 0 : gone + 1;
+            if (gone < GONE_AFTER)
+                return GLib.SOURCE_CONTINUE;
+            this._waiting.delete(dock);
+            dock.updateDashVisibility();
+            return GLib.SOURCE_REMOVE;
+        }));
+    }
+
+    _drop(dock) {
+        if (this._waiting.has(dock))
+            GLib.source_remove(this._waiting.get(dock));
+        this._waiting.delete(dock);
+        this._docks.delete(dock);
+    }
+
+    destroy() {
+        for (const dock of [...this._docks]) {
+            this._drop(dock);
+            dock._box.disconnectObject(this);
+            dock.disconnectObject(this);
+            delete dock._animateOut;
+            dock.updateDashVisibility();
+        }
     }
 }
 

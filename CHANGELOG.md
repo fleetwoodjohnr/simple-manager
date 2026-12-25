@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.3.3 — 2026-12-25
+
+The dock no longer drops and comes back under the pointer. **Log out and back in after updating**: the fix is in Simple
+Manager's GNOME extension, which GNOME loads at login.
+
+- **Fixed: with Auto-hide, the dock flashed when the pointer slipped past one of its ends.** Dash to Dock hid it although
+  it had been asked to stay, and the next push brought it back.
+- **Fixed: the dock on a second display flashed the same way, with Auto-hide and with Intelligent hide.** Only the main
+  display's dock was held.
+- On every display the dock now stays while the pointer is along the bottom under it or one of its menus is open, and
+  goes a moment after you leave.
+
 ## 1.3.2 — 2026-12-24
 
 The dock over windows that fill the screen, this time for every way of getting onto it. **Log out and back in after
