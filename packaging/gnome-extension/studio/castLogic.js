@@ -11,7 +11,12 @@ const tidy = name => String(name ?? '').replace(/\s+/g, ' ').trim().slice(0, 80)
 
 /** The screens to offer, by name, from the service's Displays property (unpacked). */
 export const screens = displays => (displays ?? []).filter(d => typeof d.uuid === 'string' && d.uuid)
-    .map(d => ({uuid: d.uuid, name: tidy(d['display-name'])})).sort((a, b) => a.name.localeCompare(b.name));
+    .map(d => ({uuid: d.uuid, name: tidy(d['display-name']), how: HOW[d.protocol]}))
+    .map((s, _i, all) => ({uuid: s.uuid, name: s.how && all.filter(o => o.name === s.name).length > 1 ? `${s.name} (${s.how})` : s.name}))
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+/** How a screen is reached, by the program's number; told when one screen is found in more than one way. */
+const HOW = {3: 'Wi-Fi Direct', 4: 'home network', 5: 'Google Cast'};
 
 /** What runs and what is left over from a crash, from systemd's list of units: [name, description, loaded, active, …]. */
 export function streams(units) {

@@ -10,6 +10,8 @@ describe('casting', () => {
     expect(screens([{ uuid: 'b', 'display-name': 'TV  \n two' }, { uuid: 'a', 'display-name': 'Beamer' }, { uuid: 'c', 'display-name': '' }, { 'display-name': 'no id' }])).toEqual([
       { uuid: 'a', name: 'Beamer' }, { uuid: 'b', name: 'TV two' }, { uuid: 'c', name: 'Unnamed screen' }])
     expect(screens(null)).toEqual([])
+    const tv = (uuid: string, protocol: number, name = 'TV') => ({ uuid, 'display-name': name, protocol })
+    expect(screens([tv('a', 3), tv('b', 5), tv('c', 5, 'Beamer')]).map((s: { name: string }) => s.name)).toEqual(['Beamer', 'TV (Google Cast)', 'TV (Wi-Fi Direct)'])
   })
 
   it('finds the cast that runs, and what a crash left behind', () => {

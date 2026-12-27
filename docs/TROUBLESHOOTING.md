@@ -28,7 +28,12 @@ other AirPlay-only screens can't be used from Linux.
 
 **It stays at Connecting, or says that the TV didn't connect.** Look at the TV: it may ask whether to allow this computer.
 Close the GNOME Network Displays app if it is open: it keeps searching, and a search cancels a Wi-Fi Direct connection.
-Check the name too: the list also shows your neighbours' TVs.
+Check the name too: the list also shows your neighbours' TVs. In a building full of Wi-Fi networks the TV may miss the
+computer's answer: try again closer to the TV, or press **Find them too** if the list offers it. Many TVs also take the picture
+over your home network, which is steadier.
+
+**A TV is listed twice.** It can be reached in more than one way. Take **home network** or **Wi-Fi Direct** before **Google
+Cast**: with some LG TVs, Google Cast from GNOME Network Displays is reported to freeze until the TV is restarted.
 
 **Casting ends right away.** Some TVs, among them some from LG and Roku, refuse GNOME Network Displays; Simple Manager can't
 change that. With a Chromecast, allow the firewall question when it comes. A VPN with a kill switch can block devices on your
