@@ -136,7 +136,7 @@ class Cast {
         global.backend.get_remote_access_controller()?.connectObject('new-handle', (_c, handle) => {
             if (!handle.is_recording && this.current && !this.current.chosen) {
                 this.current.chosen = true;
-                this._stopSearch(); // at once: the connection starts now, and a search would disturb it
+                this._stopSearch(); // at once: the service searches anew whenever the Wi-Fi changes state, which cancels the connection that starts now
                 this._changed();
                 this._read();
             }

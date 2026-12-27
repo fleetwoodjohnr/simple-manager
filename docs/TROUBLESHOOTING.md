@@ -26,6 +26,10 @@ can only be found while it shows. Then press **Search again**. A Chromecast has 
 not on a guest network. The card says when this computer's Wi-Fi has no Wi-Fi Direct, which Miracast needs. Apple TV and
 other AirPlay-only screens can't be used from Linux.
 
+**It stays at Connecting, or says that the TV didn't connect.** Look at the TV: it may ask whether to allow this computer.
+Close the GNOME Network Displays app if it is open: it keeps searching, and a search cancels a Wi-Fi Direct connection.
+Check the name too: the list also shows your neighbours' TVs.
+
 **Casting ends right away.** Some TVs, among them some from LG and Roku, refuse GNOME Network Displays; Simple Manager can't
 change that. With a Chromecast, allow the firewall question when it comes. A VPN with a kill switch can block devices on your
 own network: turn the VPN off while you cast.
