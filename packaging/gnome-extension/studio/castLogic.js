@@ -52,6 +52,15 @@ export const letsIn = zone => (zone?.target === 'ACCEPT' && !zone.rules_str?.inc
     return protocol === 'tcp' && from <= 7236 && to >= 60999;
 });
 
+/** Whether a zone lets screens on the home network be found: they answer by mDNS (Chromecast, and Miracast over the network). */
+export const letsFind = zone => letsIn({...zone, ports: []}) || !!zone?.services?.includes('mdns') || (zone?.ports ?? []).some(([ports, protocol]) => {
+    const [from, to = from] = String(ports).split('-').map(Number);
+    return protocol === 'udp' && from <= 5353 && to >= 5353;
+});
+
+/** The Wi-Fi Direct adapter a cast connects with, out of the same address; null for a screen on the home network. */
+export const directDevice = uri => /[?&]device=(\/org\/freedesktop\/NetworkManager\/Devices\/\d+)(?:&|$)/.exec(uri ?? '')?.[1] ?? null;
+
 /** Lets one address in, and only to the ports programs use. */
 export const doorRule = ip => `rule family="${isV4(ip) ? 'ipv4' : 'ipv6'}" source address="${ip}" port port="1025-65535" protocol="tcp" accept`;
 

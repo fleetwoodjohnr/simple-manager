@@ -1578,7 +1578,7 @@ class Casting extends Tab {
             return;
         const {current, installed, leaving, note, searching} = cast;
         // Made anew only when it says something else: the keyboard may be on one of the screens.
-        const key = JSON.stringify([current, installed, leaving, note, searching, cast.screens]);
+        const key = JSON.stringify([current, installed, leaving, note, searching, cast.screens, cast.hiding]);
         if (key === this._key)
             return;
         this._key = key;
@@ -1597,6 +1597,8 @@ class Casting extends Tab {
                 this.island.close();
                 Shell.AppSystem.get_default().lookup_app('simple-manager.desktop')?.activate();
             }));
+        } else if (current?.chosen && !current.linked) {
+            say(`Connecting to ${current.name}…`, 'Look at the TV: it may ask whether to allow this computer. This can take half a minute.', button('Cancel', 'sm-isl-pill', () => cast.stop()));
         } else if (current?.chosen) {
             say(`Casting to ${current.name}`, 'Sound goes there too. Pick another output in the volume menu to hear it here.', button('Stop casting', 'sm-isl-pill', () => cast.stop()));
         } else if (current) {
@@ -1608,6 +1610,10 @@ class Casting extends Tab {
                 !searching && button('Search again', 'sm-isl-pill', () => cast.searchAgain())));
             if (note)
                 this._page.add_child(wrapped(note, 'sm-isl-soft'));
+            if (cast.hiding) {
+                this._page.add_child(hbox({style_class: 'sm-isl-row'}, label('Your firewall hides Chromecasts and other screens on your home network.', 'sm-isl-soft', {x_expand: true}),
+                    button('Find them too', 'sm-isl-pill', () => cast.findHidden(), 'Let screens on your home network be found for five minutes')));
+            }
             if (cast.screens.length) {
                 this._page.add_child(scroll(vbox({style_class: 'sm-isl-list', x_expand: true}, ...cast.screens.map(screen =>
                     button(hbox({style_class: 'sm-isl-row'}, icon('video-display-symbolic', 22), label(screen.name, 'sm-isl-strong', {x_expand: true})), 'sm-isl-card', () => {

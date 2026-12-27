@@ -4,7 +4,7 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import System from 'system';
 
-import {STREAM, doorRule, letsIn, screens, streams, tvAddress} from 'file:///studio/castLogic.js';
+import {STREAM, doorRule, letsFind, letsIn, screens, streams, tvAddress} from 'file:///studio/castLogic.js';
 
 const check = (what, right, seen) => {
     print(`${right ? 'ok  ' : 'FAIL'} ${what}${right ? '' : `: ${JSON.stringify(seen)}`}`);
@@ -51,6 +51,11 @@ if (ARGV[0] === 'streams') {
     const F = 'org.fedoraproject.FirewallD1', zone = (method, types, values) => call(Gio.DBus.system, F, '/org/fedoraproject/FirewallD1', `${F}.zone`, method, types, values);
     const open = name => letsIn(zone('getZoneSettings2', '(s)', [name])[0]);
     check('which zones let a screen connect', ['FedoraWorkstation', 'trusted'].every(open) && !['FedoraServer', 'public', 'home', 'drop', 'nm-shared', 'P2P-WiFi-Display'].some(open), null);
+    const finds = name => letsFind(zone('getZoneSettings2', '(s)', [name])[0]);
+    check('which zones let screens be found', ['FedoraWorkstation', 'public', 'home', 'trusted'].every(finds) && !['FedoraServer', 'drop', 'nm-shared'].some(finds), null);
+    zone('addService', '(ssi)', ['FedoraServer', 'mdns', 3]);
+    check('and they are found once mDNS is let in', finds('FedoraServer'), zone('getZoneSettings2', '(s)', ['FedoraServer']));
+    until('which ends by itself', () => !finds('FedoraServer'));
     const rule = doorRule('192.168.1.20'), there = () => zone('getRichRules', '(s)', ['public'])[0];
     zone('addRichRule', '(ssi)', ['public', rule, 3]);
     check('the rule is taken', there().length === 1 && there()[0].includes('192.168.1.20'), there());

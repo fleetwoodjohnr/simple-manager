@@ -11,13 +11,14 @@ import {PopupMenuSection} from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {QuickMenuToggle, SystemIndicator} from 'resource:///org/gnome/shell/ui/quickSettings.js';
 import {getMixerControl} from 'resource:///org/gnome/shell/ui/status/volume.js';
 
-import {SOUND, STREAM, doorRule, letsIn, routeDevice, screens, streams, tvAddress} from '../castLogic.js';
+import {SOUND, STREAM, directDevice, doorRule, letsFind, letsIn, routeDevice, screens, streams, tvAddress} from '../castLogic.js';
 
 const SERVICE = 'gnome-network-displays-daemon';
 const MANAGER = 'org.gnome.NetworkDisplays.Manager', MANAGER_PATH = '/org/gnome/NetworkDisplays/Manager';
 const SYSTEMD = 'org.freedesktop.systemd1', SYSTEMD_PATH = '/org/freedesktop/systemd1';
 const FIREWALL = 'org.fedoraproject.FirewallD1', FIREWALL_PATH = '/org/fedoraproject/FirewallD1';
 const PROPERTIES = 'org.freedesktop.DBus.Properties';
+const NETWORK = 'org.freedesktop.NetworkManager';
 /** A search slows the Wi-Fi down, so it ends by itself, even if the shell is gone. */
 const SEARCH_SECONDS = 120;
 /** How long the firewall lets a screen connect. A connection that is there by then stays. */
@@ -57,10 +58,12 @@ class Cast {
     constructor() {
         /** What can be cast to now: [{uuid, name}] */
         this.screens = [];
-        /** The cast that runs: {unit, name, chosen}. `chosen`: GNOME has been told what to show. */
+        /** The cast that runs: {unit, name, chosen, linked}. `chosen`: GNOME has been told what to show; `linked`: the screen has answered. */
         this.current = null;
         /** What to say about the last one. */
         this.note = '';
+        /** The firewall zone that keeps screens on the home network from being found, if one does. */
+        this.hiding = null;
         this._lists = new Set();
         this._watchers = new Set();
     }
@@ -86,6 +89,31 @@ class Cast {
             this.note = '';
         this._tired = false;
         this._changed();
+        if (open && this.installed)
+            this._readHiding();
+    }
+
+    /** Lets screens on the home network be found, for as long as a search may take. Asks for the password. */
+    async findHidden() {
+        try {
+            await zones('addService', '(ssi)', [this.hiding, 'mdns', DOOR_SECONDS], {password: true, timeout: 180000});
+        } catch (error) {
+            console.warn(`simple-manager: casting, the firewall: ${error.message}`);
+            return;
+        }
+        this.hiding = null;
+        this._stopSearch(); // and a new one, which asks the network again at once
+        this._changed();
+    }
+
+    async _readHiding() {
+        const adapter = routeDevice(await output(['ip', 'route', 'show', 'default']).catch(() => ''));
+        const zone = adapter && await this._zone(adapter);
+        const hiding = zone && !letsFind(zone.settings) ? zone.name : null;
+        if (hiding !== this.hiding) {
+            this.hiding = hiding;
+            this._changed();
+        }
     }
 
     searchAgain() {
@@ -108,8 +136,9 @@ class Cast {
         global.backend.get_remote_access_controller()?.connectObject('new-handle', (_c, handle) => {
             if (!handle.is_recording && this.current && !this.current.chosen) {
                 this.current.chosen = true;
-                this._moveSound();
+                this._stopSearch(); // at once: the connection starts now, and a search would disturb it
                 this._changed();
+                this._read();
             }
         }, this);
         this._mixer = getMixerControl();
@@ -164,13 +193,18 @@ class Cast {
             // In a moment, if nothing needs it by then: a click on a screen closes the list first and starts the cast next.
             this._endId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, this._on ? 1000 : 0, () => {
                 this._endId = 0;
-                if (this._search && !this._needed) {
-                    this._ending = true;
-                    this._search.send_signal(15);
-                }
+                if (!this._needed)
+                    this._stopSearch();
                 return GLib.SOURCE_REMOVE;
             });
         }
+    }
+
+    _stopSearch() {
+        if (!this._search || this._ending)
+            return;
+        this._ending = true;
+        this._search.send_signal(15);
     }
 
     _readScreens() {
@@ -212,8 +246,10 @@ class Cast {
         this._end();
         try {
             await systemd('StopUnit', '(ss)', [current.unit, 'replace']);
-            for (let i = 0; i < 50 && (await this._units()).some(([unit]) => unit === current.unit); i++)
+            // The program crashes when it is stopped (0.99, its issue 496): that is an end too, and is cleared away.
+            for (let i = 0; i < 50 && (await this._units()).some(([unit, , , active]) => unit === current.unit && active !== 'failed'); i++)
                 await pause(200);
+            systemd('ResetFailedUnit', '(s)', [current.unit]).catch(() => {});
         } catch (error) {
             console.warn(`simple-manager: casting: ${error.message}`);
         }
@@ -248,14 +284,15 @@ class Cast {
         } else if (!found.live && current) {
             this._end();
             if (current.chosen) {
-                const title = `Casting to ${current.name} has ended`;
-                const advice = `If that wasn’t you: check that it is on and shows its screen mirroring page, then try again.${
+                const title = current.linked ? `Casting to ${current.name} has ended` : `${current.name} didn’t connect`;
+                const advice = `${current.linked ? 'If that wasn’t you: check' : 'It may have asked whether to allow this computer. Check'} that it is on and shows its screen mirroring page, then try again.${
                     current.shut ? ' Your firewall wasn’t opened for it, which can be the reason.' : ''}`;
                 this.note = `${title}. ${advice}`;
                 Main.notify(title, advice);
             }
             this._changed();
         }
+        await this._readLink(this.current).catch(() => {}); // it has just ended
         if (this.current && !this._pollId) {
             this._pollId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, POLL_MS, () => {
                 this._pollId = 0;
@@ -263,6 +300,29 @@ class Cast {
                 return GLib.SOURCE_REMOVE;
             });
         }
+    }
+
+    /** Over Wi-Fi Direct a screen may first ask its owner: until it has answered there is no picture, and the sound stays here. */
+    async _readLink(current) {
+        if (!current?.chosen || current.linked)
+            return;
+        current.device ??= directDevice(await this._address(current.unit)) ?? '';
+        if (current.device && !await this._activated(current.device))
+            return;
+        current.linked = true;
+        this._moveSound();
+        this._changed();
+    }
+
+    async _activated(device) {
+        return (await ask(Gio.DBus.system, NETWORK, device, PROPERTIES, 'Get', '(ss)', [`${NETWORK}.Device`, 'State']))[0] === 100;
+    }
+
+    /** What a cast was started with: its screen's address. */
+    async _address(unit) {
+        const [path] = await systemd('GetUnit', '(s)', [unit]);
+        const [[[, argv]]] = await ask(Gio.DBus.session, SYSTEMD, path, PROPERTIES, 'Get', '(ss)', [`${SYSTEMD}.Service`, 'ExecStart']);
+        return argv[1];
     }
 
     _end() {
@@ -283,7 +343,7 @@ class Cast {
 
     /** The cast has made a sound device: what plays goes there from now on, as with any device picked in the volume menu. */
     _moveSound() {
-        const there = this.current?.chosen && !this._soundBefore && this._soundThere;
+        const there = this.current?.linked && !this._soundBefore && this._soundThere;
         if (!there)
             return;
         this._soundBefore = this._mixer.get_default_sink()?.name ?? null;
@@ -297,29 +357,30 @@ class Cast {
      * for a few minutes: this one address, and gone by itself, so that ending a cast needs no password.
      */
     async _openDoor(current) {
-        const [path] = await systemd('GetUnit', '(s)', [current.unit]);
-        const [[[, argv]]] = await ask(Gio.DBus.session, SYSTEMD, path, PROPERTIES, 'Get', '(ss)', [`${SYSTEMD}.Service`, 'ExecStart']);
-        const address = tvAddress(argv[1]);
+        const address = tvAddress(await this._address(current.unit));
         if (!address)
             return;
-        const adapter = routeDevice(await output(['ip', 'route', 'get', address]).catch(() => ''));
-        let zone, settings;
-        try {
-            [zone] = adapter ? await zones('getZoneOfInterface', '(s)', [adapter]) : [''];
-            zone ||= (await ask(Gio.DBus.system, FIREWALL, FIREWALL_PATH, FIREWALL, 'getDefaultZone'))[0];
-            [settings] = await zones('getZoneSettings2', '(s)', [zone]);
-        } catch {
-            return; // firewalld isn't running
-        }
-        if (letsIn(settings))
+        const zone = await this._zone(routeDevice(await output(['ip', 'route', 'get', address]).catch(() => '')));
+        if (!zone || letsIn(zone.settings))
             return;
         try {
-            await zones('addRichRule', '(ssi)', [zone, doorRule(address), DOOR_SECONDS], {password: true, timeout: 180000});
+            await zones('addRichRule', '(ssi)', [zone.name, doorRule(address), DOOR_SECONDS], {password: true, timeout: 180000});
         } catch (error) {
             if (!error.message.includes('ALREADY_ENABLED')) {
                 current.shut = true;
                 throw error;
             }
+        }
+    }
+
+    /** The firewall zone of an adapter: {name, settings}, or null while firewalld isn't running. */
+    async _zone(adapter) {
+        try {
+            let [name] = adapter ? await zones('getZoneOfInterface', '(s)', [adapter]) : [''];
+            name ||= (await ask(Gio.DBus.system, FIREWALL, FIREWALL_PATH, FIREWALL, 'getDefaultZone'))[0];
+            return {name, settings: (await zones('getZoneSettings2', '(s)', [name]))[0]};
+        } catch {
+            return null;
         }
     }
 }
@@ -353,7 +414,8 @@ class CastToggle extends QuickMenuToggle {
         this.visible = cast.installed;
         this.checked = !!current;
         this.subtitle = current?.name ?? null;
-        const items = current?.chosen ? [[`Stop casting to ${current.name}`, () => cast.stop()]]
+        const items = current?.chosen ? [...current.linked ? [] : [['Connecting… Look at the TV: it may ask you to allow this computer.']],
+            [`Stop casting to ${current.name}`, () => cast.stop()]]
             : current ? [['Choose what to show in the window that opened']]
                 : cast.screens.map(s => [s.name, () => {
                     Main.panel.closeQuickSettings(); // it stays open by itself, over the window in which GNOME asks what to show
@@ -365,6 +427,8 @@ class CastToggle extends QuickMenuToggle {
             items.push(['Search again', () => cast.searchAgain()]);
         else if (!current && !cast.screens.length)
             items.push(['Looking for screens… Open screen mirroring on your TV.']);
+        if (!current && cast.hiding)
+            items.push(['Find Chromecasts too (your firewall hides them)', () => cast.findHidden()]);
         // The menu is made anew only when it says something else: the pointer or the keyboard may be on it.
         const key = JSON.stringify(items);
         if (key === this._key)

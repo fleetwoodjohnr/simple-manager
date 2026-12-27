@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 // @ts-expect-error plain JavaScript of the GNOME extension
 import * as logic from '../../packaging/gnome-extension/studio/castLogic.js'
 
-const { doorRule, letsIn, routeDevice, screens, streams, tvAddress } = logic
+const { directDevice, doorRule, letsFind, letsIn, routeDevice, screens, streams, tvAddress } = logic
 const unit = (id: string, state: string, about = 'GNOME Network Displays stream for Living room') => [`gnome-network-displays-stream-${id}.service`, about, 'loaded', state, 'running', '', '/x', 0, '', '/']
 
 describe('casting', () => {
@@ -46,5 +46,15 @@ describe('casting', () => {
   it('knows the adapter an address is reached through', () => {
     expect(routeDevice('192.168.1.20 dev wlp3s0 src 192.168.1.5 uid 1000 \n    cache')).toBe('wlp3s0')
     expect(routeDevice('RTNETLINK answers: Network is unreachable')).toBeNull()
+  })
+
+  it('knows a Wi-Fi Direct cast from one over the home network', () => {
+    expect(directDevice('gnome-network-displays://sink?peer=/org/freedesktop/NetworkManager/WifiP2PPeer/1&protocol=3&device=/org/freedesktop/NetworkManager/Devices/4')).toBe('/org/freedesktop/NetworkManager/Devices/4')
+    expect(['gnome-network-displays://sink?protocol=5&ip=192.168.1.20', 'gnome-network-displays://sink?name=x&device=/etc/passwd', null].map(directDevice)).toEqual([null, null, null])
+  })
+
+  it('tells whether the firewall hides screens on the home network', () => {
+    expect([{ services: ['cockpit', 'dhcpv6-client'], ports: [['47645', 'tcp'], ['5353', 'tcp']] }, { target: 'ACCEPT', rules_str: ['rule priority="32767" reject'] }, null].map(letsFind)).toEqual([false, false, false])
+    expect([{ services: ['mdns'] }, { ports: [['1025-65535', 'udp']] }, { ports: [['5353', 'udp']] }, { target: 'ACCEPT' }].map(letsFind)).toEqual([true, true, true, true])
   })
 })

@@ -14,7 +14,8 @@ Manager's GNOME extension, which GNOME loads at login.
 - The casting itself is done by GNOME Network Displays. Setting up installs it from your system's own repositories, after
   showing what that brings.
 - A Chromecast fetches the picture from this computer. If your firewall would refuse that, you are asked for your password,
-  and only that one device may connect, for five minutes.
+  and only that one device may connect, for five minutes. If it hides Chromecasts altogether, the Cast list says so and
+  **Find them too** lets screens on your home network be found for five minutes.
 - **Fixed: custom firewall rules were never counted.** A port that only such a rule opens was shown as refused. The
   Firewall page now names zones with custom rules, and says when it can't tell.
 - **Fixed: a phone hotspot's and virtual machines' firewall zone was called open to everyone.** It refuses what isn't
