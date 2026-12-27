@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 // @ts-expect-error plain JavaScript of the GNOME extension
 import * as logic from '../../packaging/gnome-extension/studio/castLogic.js'
 
-const { directDevice, doorRule, letsFind, letsIn, routeDevice, screens, streams, tvAddress } = logic
+const { directDevice, doorRule, homeAdapter, letsFind, letsIn, routeDevice, screens, streams, tvAddress } = logic
 const unit = (id: string, state: string, about = 'GNOME Network Displays stream for Living room') => [`gnome-network-displays-stream-${id}.service`, about, 'loaded', state, 'running', '', '/x', 0, '', '/']
 
 describe('casting', () => {
@@ -53,6 +53,13 @@ describe('casting', () => {
   it('knows a Wi-Fi Direct cast from one over the home network', () => {
     expect(directDevice('gnome-network-displays://sink?peer=/org/freedesktop/NetworkManager/WifiP2PPeer/1&protocol=3&device=/org/freedesktop/NetworkManager/Devices/4')).toBe('/org/freedesktop/NetworkManager/Devices/4')
     expect(['gnome-network-displays://sink?protocol=5&ip=192.168.1.20', 'gnome-network-displays://sink?name=x&device=/etc/passwd', null].map(directDevice)).toEqual([null, null, null])
+  })
+
+  it('looks at the home network, not at a VPN or its kill switch', () => {
+    const routes = 'default dev pvpnksintrf0 proto static metric 98\ndefault via 192.168.1.1 dev wlp3s0 proto dhcp src 192.168.1.5 metric 600 \n'
+    expect(homeAdapter(routes, (name: string) => name === 'wlp3s0')).toBe('wlp3s0')
+    expect(homeAdapter(routes, () => false)).toBe('pvpnksintrf0')
+    expect(homeAdapter('', () => true)).toBeNull()
   })
 
   it('tells whether the firewall hides screens on the home network', () => {

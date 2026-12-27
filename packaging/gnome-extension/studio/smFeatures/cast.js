@@ -11,7 +11,7 @@ import {PopupMenuSection} from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {QuickMenuToggle, SystemIndicator} from 'resource:///org/gnome/shell/ui/quickSettings.js';
 import {getMixerControl} from 'resource:///org/gnome/shell/ui/status/volume.js';
 
-import {SOUND, STREAM, directDevice, doorRule, letsFind, letsIn, routeDevice, screens, streams, tvAddress} from '../castLogic.js';
+import {SOUND, STREAM, directDevice, doorRule, homeAdapter, letsFind, letsIn, routeDevice, screens, streams, tvAddress} from '../castLogic.js';
 
 const SERVICE = 'gnome-network-displays-daemon';
 const MANAGER = 'org.gnome.NetworkDisplays.Manager', MANAGER_PATH = '/org/gnome/NetworkDisplays/Manager';
@@ -107,7 +107,8 @@ class Cast {
     }
 
     async _readHiding() {
-        const adapter = routeDevice(await output(['ip', 'route', 'show', 'default']).catch(() => ''));
+        const adapter = homeAdapter(await output(['ip', 'route', 'show', 'default']).catch(() => ''),
+            name => GLib.file_test(`/sys/class/net/${name}/device`, GLib.FileTest.EXISTS));
         const zone = adapter && await this._zone(adapter);
         const hiding = zone && !letsFind(zone.settings) ? zone.name : null;
         if (hiding !== this.hiding) {

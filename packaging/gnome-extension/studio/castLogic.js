@@ -71,3 +71,9 @@ export const doorRule = ip => `rule family="${isV4(ip) ? 'ipv4' : 'ipv6'}" sourc
 
 /** The network adapter an address is reached through, from `ip route get`. */
 export const routeDevice = text => /\bdev ([\w.@-]{1,32})\b/.exec(text ?? '')?.[1] ?? null;
+
+/** The adapter of the home network, out of `ip route show default`: a VPN or its kill switch may come first, but is no real adapter. */
+export function homeAdapter(routes, isReal) {
+    const adapters = String(routes ?? '').split('\n').map(routeDevice).filter(Boolean);
+    return adapters.find(isReal) ?? adapters[0] ?? null;
+}
