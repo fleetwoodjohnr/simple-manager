@@ -1200,6 +1200,21 @@ def dock_bar():
     ok("dock: the bar is gone and its space free; tray, quick settings and clock are in the dock, on one sheet of glass")
     shot("dock")
 
+    # GNOME's sign that the screen is shared is as big as the other icons, not the size it has without the bar's own rules
+    sessions = "org.gnome.Mutter.ScreenCast"
+    path = bus.call_sync(sessions, "/org/gnome/Mutter/ScreenCast", sessions, "CreateSession", GLib.Variant("(a{sv})", ({},)), None, 0, -1, None).unpack()[0]
+    bus.call_sync(sessions, path, f"{sessions}.Session", "Start", None, None, 0, -1, None)
+    sizes = """(() => {
+        const {screenSharing: sign, quickSettings} = Main.panel.statusArea, all = a => [a, ...a.get_children().flatMap(all)];
+        const icons = a => all(a).filter(i => i instanceof imports.gi.St.Icon && i.mapped).map(i => Math.round(i.get_theme_node().get_length('icon-size')));
+        return sign.mapped && {sign: icons(sign), tray: icons(quickSettings), height: sign.height, dock: global._sm.module('top-bar')._dockBar.background.height};
+    })()"""
+    until("the sharing sign as small as the tray's icons", lambda: (s := ev(sizes)) and len(s["sign"]) == 2 and {*s["sign"]} == {*s["tray"]} and s["height"] <= s["dock"] / 2 + 2)
+    shot("dock-sharing")
+    bus.call_sync(sessions, path, f"{sessions}.Session", "Stop", None, None, 0, -1, None)
+    until("the sign gone", lambda: not ev(sizes), 10)
+    ok("dock: the sign that the screen is shared fits in with the tray")
+
     # -- menus, by pointer and by keyboard
     def menu(name):
         d = dock(f"the {name} menu", lambda d: d["menuName"] == name)

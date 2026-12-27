@@ -32,6 +32,11 @@ Check the name too: the list also shows your neighbours' TVs. In a building full
 computer's answer: try again closer to the TV, or press **Find them too** if the list offers it. Many TVs also take the picture
 over your home network, which is steadier.
 
+**The picture stutters or comes late.** Google Cast collects some picture before it shows it, so a delay stays: it suits films and
+slides, not games. Stuttering usually means that the processor has to compress the picture. A graphics chip can do that, but
+Fedora leaves it out of its driver: with RPM Fusion switched on, `sudo dnf install mesa-va-drivers-freeworld` adds it for AMD
+graphics.
+
 **A TV is listed twice.** It can be reached in more than one way. Take **home network** or **Wi-Fi Direct** before **Google
 Cast**: with some LG TVs, Google Cast from GNOME Network Displays is reported to freeze until the TV is restarted.
 

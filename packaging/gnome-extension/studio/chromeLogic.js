@@ -347,8 +347,13 @@ ${raised('.bottom.extended.shrink', 0, 3)}
 #smDockStatus .panel-button { -natural-hpadding: 10px; -minimum-hpadding: 6px; margin: 9px 0; border-radius: 14px; color: ${d.foreground}; font-weight: 600; background-color: transparent; transition-duration: 150ms; }
 #smDockStatus .panel-button:hover, #smDockStatus .panel-button:focus { background-color: ${soft(0.12)}; }
 #smDockStatus .panel-button:active, #smDockStatus .panel-button:checked { background-color: ${soft(0.2)}; }
-#smDockStatus .panel-button.screen-recording-indicator { background-color: #c01c28; color: #ffffff; }
-#smDockStatus .panel-button.screen-sharing-indicator { background-color: #e66100; color: #ffffff; }
+${[['recording', '224,27,36'], ['sharing', '230,97,0']].map(([what, tint]) => { // GNOME gives these two their size only in its own bar
+        const sign = `#smDockStatus .panel-button.screen-${what}-indicator`;
+        return `${sign} { margin: 17px 4px; border-radius: 12px; background-color: rgba(${tint},0.42); }
+${sign}:hover, ${sign}:focus { background-color: rgba(${tint},0.62); }
+${sign} StIcon { icon-size: 1.15em; }
+${sign} StBoxLayout { spacing: 7px; }`;
+    }).join('\n')}
 #smDockStatus .system-status-icon { icon-size: 1.15em; padding: 0 4px; margin: 0 3px; }
 #smDockStatus .panel-status-indicators-box { spacing: 5px; }
 #smDockStatus .panel-status-indicators-box > .system-status-icon { padding: 0; }
