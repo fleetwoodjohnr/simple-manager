@@ -10,6 +10,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 
 sys.dont_write_bytecode = True
@@ -761,7 +762,8 @@ def island_tabs():
 
 
 # Stand-ins for what casts: the service of GNOME Network Displays (its program finds two screens after a moment), the user's
-# systemd and firewalld. What they are asked is kept in ~/cast.log. The names and types are those of 0.99.
+# systemd and firewalld. What they are asked is kept in ~/cast.log. The names and types are those of 0.99. cast_sender.py's
+# part, the Google Cast device "Attic", is played by the same program (py/tests/test_cast_sender.py has the real one).
 CASTER = r"""#!/usr/bin/python3 -I
 import os, signal, sys
 from gi.repository import Gio, GLib
@@ -796,21 +798,31 @@ if sys.argv[0].endswith('daemon'):
     own(Gio.BusType.SESSION, NAME, {PATH: (XML, call, lambda *_: displays())})
     GLib.timeout_add(700, more)
     GLib.timeout_add(100, lambda: True)  # lets Python see the signal
+elif sys.argv[1:] == ['find']:
+    log('find')
+    print('[]\n[{"id": "c-attic", "name": "Attic", "ip": "192.168.1.30", "port": 8009}]', flush=True)
 else:
     units, fw = {}, {'ports': [('47645', 'tcp')], 'services': ['mdns'], 'refuse': False}
-    UNITS = "<node><interface name='org.freedesktop.systemd1.Manager'><method name='ListUnitsByPatterns'><arg type='as' direction='in'/><arg type='as' direction='in'/><arg type='a(ssssssouso)' direction='out'/></method><method name='GetUnit'><arg type='s' direction='in'/><arg type='o' direction='out'/></method><method name='StopUnit'><arg type='s' direction='in'/><arg type='s' direction='in'/><arg type='o' direction='out'/></method><method name='ResetFailedUnit'><arg type='s' direction='in'/></method></interface></node>"
-    TEST = "<node><interface name='test.Units'><method name='Add'><arg type='s' direction='in'/><arg type='s' direction='in'/><arg type='s' direction='in'/></method><method name='End'><arg type='s' direction='in'/></method><method name='Zone'><arg type='s' direction='in'/><arg type='b' direction='in'/></method><method name='Services'><arg type='as' direction='in'/></method></interface></node>"
+    UNITS = "<node><interface name='org.freedesktop.systemd1.Manager'><method name='ListUnitsByPatterns'><arg type='as' direction='in'/><arg type='as' direction='in'/><arg type='a(ssssssouso)' direction='out'/></method><method name='GetUnit'><arg type='s' direction='in'/><arg type='o' direction='out'/></method><method name='StopUnit'><arg type='s' direction='in'/><arg type='s' direction='in'/><arg type='o' direction='out'/></method><method name='ResetFailedUnit'><arg type='s' direction='in'/></method><method name='StartTransientUnit'><arg type='s' direction='in'/><arg type='s' direction='in'/><arg type='a(sv)' direction='in'/><arg type='a(sa(sv))' direction='in'/><arg type='o' direction='out'/></method></interface></node>"
+    TEST = "<node><interface name='test.Units'><method name='Add'><arg type='s' direction='in'/><arg type='s' direction='in'/><arg type='s' direction='in'/></method><method name='End'><arg type='s' direction='in'/></method><method name='Answer'><arg type='s' direction='in'/></method><method name='Zone'><arg type='s' direction='in'/><arg type='b' direction='in'/></method><method name='Services'><arg type='as' direction='in'/></method></interface></node>"
     SERVICE = "<node><interface name='org.freedesktop.systemd1.Service'><property name='ExecStart' type='a(sasbttttuii)' access='read'/></interface></node>"
     def call(conn, _s, _p, _i, method, args, inv):
         a = args.unpack()
         if method == 'ListUnitsByPatterns':
-            return inv.return_value(V('(a(ssssssouso))', ([(u, f'GNOME Network Displays stream for {n}', 'loaded', s, s, '', '/unit', 0, '', '/') for u, (n, s, _x) in units.items()],)))
+            return inv.return_value(V('(a(ssssssouso))', ([(u, n if n.startswith('Casting to') else f'GNOME Network Displays stream for {n}', 'loaded', s, s, '', '/unit', 0, '', '/') for u, (n, s, _x) in units.items()],)))
         if method == 'GetUnit':
             return inv.return_value(V('(o)', ('/unit',)))
         if method == 'Add':
             if a[0] in units:
                 return inv.return_dbus_error('org.freedesktop.systemd1.UnitExists', 'it is there already')
             units[a[0]] = [a[1], 'active', a[2]]
+        elif method == 'StartTransientUnit':
+            p = dict(a[2])
+            log(f"run {' '.join(p['ExecStart'][0][1][-3:])} {p['Type']}")
+            units[a[0]] = [p['Description'], 'activating', '']
+            return inv.return_value(V('(o)', ('/job',)))
+        elif method == 'Answer':
+            units[a[0]][1] = 'active'
         elif method == 'End':
             units.pop(a[0]) if a[0] in units else units.clear()
         elif method == 'Services':
@@ -980,6 +992,36 @@ def cast():
             quiet()
     ok("cast: a screen that hasn't answered is shown as connecting, without a search in its way; one that never does is told")
 
+    # a Google Cast device: through Simple Manager's own program, without the firewall
+    ev(f"global._sm.module('top-bar').island.close(); global._sm.sender = global._sm.cast._sender; global._sm.cast._sender = ['{HOME}/bin/units']; true")
+    if not ev("global._sm.sender.at(-1).endsWith('/studio/cast_sender.py') && imports.gi.GLib.file_test(global._sm.sender.at(-1), 1 << 4)"):
+        fail(f"the program that casts isn't where it is looked for: {ev('global._sm.sender')}")
+    time.sleep(1.5)  # the last search ends with the list
+    show()
+    until("the device in the list, and the service's screens, which come later", lambda: all(n in words() for n in ("Attic", "Beamer", "Living room")))
+    until("the device in the list", there("Cast to Attic"))
+    shot("cast-devices")
+    before = len(said())
+    click(find("Cast to Attic"))
+    until("the cast to it", lambda: (current() or {}).get("name") == "Attic")
+    until("the search ended, which it doesn't need", lambda: "search ended" in said()[before:])
+    choose()
+    show()
+    until("connecting to it", lambda: "Connecting to Attic" in words())
+    ev("global._sm.mixer.sinks.push({name: 'simple_manager_cast'}); global._sm.mixer.sinks.splice(global._sm.mixer.sinks.findIndex(s => s.name.startsWith('gnome_network')), 1); true")
+    time.sleep(1)
+    if ev("global._sm.mixer.get_default_sink().name") != "speakers":
+        fail("the sound went to a device that hasn't answered")
+    test("Answer", "(s)", "simple-manager-cast.service")
+    until("casting to it", lambda: "Casting to Attic" in words() and ev("global._sm.mixer.get_default_sink().name") == "simple_manager_cast")
+    click(find("Stop casting"))
+    until("stopped too", lambda: current() is None and "StopUnit simple-manager-cast.service" in said())
+    until("all of it gone", lambda: not ev("global._sm.cast.leaving"))
+    if [x for x in said()[before:] if x.startswith(("run", "add"))] != ["run cast 192.168.1.30 8009 notify"] or ev("global._sm.mixer.get_default_sink().name") != "speakers":
+        fail(f"a cast to a Google Cast device: {said()[before:]}")
+    ev("global._sm.mixer.sinks.push({name: 'gnome_network_displays_0123abcd'}); global._sm.cast._sender = ['/bin/false']; global._sm.cast._devices = null; true")
+    ok("cast: a Google Cast device goes through Simple Manager's own program; the firewall isn't asked")
+
     # a firewall that hides the screens of the home network
     ev("global._sm.module('top-bar').island.close(); true")
     test("Services", "(as)", ["cockpit"])
@@ -1038,6 +1080,93 @@ def cast():
     ev("global._sm.module('top-bar').island.close(); true")
     quiet()
     ok("cast: goes on without the shell's buttons; the setting takes the button away")
+
+
+def cast_picture():
+    """cast_sender.py with GNOME's own window that asks what to show, and the real picture of the screen, to a stand-in device."""
+    sys.path.insert(0, "/src/py")
+    from tests import test_cast_sender as cast_test  # its Device
+    env = {**os.environ, "XDG_CURRENT_DESKTOP": "GNOME", "XDG_SESSION_TYPE": "wayland", "GSK_RENDERER": "cairo"}
+    for program in ("/usr/bin/pipewire", "/usr/bin/wireplumber", "/usr/bin/pipewire-pulse", "/usr/libexec/xdg-desktop-portal-gnome", "/usr/libexec/xdg-desktop-portal"):
+        clients.append(subprocess.Popen([program, *["-r"] * ("portal" in program)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+        time.sleep(1)
+    names = lambda: bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "ListNames", None, None, 0, -1, None).unpack()[0]
+    until("the portal", lambda: "org.freedesktop.portal.Desktop" in names())
+    asking = "global.get_window_actors().map(a => a.meta_window).find(w => /portal/.test(w.get_wm_class() ?? ''))"
+
+    def begin(folder):
+        device = cast_test.Device(folder, codec="vp8", lose=0)
+        return device, subprocess.Popen([sys.executable, "-I", "-B", cast_test.PROGRAM, "cast", "127.0.0.1", str(device.port)], env=env, stderr=subprocess.PIPE, text=True)
+    with tempfile.TemporaryDirectory() as folder:
+        device, sender = begin(folder)
+        until("GNOME asks what to show", lambda: ev(f"!!{asking}?.has_focus()"))
+        time.sleep(1)
+        shot("cast-asks")
+        tap(0xFF1B)  # Escape
+        if sender.wait(10) or device.said:
+            fail(f"cancelled, but: {sender.returncode}, {device.said}, {sender.stderr.read()}")
+        until("the window is gone", lambda: ev(f"!{asking}"))
+        ok("cast: nothing is asked of the device before it is chosen what to show; cancelling ends it")
+
+        def choose():
+            until("GNOME asks again", lambda: ev(f"!!{asking}?.has_focus()"))
+            time.sleep(1)
+            x, y = ev(f"(r => [r.x, r.y])({asking}.get_frame_rect())")
+            for dx, dy in ((237, 254), (616, 23)):  # the first display, then Share
+                ev(f"global._sm.move({x + dx}, {y + dy})")
+                time.sleep(0.3)
+                ev("global._sm.button(true)")
+                time.sleep(0.05)
+                ev("global._sm.button(false)")
+                time.sleep(0.5)
+        device, sender = begin(folder)
+        ev("global.backend.get_remote_access_controller().connect('new-handle', (_c, handle) => { global._sm.handle = handle; }); true")
+        choose()
+        try:
+            until("pictures and sound there", lambda: len(device.frames.get("vp8", [])) > 5 and len(device.frames.get("opus", [])) > 50)
+        except AssertionError:
+            shot("cast-nothing")
+            sender.terminate()
+            fail(f"nothing arrives: {({k: len(v) for k, v in device.frames.items()})}, {device.said}, {sender.communicate()[1]}")
+        if "simple_manager_cast" not in subprocess.run(["pw-cli", "ls", "Node"], env=env, capture_output=True, text=True).stdout:
+            fail("no output of its own for the sound")
+        sent = len(device.frames["vp8"])
+        time.sleep(11)  # nothing moves on this screen: that is no reason to end, or to stop telling the device
+        if sender.poll() is not None or len(device.frames["vp8"]) < sent + 15:
+            fail(f"a screen that stands still: {sender.poll()}, {len(device.frames['vp8']) - sent} pictures")
+        sender.terminate()
+        if sender.wait(8) or not device.stopped.is_set():
+            fail(f"stopped, but: {sender.returncode}, {sender.stderr.read()}")
+        Gst = cast_test.Gst
+        play = Gst.parse_launch("appsrc name=in caps=video/x-vp8 ! vp8dec ! videoconvert ! video/x-raw,format=RGB ! appsink name=out sync=false")
+        play.set_state(Gst.State.PLAYING)
+        for data in device.frames["vp8"]:
+            play.get_by_name("in").emit("push-buffer", Gst.Buffer.new_wrapped(data))
+        play.get_by_name("in").emit("end-of-stream")
+        last = None
+        while sample := play.get_by_name("out").emit("pull-sample"):
+            last = sample
+        play.set_state(Gst.State.NULL)
+        size, pixels = last.get_caps().get_structure(0), last.get_buffer().extract_dup(0, last.get_buffer().get_size())
+        width, height = size.get_value("width"), size.get_value("height")
+        with open("/tmp/xdg/there.ppm", "wb") as f:
+            f.write(b"P6 %d %d 255\n" % (width, height) + pixels)
+        if os.path.isdir("/shots"):
+            shutil.copy("/tmp/xdg/there.ppm", "/shots/cast-there.ppm")
+        red, green, blue = pixels[(height // 2 * width + width // 2) * 3:][:3]
+        if blue < red + 60 or max(pixels[height // 2 * width * 3:][:3]) > 20:  # the desktop's blue, and black beside it: 16:10 on 16:9
+            fail(f"another picture than this screen's: {width}x{height}, {(red, green, blue)}")
+        ok("cast: GNOME's own window asks, and the device has this screen's picture, in its shape, and the sound")
+
+        device, sender = begin(folder)
+        choose()
+        until("pictures again", lambda: len(device.frames.get("vp8", [])) > 5)
+        ev("global._sm.handle.stop(); true")  # what GNOME's own orange sign does
+        if sender.wait(8) or not device.stopped.is_set():
+            fail(f"GNOME's sign ended it, but: {sender.returncode}, {sender.stderr.read()}")
+        if "simple_manager_cast" in subprocess.run(["pw-cli", "ls", "Node"], env=env, capture_output=True, text=True).stdout:
+            fail("the output for the sound was left behind")
+        ok("cast: GNOME's own sign ends it, there too, and the output for the sound goes with it")
 
 
 def island_settings():
@@ -1717,7 +1846,7 @@ def icon_spacing():
     desktop.set_value("desktop.icon_spacing", "normal")
 
 
-STEPS = [start, snapping_alone, snapping_tiled, snapping_off, presets, island, island_tabs, cast, island_settings, island_drag, island_over_windows, dock_bar, dock_stays, dock_holds, dock_back, look, icon_spacing, terminal]
+STEPS = [start, snapping_alone, snapping_tiled, snapping_off, presets, island, island_tabs, cast, cast_picture, island_settings, island_drag, island_over_windows, dock_bar, dock_stays, dock_holds, dock_back, look, icon_spacing, terminal]
 
 if __name__ == "__main__":
     try:

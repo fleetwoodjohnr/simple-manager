@@ -32,18 +32,18 @@ Check the name too: the list also shows your neighbours' TVs. In a building full
 computer's answer: try again closer to the TV, or press **Find them too** if the list offers it. Many TVs also take the picture
 over your home network, which is steadier.
 
-**The picture stutters or comes late.** With Google Cast (Chromecast and Google TV) the picture is a few seconds behind: GNOME
-Network Displays sends it as a film, and the device's player stores some of it first. It suits films and slides, not games.
-Every time the player has to wait for more, it falls further behind and stays there: stop and cast again to start afresh, and
-use the 5 GHz Wi-Fi or a cable for this computer. A graphics chip that compresses the picture doesn't help here: it makes a
-much larger picture than the processor does, which filled the Wi-Fi in our trial.
+**The picture stutters or comes late.** Use the 5 GHz Wi-Fi or a cable for this computer: on a slow connection the picture gets
+coarser and then skips. With Chromecast and Google TV it should be about half a second behind. If it is several seconds behind,
+GNOME Network Displays is sending it, because something that Simple Manager needs is missing. Install `python3-cryptography`,
+`gstreamer1-plugins-good` and `pipewire-gstreamer` (on Debian and Ubuntu `python3-cryptography`, `gir1.2-gstreamer-1.0`,
+`gstreamer1.0-plugins-good` and `gstreamer1.0-pipewire`), then search again.
 
-**A TV is listed twice.** It can be reached in more than one way. Take **home network** or **Wi-Fi Direct** before **Google
-Cast**: with some LG TVs, Google Cast from GNOME Network Displays is reported to freeze until the TV is restarted.
+**A TV is listed twice.** It can be reached in more than one way. If one doesn't work, take the other.
 
-**Casting ends right away.** Some TVs, among them some from LG and Roku, refuse GNOME Network Displays; Simple Manager can't
-change that. With a Chromecast, allow the firewall question when it comes. A VPN with a kill switch can block devices on your
-own network: turn the VPN off while you cast.
+**Casting ends right away.** Some TVs, among them some from LG and Roku, refuse Miracast from GNOME Network Displays; Simple
+Manager can't change that. Allow the firewall question when it comes. A VPN with a kill switch can block devices on your own
+network: turn the VPN off while you cast. For Chromecast and Google TV, `journalctl --user -u simple-manager-cast` says why it
+ended.
 
 **The Terminal widget says it couldn't start.** It needs VTE for GTK 4 (`vte291-gtk4` on Fedora, `gir1.2-vte-3.91` on
 Debian and Ubuntu) and the rpm or deb (the AppImage's files aren't at a fixed place for GNOME to start). Until 1.0.2 it

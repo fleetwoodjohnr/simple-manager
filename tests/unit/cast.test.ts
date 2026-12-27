@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 // @ts-expect-error plain JavaScript of the GNOME extension
 import * as logic from '../../packaging/gnome-extension/studio/castLogic.js'
 
-const { directDevice, doorRule, homeAdapter, letsFind, letsIn, routeDevice, screens, streams, tvAddress } = logic
+const { FAST, directDevice, doorRule, homeAdapter, isCastSound, letsFind, letsIn, routeDevice, screens, streams, tvAddress } = logic
 const unit = (id: string, state: string, about = 'GNOME Network Displays stream for Living room') => [`gnome-network-displays-stream-${id}.service`, about, 'loaded', state, 'running', '', '/x', 0, '', '/']
 
 describe('casting', () => {
@@ -12,6 +12,18 @@ describe('casting', () => {
     expect(screens(null)).toEqual([])
     const tv = (uuid: string, protocol: number, name = 'TV') => ({ uuid, 'display-name': name, protocol })
     expect(screens([tv('a', 3), tv('b', 5), tv('c', 5, 'Beamer')]).map((s: { name: string }) => s.name)).toEqual(['Beamer', 'TV (Google Cast)', 'TV (Wi-Fi Direct)'])
+  })
+
+  it('offers Google Cast devices through the quick way, and only those with a sound address', () => {
+    const tv = (uuid: string, protocol: number, name = 'TV') => ({ uuid, 'display-name': name, protocol })
+    const device = { id: 'x', name: 'TV\u0007 one', ip: '192.168.1.20', port: 8009 }
+    expect(screens([tv('a', 5, 'TV one'), tv('b', 4, 'TV one'), tv('c', 3, 'Beamer')], [device])).toEqual([
+      { uuid: 'c', name: 'Beamer' }, { uuid: 'x', name: 'TV one (Google Cast)', ip: '192.168.1.20', port: 8009 }, { uuid: 'b', name: 'TV one (home network)' }])
+    expect(screens([tv('a', 5)], null)).toEqual([{ uuid: 'a', name: 'TV' }]) // the program for it doesn't work here
+    expect(screens([tv('a', 5)], [{ ...device, ip: '--help' }, { ...device, port: '8009; x' }, { ...device, port: 0 }])).toEqual([])
+    expect(['gnome_network_displays_1', 'simple_manager_cast', 'alsa_output.pci', undefined].map(isCastSound)).toEqual([true, true, false, false])
+    const fast = (state: string) => streams([[FAST, 'Casting to Living room', 'loaded', state]]).live
+    expect([fast('activating'), fast('active'), fast('failed')]).toEqual([{ unit: FAST, name: 'Living room', answered: false }, { unit: FAST, name: 'Living room', answered: true }, null])
   })
 
   it('finds the cast that runs, and what a crash left behind', () => {

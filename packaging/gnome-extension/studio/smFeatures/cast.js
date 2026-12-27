@@ -1,6 +1,7 @@
-// Casting the screen to a TV or projector (Simple Manager). GNOME Network Displays does it: its service finds the screens
-// (Miracast and Chromecast), and each cast is a systemd user service of its own that goes on without the shell. Here is
-// what runs and stops them, for the island's Cast tab and the Cast button in GNOME's quick settings.
+// Casting the screen to a TV or projector (Simple Manager). GNOME Network Displays does Miracast: its service finds the
+// screens. Google Cast is done by cast_sender.py, which is seconds quicker than GNOME Network Displays' way to it. Each cast
+// is a systemd user service of its own that goes on without the shell. Here is what runs and stops them, for the island's
+// Cast tab and the Cast button in GNOME's quick settings.
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
@@ -11,7 +12,7 @@ import {PopupMenuSection} from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {QuickMenuToggle, SystemIndicator} from 'resource:///org/gnome/shell/ui/quickSettings.js';
 import {getMixerControl} from 'resource:///org/gnome/shell/ui/status/volume.js';
 
-import {SOUND, STREAM, directDevice, doorRule, homeAdapter, letsFind, letsIn, routeDevice, screens, streams, tvAddress} from '../castLogic.js';
+import {FAST, FAST_ABOUT, STREAM, directDevice, doorRule, homeAdapter, isCastSound, letsFind, letsIn, routeDevice, screens, streams, tvAddress} from '../castLogic.js';
 
 const SERVICE = 'gnome-network-displays-daemon';
 const MANAGER = 'org.gnome.NetworkDisplays.Manager', MANAGER_PATH = '/org/gnome/NetworkDisplays/Manager';
@@ -24,6 +25,8 @@ const SEARCH_SECONDS = 120;
 /** How long the firewall lets a screen connect. A connection that is there by then stays. */
 const DOOR_SECONDS = 300;
 const POLL_MS = 2000;
+/** How long a Google Cast may take to begin: GNOME asks what to show first, and some devices ask their owner. */
+const START_SECONDS = 600;
 
 /** One D-Bus call, answered with plain values. Nothing is started by asking. */
 const ask = (bus, name, path, iface, method, types = null, values = [], {password = false, timeout = 5000} = {}) => new Promise((resolve, reject) => {
@@ -56,8 +59,9 @@ const pause = ms => new Promise(resolve => GLib.timeout_add(GLib.PRIORITY_DEFAUL
 
 class Cast {
     constructor() {
-        /** What can be cast to now: [{uuid, name}] */
+        /** What can be cast to now: [{uuid, name}], and with an address when it is a Google Cast device. */
         this.screens = [];
+        this._sender = ['/usr/bin/python3', '-I', '-B', Gio.File.new_for_uri(import.meta.url).resolve_relative_path('../../cast_sender.py').get_path()];
         /** The cast that runs: {unit, name, chosen, linked}. `chosen`: GNOME has been told what to show; `linked`: the screen has answered. */
         this.current = null;
         /** What to say about the last one. */
@@ -129,8 +133,8 @@ class Cast {
         this._on = true;
         const bus = Gio.DBus.session;
         this._nameId = Gio.bus_watch_name_on_connection(bus, MANAGER, Gio.BusNameWatcherFlags.NONE, () => this._readScreens(), () => {
-            this.screens = [];
-            this._changed();
+            this._displays = [];
+            this._list();
         });
         this._signalId = bus.signal_subscribe(MANAGER, PROPERTIES, 'PropertiesChanged', MANAGER_PATH, MANAGER, Gio.DBusSignalFlags.NONE, () => this._readScreens());
         // GNOME starts to share the screen: the question what to show was answered.
@@ -146,7 +150,7 @@ class Cast {
         this._mixer.connectObject('stream-added', () => this._moveSound(), 'default-sink-changed', () => {
             // Another output picked during a cast is the one to come back to.
             const now = this._mixer.get_default_sink()?.name;
-            if (this._soundBefore && now && this._soundThere && !now.startsWith(SOUND))
+            if (this._soundBefore && now && this._soundThere && !isCastSound(now))
                 this._soundBefore = now;
         }, this);
         this._read();
@@ -174,9 +178,9 @@ class Cast {
 
     // -- finding screens ---------------------------------------------------------------------------------------------------
 
-    /** Until it is chosen what to show, a cast still needs the search: it looks the screen up in what was found. */
+    /** Until it is chosen what to show, the service still needs its search: it looks the screen up in what was found. */
     get _needed() {
-        return this._on && !this._tired && (!!this._starting || (this.current ? !this.current.chosen : this._lists.size > 0)) && this.installed;
+        return this._on && !this._tired && (!!this._starting || (this.current ? !this.current.chosen && this.current.unit !== FAST : this._lists.size > 0)) && this.installed;
     }
 
     _syncSearch() {
@@ -185,11 +189,13 @@ class Cast {
             const search = this._search = Gio.Subprocess.new(['timeout', `${SEARCH_SECONDS}`, SERVICE], Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_SILENCE);
             search.wait_async(null, (_s, result) => {
                 search.wait_finish(result);
+                this._finder?.send_signal(15);
                 this._search = null;
                 this._tired = !this._ending;
                 this._ending = false;
                 this._changed();
             });
+            this._find();
         } else if (!wanted && this._search && !this._ending && !this._endId) {
             // In a moment, if nothing needs it by then: a click on a screen closes the list first and starts the cast next.
             this._endId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, this._on ? 1000 : 0, () => {
@@ -210,9 +216,32 @@ class Cast {
 
     _readScreens() {
         ask(Gio.DBus.session, MANAGER, MANAGER_PATH, PROPERTIES, 'Get', '(ss)', [MANAGER, 'Displays']).then(([displays]) => {
-            this.screens = screens(displays);
-            this._changed();
+            this._displays = displays;
+            this._list();
         }).catch(() => {}); // it has just ended
+    }
+
+    /** Google Cast devices: a line of JSON for each change. Where the program lacks something it says nothing. */
+    _find() {
+        const finder = this._finder = Gio.Subprocess.new(['timeout', `${SEARCH_SECONDS}`, ...this._sender, 'find'], Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE);
+        const lines = new Gio.DataInputStream({base_stream: finder.get_stdout_pipe()});
+        const next = () => lines.read_line_async(GLib.PRIORITY_DEFAULT, null, (_l, result) => {
+            const [line] = lines.read_line_finish_utf8(result);
+            if (this._finder !== finder)
+                return;
+            if (line === null)
+                this._finder = null;
+            this._devices = line === null ? this._devices && [] : JSON.parse(line);
+            this._list();
+            if (line !== null)
+                next();
+        });
+        next();
+    }
+
+    _list() {
+        this.screens = screens(this._displays, this._devices);
+        this._changed();
     }
 
     // -- a cast ------------------------------------------------------------------------------------------------------------
@@ -226,9 +255,11 @@ class Cast {
         while (this._leaving) // the last one, to the same screen perhaps
             await pause(200);
         try {
-            const [unit] = await ask(Gio.DBus.session, MANAGER, MANAGER_PATH, MANAGER, 'StartStream', '(s)', [screen.uuid], {timeout: 15000});
+            const [unit] = screen.ip ? await this._startFast(screen)
+                : await ask(Gio.DBus.session, MANAGER, MANAGER_PATH, MANAGER, 'StartStream', '(s)', [screen.uuid], {timeout: 15000});
             this.current = {unit, name: screen.name, chosen: false};
-            this._openDoor(this.current).catch(error => console.warn(`simple-manager: casting, the firewall: ${error.message}`));
+            if (!screen.ip)
+                this._openDoor(this.current).catch(error => console.warn(`simple-manager: casting, the firewall: ${error.message}`));
         } catch (error) {
             console.warn(`simple-manager: casting: ${error.message}`);
             this.note = `${screen.name} can’t be reached any more. Is it still on?`;
@@ -236,6 +267,19 @@ class Cast {
         this._starting = null;
         this._changed();
         await this._read();
+    }
+
+    /** The device gets the picture from cast_sender.py and fetches nothing, so the firewall stays as it is. */
+    async _startFast({name, ip, port}) {
+        const argv = [...this._sender, 'cast', ip, `${port}`];
+        await systemd('StartTransientUnit', '(ssa(sv)a(sa(sv)))', [FAST, 'fail', Object.entries({
+            Description: new GLib.Variant('s', `${FAST_ABOUT}${name}`),
+            Type: new GLib.Variant('s', 'notify'),
+            CollectMode: new GLib.Variant('s', 'inactive-or-failed'),
+            TimeoutStartUSec: new GLib.Variant('t', START_SECONDS * 1e6),
+            ExecStart: new GLib.Variant('a(sasb)', [[argv[0], argv, false]]),
+        }), []]);
+        return [FAST];
     }
 
     /** Only once it is chosen what to show: before that, the cast doesn't listen, and GNOME's window has a Cancel. */
@@ -263,7 +307,7 @@ class Cast {
     }
 
     async _units() {
-        return (await systemd('ListUnitsByPatterns', '(asas)', [[], [`${STREAM}*`]]))[0];
+        return (await systemd('ListUnitsByPatterns', '(asas)', [[], [`${STREAM}*`, FAST]]))[0];
     }
 
     /** What runs now, whoever started it. Asked again and again only while something does. */
@@ -293,9 +337,11 @@ class Cast {
             }
             this._changed();
         }
+        if (this.current && found.live)
+            this.current.answered = found.live.answered;
         await this._readLink(this.current).catch(() => {}); // it has just ended
         if (this.current && !this._pollId) {
-            this._pollId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, POLL_MS, () => {
+            this._pollId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, this.current.linked ? POLL_MS : POLL_MS / 4, () => {
                 this._pollId = 0;
                 this._read();
                 return GLib.SOURCE_REMOVE;
@@ -303,12 +349,13 @@ class Cast {
         }
     }
 
-    /** Over Wi-Fi Direct a screen may first ask its owner: until it has answered there is no picture, and the sound stays here. */
+    /** A screen may first ask its owner: until it has answered there is no picture, and the sound stays here. */
     async _readLink(current) {
         if (!current?.chosen || current.linked)
             return;
-        current.device ??= directDevice(await this._address(current.unit)) ?? '';
-        if (current.device && !await this._activated(current.device))
+        if (current.unit !== FAST)
+            current.device ??= directDevice(await this._address(current.unit)) ?? '';
+        if (current.unit === FAST ? !current.answered : current.device && !await this._activated(current.device))
             return;
         current.linked = true;
         this._moveSound();
@@ -339,7 +386,7 @@ class Cast {
     // -- sound -------------------------------------------------------------------------------------------------------------
 
     get _soundThere() {
-        return this._mixer?.get_sinks().find(s => s.name?.startsWith(SOUND)) ?? null;
+        return this._mixer?.get_sinks().find(s => isCastSound(s.name)) ?? null;
     }
 
     /** The cast has made a sound device: what plays goes there from now on, as with any device picked in the volume menu. */

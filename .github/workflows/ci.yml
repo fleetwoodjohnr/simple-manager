@@ -98,7 +98,7 @@ jobs:
 
       - name: Test tools (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y xvfb rpm python3-gi flatpak
+        run: sudo apt-get update && sudo apt-get install -y xvfb rpm python3-gi flatpak python3-cryptography gir1.2-gst-plugins-base-1.0 gstreamer1.0-plugins-base gstreamer1.0-plugins-good
 
       - run: npm ci
       # Electron fetches its binary on first use; once here, before test files load it in parallel and race to unpack it

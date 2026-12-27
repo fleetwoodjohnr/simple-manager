@@ -1,29 +1,40 @@
 // Casting's rules without any of GNOME's objects (Simple Manager): plain functions, tested in tests/unit/cast.test.ts.
-// GNOME Network Displays does the casting; the names and formats here are its own (0.99).
+// GNOME Network Displays does Miracast; the names and formats here are its own (0.99). Google Cast is cast_sender.py's.
 
 /** Each cast is a systemd user service of this name, and its description ends with the screen's name. */
 export const STREAM = 'gnome-network-displays-stream-';
-const DESCRIPTION = 'GNOME Network Displays stream for ';
-/** The sound device a cast makes begins with this. */
-export const SOUND = 'gnome_network_displays';
+/** The one of cast_sender.py. */
+export const FAST = 'simple-manager-cast.service';
+export const FAST_ABOUT = 'Casting to ';
+const ABOUT = ['GNOME Network Displays stream for ', FAST_ABOUT];
+/** Whether a sound device is one that a cast has made. */
+export const isCastSound = name => ['gnome_network_displays', 'simple_manager_cast'].some(s => name?.startsWith(s));
 
-const tidy = name => String(name ?? '').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Unnamed screen';
-
-/** The screens to offer, by name, from the service's Displays property (unpacked). */
-export const screens = displays => (displays ?? []).filter(d => typeof d.uuid === 'string' && d.uuid)
-    .map(d => ({uuid: d.uuid, name: tidy(d['display-name']), how: HOW[d.protocol]}))
-    .map((s, _i, all) => ({uuid: s.uuid, name: s.how && all.filter(o => o.name === s.name).length > 1 ? `${s.name} (${s.how})` : s.name}))
-    .sort((a, b) => a.name.localeCompare(b.name));
+const tidy = name => String(name ?? '').replace(/[\s\p{C}]+/gu, ' ').trim().slice(0, 80) || 'Unnamed screen';
 
 /** How a screen is reached, by the program's number; told when one screen is found in more than one way. */
 const HOW = {3: 'Wi-Fi Direct', 4: 'home network', 5: 'Google Cast'};
 
+/**
+ * The screens to offer, by name, from the service's Displays property (unpacked) and the Google Cast devices that
+ * cast_sender.py has found: those have an address. While that program doesn't work, `devices` is null and the service's are offered.
+ */
+export const screens = (displays, devices) => [
+    ...(displays ?? []).filter(d => typeof d.uuid === 'string' && d.uuid && !(devices && HOW[d.protocol] === 'Google Cast'))
+        .map(d => ({uuid: d.uuid, name: tidy(d['display-name']), how: HOW[d.protocol]})),
+    ...(devices ?? []).filter(d => isV4(d.ip) && Number.isInteger(d.port) && d.port > 0 && d.port < 65536)
+        .map(d => ({uuid: d.id, name: tidy(d.name), how: 'Google Cast', ip: d.ip, port: d.port})),
+].map(({how, ...s}, _i, all) => ({...s, name: how && all.filter(o => tidy(o.name) === s.name).length > 1 ? `${s.name} (${how})` : s.name}))
+    .sort((a, b) => a.name.localeCompare(b.name));
+
 /** What runs and what is left over from a crash, from systemd's list of units: [name, description, loaded, active, …]. */
 export function streams(units) {
-    const ours = (units ?? []).filter(([unit]) => unit.startsWith(STREAM));
+    const ours = (units ?? []).filter(([unit]) => unit.startsWith(STREAM) || unit === FAST);
     const live = ours.find(([, , , active]) => ['active', 'activating', 'deactivating'].includes(active));
+    const about = live && ABOUT.find(a => live[1].startsWith(a));
     return {
-        live: live ? {unit: live[0], name: tidy(live[1].startsWith(DESCRIPTION) ? live[1].slice(DESCRIPTION.length) : 'the screen')} : null,
+        // cast_sender.py says itself when the device has the first picture (`answered`)
+        live: live ? {unit: live[0], name: tidy(about ? live[1].slice(about.length) : 'the screen'), ...live[0] === FAST && {answered: live[3] === 'active'}} : null,
         failed: ours.filter(([, , , active]) => active === 'failed').map(([unit]) => unit),
     };
 }

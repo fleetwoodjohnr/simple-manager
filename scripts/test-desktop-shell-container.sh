@@ -18,6 +18,7 @@ trap 'rm -rf "$context"' EXIT
 cat > "$context/Containerfile" <<EOF
 FROM registry.fedoraproject.org/fedora:$release
 RUN dnf install -y gnome-shell gtk4 libadwaita vte291-gtk4 dbus-daemon python3-gobject mesa-dri-drivers util-linux \
+    xdg-desktop-portal-gnome wireplumber pipewire-pulseaudio pipewire-utils python3-cryptography gstreamer1-plugins-good \
     gnome-shell-extension-dash-to-dock ${SM_DING:+gvfs gnome-desktop4 nautilus xdg-user-dirs} && dnf clean all
 EOF
 podman build -q -t "$image" "$context" > /dev/null

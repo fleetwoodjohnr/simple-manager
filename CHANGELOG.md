@@ -11,12 +11,12 @@ Manager's GNOME extension, which GNOME loads at login.
   afterwards. **Stop casting** is in the same places.
 - Works with Miracast screens (most smart TVs and wireless projectors) and with Chromecast and Google TV. **Apple TV and
   other AirPlay-only screens can't be used**: there is no program for that on Linux.
-- The casting itself is done by GNOME Network Displays. Setting up installs it from your system's own repositories, after
-  showing what that brings.
-- **With Chromecast and Google TV the picture is a few seconds behind.** That suits films and slides, not games.
-- A Chromecast fetches the picture from this computer. If your firewall would refuse that, you are asked for your password,
-  and only that one device may connect, for five minutes. If it hides Chromecasts altogether, the Cast list says so and
-  **Find them too** lets screens on your home network be found for five minutes.
+- **Chromecast and Google TV show the picture about half a second later**, as they do for a browser: Simple Manager sends it
+  the same way, encrypted. Your firewall stays as it is for that. If it hides Chromecasts altogether, the Cast list says so
+  and **Find them too** lets screens on your home network be found for five minutes.
+- Miracast is done by GNOME Network Displays. Setting up installs it from your system's own repositories, after showing what
+  that brings. When a TV takes Miracast over your home network and your firewall would refuse it, you are asked for your
+  password, and only that one TV may connect, for five minutes.
 - **Fixed: the sign that your screen is shared was far too big in the dock.** It is now as small as the icons next to it.
 - **Fixed: custom firewall rules were never counted.** A port that only such a rule opens was shown as refused. The
   Firewall page now names zones with custom rules, and says when it can't tell.

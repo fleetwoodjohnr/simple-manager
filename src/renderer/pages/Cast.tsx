@@ -121,7 +121,7 @@ export function Cast({ settings, owner, busy, change }: { settings: DesktopSetti
               ))}
             </ul>
             <p>Your system may ask for your administrator password. Your firewall is loaded again, which drops rules that were only added for now and never saved.</p>
-            <p>When you cast to a Chromecast, your firewall may have to let that one device connect, for five minutes. You are asked for your password then.</p>
+            <p>When a TV connects over your home network, your firewall may have to let that one TV in, for five minutes. You are asked for your password then.</p>
           </div>
         )}
       </Modal>

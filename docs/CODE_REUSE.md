@@ -1,6 +1,6 @@
 # Code reuse and attribution
 
-Simple Manager is GPL-3.0-or-later. Every project it borrows from has the same author. The MIT and Apache-2.0 code is compatible with the GPL and keeps its notices. Desktop Studio is already GPL-3.0-or-later. Fedora Firewall GUI and Package Uninstaller GUI have no license file; their author relicenses the parts used here under GPL-3.0-or-later.
+Simple Manager is GPL-3.0-or-later. Every project it borrows code from has the same author. The MIT and Apache-2.0 code is compatible with the GPL and keeps its notices. Desktop Studio is already GPL-3.0-or-later. Fedora Firewall GUI and Package Uninstaller GUI have no license file; their author relicenses the parts used here under GPL-3.0-or-later.
 
 The original repositories are never modified. Code is copied at the commit below and then maintained here.
 
@@ -35,6 +35,8 @@ The original repositories are never modified. Code is copied at the commit below
 | Desktop Studio `52ad632` | same | `desktop_studio/backend/desktop_icons.py` (the glass, tint, artwork and label colour behind desktop icons as one marked block in `~/.config/gtk-4.0/gtk.css`, scoped to Desktop Icons NG's window; its icon size; the icon theme; reloading Desktop Icons NG) and `desktop_studio/terminal.py` (the Terminal widget's window) | `py/vendor/desktop_studio/`, used by `py/launchers.py` (`icons.style_*`, Desktop Icons → How icons look, 1.0.2) and `py/terminal_widget.py` (started by the extension's `terminalHost.js`) | Copied with `git archive`. `terminal.py` unchanged. `desktop_icons.py` changed in marked places: the generated stylesheet lives in Simple Manager's own desktop folder, GTK isn't imported (the stylesheet isn't test-parsed: it is only fixed templates filled with values `desktop_icon_options()` checked, and `launchers.py` refuses anything else before it is saved), and `renderer_active` (unused) is left out |
 | Desktop Studio `52ad632` | same | `desktop_studio/config.py` folders | `py/vendor/desktop_studio/config.py`, `packaging/gnome-extension/studio/store.js` | Local change (0.9.0): `simple-manager-desktop` once Desktop Studio's data was moved there (Settings → Apps Simple Manager replaced), `desktop-studio` while that folder holds it; the extension chooses each time its desktop parts start |
 | Desktop Studio `52ad632` | same | tests `test_customize.py`, `test_extension_store.py` (+ its JS), `test_shell_chrome.py`, `rules_fixtures.json` | `py/tests/desktop_studio/` | Paths adjusted; the shortcut, slideshow and layout-preview tests removed with the code they test |
+
+Formats, not code: `packaging/gnome-extension/studio/cast_sender.py` speaks Cast Streaming as Chromium's [Open Screen library](https://chromium.googlesource.com/openscreen/) defines it (`cast/streaming`, © The Chromium Authors, BSD-3-Clause). It was written for Simple Manager after reading that format in two open projects, [gnome-shell-cast](https://github.com/omid/gnome-shell-cast) (MIT) and [BigNetScreen](https://github.com/biglinux/BigNetScreen) (GPL-3.0-or-later).
 
 Planned reuse, added to this table as each piece is copied:
 
