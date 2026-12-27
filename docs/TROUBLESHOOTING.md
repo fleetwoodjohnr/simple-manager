@@ -33,10 +33,10 @@ computer's answer: try again closer to the TV, or press **Find them too** if the
 over your home network, which is steadier.
 
 **The picture stutters or comes late.** With Google Cast (Chromecast and Google TV) the picture is a few seconds behind: GNOME
-Network Displays sends it as a film, and the device's player stores some of it first. It suits films and slides, not games. Stuttering usually means that the processor has to compress the picture. A graphics chip can do that, but
-Fedora leaves it out of its driver: with RPM Fusion switched on, `sudo dnf install mesa-va-drivers-freeworld` adds it for AMD
-graphics. If the processor is still as busy when you cast again, remove the folder `~/.cache/gstreamer-1.0`: it remembers which
-encoders there were, and is made anew.
+Network Displays sends it as a film, and the device's player stores some of it first. It suits films and slides, not games.
+Every time the player has to wait for more, it falls further behind and stays there: stop and cast again to start afresh, and
+use the 5 GHz Wi-Fi or a cable for this computer. A graphics chip that compresses the picture doesn't help here: it makes a
+much larger picture than the processor does, which filled the Wi-Fi in our trial.
 
 **A TV is listed twice.** It can be reached in more than one way. Take **home network** or **Wi-Fi Direct** before **Google
 Cast**: with some LG TVs, Google Cast from GNOME Network Displays is reported to freeze until the TV is restarted.
