@@ -661,6 +661,18 @@ export interface DesktopSettings {
   look: DesktopLook
 }
 
+/** Casting to a TV or projector, which GNOME Network Displays does. */
+export interface CastState {
+  /** 'old': the distribution's version can't be used from the desktop. */
+  program: 'ready' | 'missing' | 'old'
+  /** Whether the Wi-Fi here can reach Miracast screens (Wi-Fi Direct); null if NetworkManager didn't say. */
+  miracast: boolean | null
+}
+/** What setting it up would install; only if `blocked` is empty. */
+export interface CastPlan {
+  packages: UpdatePlanPackage[]
+  blocked: string[]
+}
 /** The modern look: one dock and an island in the person's own colors. */
 export interface DesktopLook {
   sets: { id: string; name: string; color: string; accent: string }[]
@@ -1569,6 +1581,9 @@ export interface SimpleManagerApi {
   /** Opens GNOME's own dialog, which asks first */
   desktopLogOut(): Promise<Checked<null>>
   desktopWallpaperColors(): Promise<Checked<{ color: string; accent: string }>>
+  desktopCast(): Promise<CastState>
+  desktopCastPlan(): Promise<Checked<CastPlan>>
+  desktopCastInstall(): Promise<Checked<null>>
   desktopAdopt(on: boolean): Promise<DesktopOutcome>
   desktopChange(change: DesktopChange): Promise<DesktopOutcome>
   desktopShortcuts(): Promise<Checked<DesktopShortcuts>>

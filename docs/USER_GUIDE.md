@@ -112,9 +112,18 @@ With it, **the dock holds everything**: search, your apps, tray icons, Wi-Fi, so
 | Screen time | How long each app was in front, for two weeks. Two minutes without a key or the mouse don't count |
 | Clipboard | Your last 40 copies. Click one to copy it again, or pin a text to keep it |
 | Notifications | GNOME's own list, with its buttons |
+| Cast | Your screen on a TV or projector: see **Casting** below |
 | Quick controls | GNOME's quick settings: every slider and switch, other extensions' too. › opens GNOME's page |
 
 What the island keeps is in `~/.local/share/simple-manager-desktop/island`, which only you can read: notes, the shelf's list, pinned copies, and minutes per app. Copies you didn't pin are only in memory, copies that a password manager marks as secret are never taken, and nothing is sent anywhere. Switch off the Clipboard or Screen time tab and it stops listening; delete that folder to forget everything.
+
+**Casting** shows your screen on a TV or projector without a cable, and plays your sound there. Under **Cast to a TV or projector**, **Set up casting…** shows what it installs (GNOME Network Displays, from your system's repositories) and installs it. Then:
+
+1. On the TV, open Screen Mirroring, Smart View or Wireless Display. A Chromecast only has to be on.
+2. Open the island's **Cast** tab, or **Cast** in quick settings, and click the TV.
+3. GNOME asks what to show: a whole screen, one app's window, or a virtual monitor, which makes the TV an extra screen.
+
+**Stop casting** is in both places, and so is GNOME's own orange sign in the bar or dock. A cast goes on while your screen is locked. To hear the sound on this computer, pick another output in the volume menu. The search for screens runs only while a list is open, because it slows the Wi-Fi down. A Chromecast fetches the picture from your computer: if your firewall would refuse it, you are asked for your password, and that one device may connect for five minutes. Miracast screens and Chromecast work; Apple TV and other AirPlay-only screens don't, because no program on Linux can send to them.
 
 Widgets, tiling and effects are drawn by a GNOME extension. If you use Desktop Studio, **Use Simple Manager instead…** runs them from Simple Manager's own extension, with Desktop Studio's extension turned off; nothing is moved or lost, and **Give back** undoes it (do that before uninstalling Simple Manager, or the widgets stop until Desktop Studio's extension is on again). After installing a new version, log out and back in first: GNOME only loads an extension at login, and the page says when it is ready. Under **Widgets → Background services**, RPM and DEB users can [switch to Simple Manager’s widget data service](MIGRATION.md). For a slideshow, select **Wallpaper**, turn on automatic changes, choose a picture folder and set the interval and order. The service updates both light and dark backgrounds. Only images directly inside the folder participate.
 

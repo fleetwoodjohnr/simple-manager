@@ -76,6 +76,7 @@ ISLAND_TABS = (
     ("screentime", "Screen time", "How long each app was in front, for two weeks. Only names and minutes, only on this computer"),
     ("clipboard", "Clipboard", "Your last copies, until you log out. Passwords from a password manager are left out"),
     ("notifications", "Notifications", "The same ones as in GNOME's list"),
+    ("cast", "Cast to a TV or projector", "Your screen on a TV or projector nearby, without a cable"),
     ("controls", "Quick controls", "Volume, brightness, Wi-Fi, Bluetooth and every other quick setting"),
 )
 
@@ -254,6 +255,8 @@ SETTINGS: tuple[Setting, ...] = (
        description="Push the pointer against the middle of the top edge during a video, a game or a full-screen web page"),
     *(_s(f"island.tab_{tab}", "top_bar", "Tabs of the island", label, "bool", True, requires="top_bar.island", description=about)
       for tab, label, about in ISLAND_TABS),
+    _s("cast.button", "top_bar", "Casting", "Cast button in quick settings", "bool", True,
+       description="Your screen on a TV or projector nearby. Shown once casting is set up"),
     _s("top_bar.floating", "top_bar", "Shape", "Floating bar", "bool", False,
        description="Detached from the screen edge, with rounded ends. Not used with the dynamic island"),
     _s("top_bar.margin", "top_bar", "Shape", "Distance from the edge", "int", 6, minimum=0, maximum=24,

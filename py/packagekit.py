@@ -33,6 +33,8 @@ TX = PK + ".Transaction"
 # PackageKit enums (pk-enum.h), as bit positions or values.
 FILTER_INSTALLED = 1 << 2
 FILTER_NOT_INSTALLED = 1 << 3
+FILTER_NEWEST = 1 << 16
+FILTER_ARCH = 1 << 18
 FLAG_ONLY_TRUSTED = 1 << 1
 FLAG_SIMULATE = 1 << 2
 INFO_AVAILABLE = 2
@@ -799,6 +801,61 @@ def _update(ids, expect):
         "error": r["error"][1].strip() if r["error"] else None,
         "restart": restart,
     }
+
+
+# New packages from the system's own repositories: only what a feature of Simple Manager needs, never a name from outside.
+ADDABLE = {"gnome-network-displays"}
+
+
+def _plan_add(name):
+    """What installing `name` would do. Only from repositories that check signatures, and nothing may be removed for it."""
+    have = yield ("Resolve", "(tas)", (FILTER_INSTALLED, [name]), False)
+    if any(split_id(pid)["name"] == name for _i, pid, _s in have["packages"]):
+        return {"plan": [], "blocked": [f"{name} is already installed."]}
+    r = yield ("Resolve", "(tas)", (FILTER_NOT_INSTALLED | FILTER_NEWEST | FILTER_ARCH, [name]), False)
+    offers = [pid for _i, pid, _s in r["packages"] if split_id(pid)["name"] == name]
+    if not offers:
+        return {"plan": [], "blocked": [r["error"][1].strip() if r["error"] else f"Your system's repositories don't offer {name}."]}
+    for pid in offers[:3]:  # more than one repository can offer the newest
+        sim = yield ("InstallPackages", "(tas)", (FLAG_ONLY_TRUSTED | FLAG_SIMULATE, [pid]), False)
+        names = {split_id(i)["name"] for _i, i, _s in sim["packages"]}
+        # apt marks the one that was asked for: "+manual:debian-stable-main"
+        packages = [(info, pid if i.split(";")[:3] == pid.split(";")[:3] else i, s) for info, i, s in sim["packages"]]
+        result = assess_update([pid], packages, sim["error"], dnf_protected(), dpkg_essential(names), unverified_sources)
+        gone = sorted({p["name"] for p in result["plan"] if p["action"] == "remove"})
+        if gone:
+            result["blocked"].append(f"It would remove other packages: {', '.join(gone)}.")
+        result["selected"] = [pid]
+        if not result["blocked"]:
+            break
+    return result
+
+
+def _add(name, expect):
+    _, r = yield from _reviewed(lambda: _plan_add(name), expect, "What this would install has changed since you reviewed it. Review it again.",
+                                lambda plan: ("InstallPackages", "(tas)", (FLAG_ONLY_TRUSTED, plan["selected"]), True))
+    if r["error"] and r["error"][0] == ERROR_NOT_AUTHORIZED:
+        raise Error("not-authorized", "Nothing changed: the administrator password was not given.")
+    after = yield ("Resolve", "(tas)", (FILTER_INSTALLED, [name]), False)
+    return {"installed": any(split_id(pid)["name"] == name for _i, pid, _s in after["packages"]), "error": r["error"][1].strip() if r["error"] else None}
+
+
+def _check_addable(params):
+    name = check_name(params)
+    if name not in ADDABLE:
+        raise Error("bad-request", f"Simple Manager doesn't install {name}")
+    return name
+
+
+def plan_add(params, done):
+    drive(_plan_add(_check_addable(params)), done)
+
+
+def add(params, done):
+    name, expect = _check_addable(params), params.get("expect")
+    if not isinstance(expect, list) or not expect or not all(isinstance(x, str) for x in expect):
+        raise Error("bad-request", "expect must list the package-ids of the reviewed plan")
+    drive(_add(name, expect), done)
 
 
 # Package files (a verified GitHub release download): `InstallFiles` installs whatever package the file names, so

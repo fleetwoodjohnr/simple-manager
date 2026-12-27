@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import types
 import unittest
 
 PY = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -275,6 +276,20 @@ class SecurityFirewallTests(unittest.TestCase):
         # sidecar reports what it couldn't read and the Security Center says findings may be missing
         parts["connections"] = None
         self.assertNotIn("sshd-reachable", {f.id for f in evaluate(sm_py.firewall_snapshot(parts))[1]})
+
+    def test_a_zone_as_firewalld_describes_it(self):
+        from firewall_gui.backend.firewalld import FirewalldClient
+
+        def read(raw):
+            out = []
+            FirewalldClient.get_zone_settings(types.SimpleNamespace(_zone_proxy=None, _call=lambda _p, _m, _a, done: done((raw,), None)), "z", lambda s, e: out.append((s["target"], s["rich_rules"], e)))
+            return out[0]
+        last, own = 'rule priority="32767" reject', 'rule family="ipv4" source address="192.0.2.1" accept'
+        # a hotspot's, a virtual machine's or Miracast's zone isn't open to all
+        self.assertEqual(read({"target": "ACCEPT", "rules_str": [last]}), ("default", [], None))
+        self.assertEqual(read({"target": "ACCEPT", "rules_str": [own]}), ("ACCEPT", [own], None))
+        self.assertEqual(read({"rules_str": [own]}), ("default", [own], None))
+        self.assertEqual(read({}), ("default", [], None))
 
     def test_a_changed_zone_is_judged_by_what_it_lets_in(self):
         import sm_py

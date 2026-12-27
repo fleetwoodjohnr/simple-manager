@@ -40,6 +40,7 @@ ZONE_SETTINGS_DEFAULTS = {
     "ingress_priority": 0,
     "egress_priority": 0,
 }
+REFUSE_REST = 'rule priority="32767" reject'
 
 
 class FirewalldClient(GObject.Object):
@@ -301,6 +302,12 @@ class FirewalldClient(GObject.Object):
             (raw,) = result
             settings = dict(ZONE_SETTINGS_DEFAULTS)
             settings.update(raw)
+            settings["rich_rules"] = list(settings.pop("rules_str", []))  # firewalld's name for them
+            # firewalld's zones for hotspots, virtual machines and Miracast accept what they forward, but refuse in their
+            # last rule everything that comes in and isn't listed: as open as any other zone, not open to all.
+            if settings["target"] == "ACCEPT" and REFUSE_REST in settings["rich_rules"]:
+                settings["target"] = "default"
+                settings["rich_rules"].remove(REFUSE_REST)
             callback(settings, None)
 
         self._call(self._zone_proxy, "getZoneSettings2", GLib.Variant("(s)", (zone,)), on_result)

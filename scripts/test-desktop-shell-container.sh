@@ -33,6 +33,8 @@ podman run --rm --security-opt label=disable -v "$PWD:/src:ro" -e SM_ONLY="${SM_
   ln -s /src/py "/opt/Simple Manager/resources/py" # where the rpm and deb put it, for the terminal widget
   printf "{\"uuid\": \"sm-test-unsafe@test\", \"name\": \"test\", \"description\": \"test\", \"shell-version\": [\"50\", \"51\"]}" > $ext/sm-test-unsafe@test/metadata.json
   printf "import {Extension} from \"resource:///org/gnome/shell/extensions/extension.js\";\nexport default class extends Extension { enable() { global.context.unsafe_mode = true; } disable() {} }\n" > $ext/sm-test-unsafe@test/extension.js
+  # The cast step has a stand-in firewalld, owned by the test user
+  printf "<!DOCTYPE busconfig PUBLIC \"-//freedesktop//DTD D-BUS Bus Configuration 1.0//EN\" \"http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd\">\n<busconfig><policy context=\"default\"><allow own=\"org.fedoraproject.FirewallD1\"/><allow send_destination=\"org.fedoraproject.FirewallD1\"/></policy></busconfig>\n" > /etc/dbus-1/system.d/sm-test-firewalld.conf
   mkdir -p /run/dbus && dbus-daemon --system --fork
   rm -rf /run/systemd/seats # no logind here: the shell then uses its stand-in
   useradd -m tester
@@ -46,7 +48,7 @@ podman run --rm --security-opt label=disable -v "$PWD:/src:ro" -e SM_ONLY="${SM_
   as_tester gsettings set org.gnome.shell welcome-dialog-last-shown-version "999" # its tour would cover the screen
   screens=""
   for size in $SM_SCREENS; do screens="$screens --virtual-monitor $size"; done
-  as_tester gnome-shell --headless --wayland --no-x11 $screens > /tmp/shell.log 2>&1 &
+  as_tester env PATH="/home/tester/bin:$PATH" gnome-shell --headless --wayland --no-x11 $screens > /tmp/shell.log 2>&1 &
   as_tester gdbus wait --session --timeout 90 org.gnome.Shell
   sleep 5
   if [ -n "${SM_HOLD:-}" ]; then echo "bus=$bus"; echo held; sleep infinity; fi

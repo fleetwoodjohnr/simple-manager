@@ -1,0 +1,409 @@
+// Casting the screen to a TV or projector (Simple Manager). GNOME Network Displays does it: its service finds the screens
+// (Miracast and Chromecast), and each cast is a systemd user service of its own that goes on without the shell. Here is
+// what runs and stops them, for the island's Cast tab and the Cast button in GNOME's quick settings.
+import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
+import GObject from 'gi://GObject';
+import Gvc from 'gi://Gvc';
+
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import {PopupMenuSection} from 'resource:///org/gnome/shell/ui/popupMenu.js';
+import {QuickMenuToggle, SystemIndicator} from 'resource:///org/gnome/shell/ui/quickSettings.js';
+import {getMixerControl} from 'resource:///org/gnome/shell/ui/status/volume.js';
+
+import {SOUND, STREAM, doorRule, letsIn, routeDevice, screens, streams, tvAddress} from '../castLogic.js';
+
+const SERVICE = 'gnome-network-displays-daemon';
+const MANAGER = 'org.gnome.NetworkDisplays.Manager', MANAGER_PATH = '/org/gnome/NetworkDisplays/Manager';
+const SYSTEMD = 'org.freedesktop.systemd1', SYSTEMD_PATH = '/org/freedesktop/systemd1';
+const FIREWALL = 'org.fedoraproject.FirewallD1', FIREWALL_PATH = '/org/fedoraproject/FirewallD1';
+const PROPERTIES = 'org.freedesktop.DBus.Properties';
+/** A search slows the Wi-Fi down, so it ends by itself, even if the shell is gone. */
+const SEARCH_SECONDS = 120;
+/** How long the firewall lets a screen connect. A connection that is there by then stays. */
+const DOOR_SECONDS = 300;
+const POLL_MS = 2000;
+
+/** One D-Bus call, answered with plain values. Nothing is started by asking. */
+const ask = (bus, name, path, iface, method, types = null, values = [], {password = false, timeout = 5000} = {}) => new Promise((resolve, reject) => {
+    const flags = Gio.DBusCallFlags.NO_AUTO_START | (password ? Gio.DBusCallFlags.ALLOW_INTERACTIVE_AUTHORIZATION : 0);
+    bus.call(name, path, iface, method, types && new GLib.Variant(types, values), null, flags, timeout, null, (_bus, result) => {
+        try {
+            resolve(bus.call_finish(result).recursiveUnpack());
+        } catch (error) {
+            reject(error);
+        }
+    });
+});
+const systemd = (method, types, values) => ask(Gio.DBus.session, SYSTEMD, SYSTEMD_PATH, `${SYSTEMD}.Manager`, method, types, values);
+const zones = (method, types, values, options) => ask(Gio.DBus.system, FIREWALL, FIREWALL_PATH, `${FIREWALL}.zone`, method, types, values, options);
+
+const output = argv => new Promise((resolve, reject) => {
+    const process = Gio.Subprocess.new(argv, Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE);
+    process.communicate_utf8_async(null, null, (_p, result) => {
+        try {
+            resolve(process.communicate_utf8_finish(result)[1]);
+        } catch (error) {
+            reject(error);
+        }
+    });
+});
+const pause = ms => new Promise(resolve => GLib.timeout_add(GLib.PRIORITY_DEFAULT, ms, () => {
+    resolve();
+    return GLib.SOURCE_REMOVE;
+}));
+
+class Cast {
+    constructor() {
+        /** What can be cast to now: [{uuid, name}] */
+        this.screens = [];
+        /** The cast that runs: {unit, name, chosen}. `chosen`: GNOME has been told what to show. */
+        this.current = null;
+        /** What to say about the last one. */
+        this.note = '';
+        this._lists = new Set();
+        this._watchers = new Set();
+    }
+
+    get installed() {
+        return !!GLib.find_program_in_path(SERVICE);
+    }
+
+    get searching() {
+        return !!this._search;
+    }
+
+    /** `act` runs at every change, until the function that this returns is called. */
+    watch(act) {
+        this._watchers.add(act);
+        return () => this._watchers.delete(act);
+    }
+
+    /** A list of screens is open or closed: there is a search only while one is. */
+    look(list, open) {
+        this._lists[open ? 'add' : 'delete'](list);
+        if (!this._lists.size)
+            this.note = '';
+        this._tired = false;
+        this._changed();
+    }
+
+    searchAgain() {
+        this._tired = false;
+        this.note = '';
+        this._changed();
+    }
+
+    // -- while the person is logged in and the screen isn't locked; a cast goes on behind the lock screen -----------------
+
+    enable() {
+        this._on = true;
+        const bus = Gio.DBus.session;
+        this._nameId = Gio.bus_watch_name_on_connection(bus, MANAGER, Gio.BusNameWatcherFlags.NONE, () => this._readScreens(), () => {
+            this.screens = [];
+            this._changed();
+        });
+        this._signalId = bus.signal_subscribe(MANAGER, PROPERTIES, 'PropertiesChanged', MANAGER_PATH, MANAGER, Gio.DBusSignalFlags.NONE, () => this._readScreens());
+        // GNOME starts to share the screen: the question what to show was answered.
+        global.backend.get_remote_access_controller()?.connectObject('new-handle', (_c, handle) => {
+            if (!handle.is_recording && this.current && !this.current.chosen) {
+                this.current.chosen = true;
+                this._moveSound();
+                this._changed();
+            }
+        }, this);
+        this._mixer = getMixerControl();
+        this._mixer.connectObject('stream-added', () => this._moveSound(), 'default-sink-changed', () => {
+            // Another output picked during a cast is the one to come back to.
+            const now = this._mixer.get_default_sink()?.name;
+            if (this._soundBefore && now && this._soundThere && !now.startsWith(SOUND))
+                this._soundBefore = now;
+        }, this);
+        this._read();
+    }
+
+    disable() {
+        this._on = false;
+        Gio.bus_unwatch_name(this._nameId);
+        Gio.DBus.session.signal_unsubscribe(this._signalId);
+        global.backend.get_remote_access_controller()?.disconnectObject(this);
+        this._mixer.disconnectObject(this);
+        this._mixer = null;
+        if (this._pollId)
+            GLib.source_remove(this._pollId);
+        this._pollId = 0;
+        this._lists.clear();
+        this._syncSearch();
+    }
+
+    _changed() {
+        this._syncSearch();
+        for (const act of [...this._watchers])
+            act();
+    }
+
+    // -- finding screens ---------------------------------------------------------------------------------------------------
+
+    /** Until it is chosen what to show, a cast still needs the search: it looks the screen up in what was found. */
+    get _needed() {
+        return this._on && !this._tired && (!!this._starting || (this.current ? !this.current.chosen : this._lists.size > 0)) && this.installed;
+    }
+
+    _syncSearch() {
+        const wanted = this._needed;
+        if (wanted && !this._search) {
+            const search = this._search = Gio.Subprocess.new(['timeout', `${SEARCH_SECONDS}`, SERVICE], Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_SILENCE);
+            search.wait_async(null, (_s, result) => {
+                search.wait_finish(result);
+                this._search = null;
+                this._tired = !this._ending;
+                this._ending = false;
+                this._changed();
+            });
+        } else if (!wanted && this._search && !this._ending && !this._endId) {
+            // In a moment, if nothing needs it by then: a click on a screen closes the list first and starts the cast next.
+            this._endId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, this._on ? 1000 : 0, () => {
+                this._endId = 0;
+                if (this._search && !this._needed) {
+                    this._ending = true;
+                    this._search.send_signal(15);
+                }
+                return GLib.SOURCE_REMOVE;
+            });
+        }
+    }
+
+    _readScreens() {
+        ask(Gio.DBus.session, MANAGER, MANAGER_PATH, PROPERTIES, 'Get', '(ss)', [MANAGER, 'Displays']).then(([displays]) => {
+            this.screens = screens(displays);
+            this._changed();
+        }).catch(() => {}); // it has just ended
+    }
+
+    // -- a cast ------------------------------------------------------------------------------------------------------------
+
+    async start(screen) {
+        if (this._starting || this.current)
+            return;
+        this.note = '';
+        this._starting = screen;
+        this._changed();
+        while (this._leaving) // the last one, to the same screen perhaps
+            await pause(200);
+        try {
+            const [unit] = await ask(Gio.DBus.session, MANAGER, MANAGER_PATH, MANAGER, 'StartStream', '(s)', [screen.uuid], {timeout: 15000});
+            this.current = {unit, name: screen.name, chosen: false};
+            this._openDoor(this.current).catch(error => console.warn(`simple-manager: casting, the firewall: ${error.message}`));
+        } catch (error) {
+            console.warn(`simple-manager: casting: ${error.message}`);
+            this.note = `${screen.name} can’t be reached any more. Is it still on?`;
+        }
+        this._starting = null;
+        this._changed();
+        await this._read();
+    }
+
+    /** Only once it is chosen what to show: before that, the cast doesn't listen, and GNOME's window has a Cancel. */
+    async stop() {
+        const {current} = this;
+        if (!current?.chosen)
+            return;
+        this._leaving = current.unit;
+        this._end();
+        try {
+            await systemd('StopUnit', '(ss)', [current.unit, 'replace']);
+            for (let i = 0; i < 50 && (await this._units()).some(([unit]) => unit === current.unit); i++)
+                await pause(200);
+        } catch (error) {
+            console.warn(`simple-manager: casting: ${error.message}`);
+        }
+        this._leaving = null;
+        this._changed();
+    }
+
+    get leaving() {
+        return !!this._leaving;
+    }
+
+    async _units() {
+        return (await systemd('ListUnitsByPatterns', '(asas)', [[], [`${STREAM}*`]]))[0];
+    }
+
+    /** What runs now, whoever started it. Asked again and again only while something does. */
+    async _read() {
+        let found;
+        try {
+            found = streams((await this._units()).filter(([unit]) => unit !== this._leaving));
+        } catch {
+            return; // no systemd: nothing can run
+        }
+        for (const unit of found.failed)
+            systemd('ResetFailedUnit', '(s)', [unit]).catch(() => {}); // or the same screen can't be cast to again
+        if (!this._on || this._starting)
+            return;
+        const {current} = this;
+        if (found.live && found.live.unit !== current?.unit) {
+            this.current = {...found.live, chosen: true};
+            this._changed();
+        } else if (!found.live && current) {
+            this._end();
+            if (current.chosen) {
+                const title = `Casting to ${current.name} has ended`;
+                const advice = `If that wasn’t you: check that it is on and shows its screen mirroring page, then try again.${
+                    current.shut ? ' Your firewall wasn’t opened for it, which can be the reason.' : ''}`;
+                this.note = `${title}. ${advice}`;
+                Main.notify(title, advice);
+            }
+            this._changed();
+        }
+        if (this.current && !this._pollId) {
+            this._pollId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, POLL_MS, () => {
+                this._pollId = 0;
+                this._read();
+                return GLib.SOURCE_REMOVE;
+            });
+        }
+    }
+
+    _end() {
+        this.current = null;
+        this._tired = false;
+        const before = this._soundBefore && this._mixer?.get_sinks().find(s => s.name === this._soundBefore);
+        this._soundBefore = null;
+        if (before)
+            this._mixer.set_default_sink(before);
+        this._changed();
+    }
+
+    // -- sound -------------------------------------------------------------------------------------------------------------
+
+    get _soundThere() {
+        return this._mixer?.get_sinks().find(s => s.name?.startsWith(SOUND)) ?? null;
+    }
+
+    /** The cast has made a sound device: what plays goes there from now on, as with any device picked in the volume menu. */
+    _moveSound() {
+        const there = this.current?.chosen && !this._soundBefore && this._soundThere;
+        if (!there)
+            return;
+        this._soundBefore = this._mixer.get_default_sink()?.name ?? null;
+        this._mixer.set_default_sink(there);
+    }
+
+    // -- the firewall ------------------------------------------------------------------------------------------------------
+
+    /**
+     * A screen on the home network fetches the picture from this computer. If the firewall would refuse it, it may connect
+     * for a few minutes: this one address, and gone by itself, so that ending a cast needs no password.
+     */
+    async _openDoor(current) {
+        const [path] = await systemd('GetUnit', '(s)', [current.unit]);
+        const [[[, argv]]] = await ask(Gio.DBus.session, SYSTEMD, path, PROPERTIES, 'Get', '(ss)', [`${SYSTEMD}.Service`, 'ExecStart']);
+        const address = tvAddress(argv[1]);
+        if (!address)
+            return;
+        const adapter = routeDevice(await output(['ip', 'route', 'get', address]).catch(() => ''));
+        let zone, settings;
+        try {
+            [zone] = adapter ? await zones('getZoneOfInterface', '(s)', [adapter]) : [''];
+            zone ||= (await ask(Gio.DBus.system, FIREWALL, FIREWALL_PATH, FIREWALL, 'getDefaultZone'))[0];
+            [settings] = await zones('getZoneSettings2', '(s)', [zone]);
+        } catch {
+            return; // firewalld isn't running
+        }
+        if (letsIn(settings))
+            return;
+        try {
+            await zones('addRichRule', '(ssi)', [zone, doorRule(address), DOOR_SECONDS], {password: true, timeout: 180000});
+        } catch (error) {
+            if (!error.message.includes('ALREADY_ENABLED')) {
+                current.shut = true;
+                throw error;
+            }
+        }
+    }
+}
+
+/** One for the whole shell: a cast outlives the island and the button, which are gone while the screen is locked. */
+export const cast = new Cast();
+
+const CastToggle = GObject.registerClass(
+class CastToggle extends QuickMenuToggle {
+    _init() {
+        super._init({title: 'Cast', iconName: 'screen-shared-symbolic', menuButtonAccessibleName: 'Screens to cast to'});
+        /** The island opens this tab of its own, instead of GNOME's menu. */
+        this.islandTab = 'cast';
+        this.menu.setHeader('screen-shared-symbolic', 'Cast to a TV or projector');
+        this._list = new PopupMenuSection();
+        this.menu.addMenuItem(this._list);
+        this.connect('clicked', () => cast.current?.chosen ? cast.stop() : this.menu.open());
+        this.menu.connect('open-state-changed', (_m, open) => cast.look(this, open));
+        this._unwatch = cast.watch(() => this._sync());
+        Main.panel.statusArea.quickSettings.menu.connectObject('open-state-changed', () => this._sync(), this); // installed meanwhile
+        this.connect('destroy', () => {
+            this._unwatch();
+            Main.panel.statusArea.quickSettings.menu.disconnectObject(this);
+            cast.look(this, false);
+        });
+        this._sync();
+    }
+
+    _sync() {
+        const {current} = cast;
+        this.visible = cast.installed;
+        this.checked = !!current;
+        this.subtitle = current?.name ?? null;
+        const items = current?.chosen ? [[`Stop casting to ${current.name}`, () => cast.stop()]]
+            : current ? [['Choose what to show in the window that opened']]
+                : cast.screens.map(s => [s.name, () => {
+                    Main.panel.closeQuickSettings(); // it stays open by itself, over the window in which GNOME asks what to show
+                    cast.start(s);
+                }]);
+        if (!current && cast.note)
+            items.unshift([cast.note]);
+        if (!current && !cast.searching)
+            items.push(['Search again', () => cast.searchAgain()]);
+        else if (!current && !cast.screens.length)
+            items.push(['Looking for screens… Open screen mirroring on your TV.']);
+        // The menu is made anew only when it says something else: the pointer or the keyboard may be on it.
+        const key = JSON.stringify(items);
+        if (key === this._key)
+            return;
+        this._key = key;
+        this._list.removeAll();
+        for (const [text, act] of items) {
+            const item = this._list.addAction(text, () => act?.());
+            item.setSensitive(!!act);
+            item.label.clutter_text.line_wrap = !act;
+        }
+    }
+});
+
+/** The Cast button in GNOME's quick settings, and with them in the dock. */
+export class CastButton {
+    constructor() {
+        cast.enable();
+    }
+
+    update({cast: values = {}}) {
+        const on = values.button !== false;
+        if (on && !this._indicator) {
+            this._indicator = new SystemIndicator();
+            this._indicator.quickSettingsItems.push(new CastToggle());
+            Main.panel.statusArea.quickSettings.addExternalIndicator(this._indicator);
+        } else if (!on) {
+            this._drop();
+        }
+    }
+
+    _drop() {
+        this._indicator?.quickSettingsItems.forEach(item => item.destroy());
+        this._indicator?.destroy();
+        this._indicator = null;
+    }
+
+    destroy() {
+        this._drop();
+        cast.disable();
+    }
+}

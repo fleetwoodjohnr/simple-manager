@@ -322,6 +322,34 @@ class FilesTogetherTests(unittest.TestCase):
     def sim(self, *ids):
         return {"packages": [(11, i, "") for i in ids], "error": None}
 
+    def test_a_package_a_feature_needs(self):
+        cast, lib = "gnome-network-displays;0.99.0-3.fc45;x86_64;fedora", "gstreamer1-rtsp-server;1.28-1;x86_64;fedora"
+        none, offers = {"packages": [], "error": None}, {"packages": [(2, cast, ""), (2, "gnome-network-displays-devel;1;x86_64;fedora", "")], "error": None}
+        sim = {"packages": [(12, cast, ""), (12, lib, "")], "error": None}
+        plan, seen = self.drive(packagekit._plan_add("gnome-network-displays"), [none, offers, sim])
+        self.assertEqual((plan["blocked"], plan["selected"], [(p["name"], p["action"], p["role"]) for p in plan["plan"]]),
+                         ([], [cast], [("gnome-network-displays", "install", "selected"), ("gstreamer1-rtsp-server", "install", "other")]))
+        self.assertEqual(seen[2][2], (packagekit.FLAG_ONLY_TRUSTED | packagekit.FLAG_SIMULATE, [cast]))
+        # installed for real: signed packages only, and looked at afterwards
+        have = {"packages": [(1, "gnome-network-displays;0.99.0-3.fc45;x86_64;installed:fedora", "")], "error": None}
+        out, seen = self.drive(packagekit._add("gnome-network-displays", [cast, lib]), [none, offers, sim, {"error": None, "exit": 1}, have])
+        self.assertEqual((out, seen[3][:1] + seen[3][2:]), ({"installed": True, "error": None}, ("InstallPackages", (packagekit.FLAG_ONLY_TRUSTED, [cast]), True)))
+        # apt names the one that was asked for differently in its simulation
+        apt = "gnome-network-displays;0.96.0-1;amd64;debian-stable-main"
+        plan, _ = self.drive(packagekit._plan_add("gnome-network-displays"), [none, {"packages": [(2, apt, "")], "error": None},
+                             {"packages": [(12, apt.replace(";debian", ";+manual:debian"), ""), (12, "libavahi;1;amd64;+auto:debian-stable-main", "")], "error": None}])
+        self.assertEqual((plan["blocked"], [(p["id"], p["role"]) for p in plan["plan"]][0]), ([], (apt, "selected")))
+        # nothing goes for it, it isn't there twice, and a plan that changed is refused
+        plan, _ = self.drive(packagekit._plan_add("gnome-network-displays"), [none, offers, {"packages": [(12, cast, ""), (13, "vlc;1;x86_64;installed:x", "")], "error": None}])
+        self.assertEqual(plan["blocked"], ["It would remove other packages: vlc."])
+        self.assertEqual(self.drive(packagekit._plan_add("gnome-network-displays"), [have])[0]["blocked"], ["gnome-network-displays is already installed."])
+        self.assertIn("don't offer", self.drive(packagekit._plan_add("gnome-network-displays"), [none, none])[0]["blocked"][0])
+        with self.assertRaises(packagekit.Error):
+            self.drive(packagekit._add("gnome-network-displays", [cast]), [none, offers, sim])
+        for bad in ("sudo", "gnome-network-displays ", "", None):
+            with self.assertRaises(packagekit.Error, msg=repr(bad)):
+                packagekit.plan_add({"name": bad}, None)
+
     def test_several_packages_in_one_removal(self):
         self.assertEqual(packagekit.check_names({"names": ["sm-b", "sm-a"]}), ["sm-a", "sm-b"])
         self.assertEqual(packagekit.check_names({"name": "sm-a"}), ["sm-a"])

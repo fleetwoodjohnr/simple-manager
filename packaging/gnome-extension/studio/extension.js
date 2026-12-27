@@ -10,6 +10,7 @@ import {DesktopBridge} from './desktopBridge.js';
 import {DesktopSettings} from './desktopSettings.js';
 import {WindowAnimations} from './smFeatures/animations.js';
 import {BackgroundEffects} from './smFeatures/background.js';
+import {CastButton} from './smFeatures/cast.js';
 import {ClipboardFocus} from './smFeatures/clipboard.js';
 import {Gestures} from './smFeatures/gestures.js';
 import {Keybindings} from './smFeatures/keybindings.js';
@@ -300,6 +301,7 @@ export default class DesktopStudioExtension extends Extension {
                 if (this._builtConfig && !this._disabling)
                     this._editMode ? this._rebuildPending = true : this._scheduleRebuild();
             })},
+            {name: 'cast', groups: ['cast'], create: () => new CastButton()},
             {name: 'animations', groups: ['animations'], create: () => new WindowAnimations()},
             {name: 'window-effects', groups: ['windows', 'rules'], create: () => new WindowEffects()},
             {name: 'window-rules', groups: ['rules'], create: () => new WindowRules()},

@@ -22,6 +22,7 @@ import {
 import {
     ISLAND_DIR, STATE_DIR, addReminder, addTodo, completeReminder, loadReminders, loadTodos, readJson, removeTodo, updateTodo, writeJson,
 } from '../store.js';
+import {cast} from './cast.js';
 import {button, choices, cover, drawing, empty, entry, filling, hbox, icon, iconButton, label, scroll, symbol, thumbnail, vbox, wrapped} from './islandUi.js';
 import {mediaSource} from './nowPlaying.js';
 
@@ -1550,6 +1551,83 @@ class Notifications extends Tab {
     }
 }
 
+// -- casting -----------------------------------------------------------------------------------------------------------
+
+/** The TVs and projectors nearby; a click shows the screen there. */
+class Casting extends Tab {
+    build() {
+        this._page = vbox({style_class: 'sm-isl-column', x_expand: true, y_expand: true});
+        return this._page;
+    }
+
+    shown() {
+        this._unwatch ??= cast.watch(() => this._render());
+        this._key = null;
+        cast.look(this, true);
+    }
+
+    hidden() {
+        super.hidden();
+        this._unwatch?.();
+        this._unwatch = null;
+        cast.look(this, false);
+    }
+
+    _render() {
+        if (!this.actor)
+            return;
+        const {current, installed, leaving, note, searching} = cast;
+        // Made anew only when it says something else: the keyboard may be on one of the screens.
+        const key = JSON.stringify([current, installed, leaving, note, searching, cast.screens]);
+        if (key === this._key)
+            return;
+        this._key = key;
+        const focus = global.stage.key_focus, typing = !!focus && this._page.contains(focus);
+        this._page.destroy_all_children();
+        const say = (title, about, ...buttons) => {
+            const said = empty('screen-shared-symbolic', title, about);
+            buttons.forEach(b => {
+                b.x_align = CENTER;
+                said.add_child(b);
+            });
+            this._page.add_child(said);
+        };
+        if (!installed) {
+            say('Cast to a TV or projector', 'Set this up once in Simple Manager, under Desktop & Customization.', button('Open Simple Manager', 'sm-isl-pill', () => {
+                this.island.close();
+                Shell.AppSystem.get_default().lookup_app('simple-manager.desktop')?.activate();
+            }));
+        } else if (current?.chosen) {
+            say(`Casting to ${current.name}`, 'Sound goes there too. Pick another output in the volume menu to hear it here.', button('Stop casting', 'sm-isl-pill', () => cast.stop()));
+        } else if (current) {
+            say(`Casting to ${current.name}`, 'Choose what to show in the window that opened: a screen, one app’s window, or a virtual monitor to use the TV as an extra screen. Cancel there to stop.');
+        } else if (leaving) {
+            say('Casting has stopped', null);
+        } else {
+            this._page.add_child(hbox({style_class: 'sm-isl-row'}, label(searching ? 'Looking for screens…' : 'Screens nearby', 'sm-isl-heading', {x_expand: true}),
+                !searching && button('Search again', 'sm-isl-pill', () => cast.searchAgain())));
+            if (note)
+                this._page.add_child(wrapped(note, 'sm-isl-soft'));
+            if (cast.screens.length) {
+                this._page.add_child(scroll(vbox({style_class: 'sm-isl-list', x_expand: true}, ...cast.screens.map(screen =>
+                    button(hbox({style_class: 'sm-isl-row'}, icon('video-display-symbolic', 22), label(screen.name, 'sm-isl-strong', {x_expand: true})), 'sm-isl-card', () => {
+                        this.island.close(); // GNOME asks what to show, in a window of its own
+                        cast.start(screen);
+                    }, `Cast to ${screen.name}`, {x_expand: true})))));
+            } else if (!note) {
+                say('No screen found yet', 'On the TV or projector, open Screen Mirroring, Smart View or Wireless Display. A Chromecast has to be on the same network. Apple TV and other AirPlay-only screens can’t be used from Linux.');
+            }
+        }
+        if (typing)
+            this._page.navigate_focus(null, St.DirectionType.TAB_FORWARD, false);
+    }
+
+    destroy() {
+        this.hidden();
+        super.destroy();
+    }
+}
+
 // -- quick controls ----------------------------------------------------------------------------------------------------
 
 /**
@@ -1627,6 +1705,10 @@ class Controls extends Tab {
     _tile(item) {
         const image = icon(null, 20), name = label('', 'sm-isl-small', {x_align: CENTER});
         const face = button(image, 'sm-isl-switch', () => {
+            if (item.islandTab && !cast.current?.chosen) {
+                this._more(item);
+                return;
+            }
             // As a real click does: a button that flips by itself flips first.
             if (item.toggle_mode)
                 item.checked = !item.checked;
@@ -1654,8 +1736,12 @@ class Controls extends Tab {
         return vbox({style_class: 'sm-isl-tight', x_expand: true}, hbox({}, face, more), name);
     }
 
-    /** Networks, devices and the like: GNOME's own list. */
+    /** Networks, devices and the like: GNOME's own list, or the island's tab for the same. */
     _more(item) {
+        if (this.island.tabs.some(t => t.id === item.islandTab)) {
+            this.island.select(item.islandTab);
+            return;
+        }
         this.island.close();
         this._menu.menu.open();
         item.menu.open();
@@ -1687,6 +1773,7 @@ class Controls extends Tab {
 const TAB_CLASSES = {
     music: Music, search: Search, ai: Assistants, calendar: Calendar, notes: Notes, todo: Todo, widgets: Widgets, wallpapers: Wallpapers, tools: Tools,
     shelf: Shelf, tasks: Tasks, screentime: ScreenTime, clipboard: Clipboard, notifications: Notifications, controls: Controls,
+    cast: Casting,
 };
 
 export const createTabs = (island, tabs) => tabs.map(tab => new TAB_CLASSES[tab[0]](island, tab));

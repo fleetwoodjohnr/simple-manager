@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.4.0 — not released yet
+
+Your screen on a TV or projector, without a cable. **Log out and back in after updating**: the new parts are in Simple
+Manager's GNOME extension, which GNOME loads at login.
+
+- **Cast to a TV or projector.** Set it up once under **Desktop & Customization → Cast to a TV or projector**. Then pick
+  the TV in the island's new **Cast** tab or with the **Cast** button in quick settings. GNOME asks what to show: a whole
+  screen, one app's window, or a virtual monitor that makes the TV an extra screen. Sound goes to the TV and comes back
+  afterwards. **Stop casting** is in the same places.
+- Works with Miracast screens (most smart TVs and wireless projectors) and with Chromecast and Google TV. **Apple TV and
+  other AirPlay-only screens can't be used**: there is no program for that on Linux.
+- The casting itself is done by GNOME Network Displays. Setting up installs it from your system's own repositories, after
+  showing what that brings.
+- A Chromecast fetches the picture from this computer. If your firewall would refuse that, you are asked for your password,
+  and only that one device may connect, for five minutes.
+- **Fixed: custom firewall rules were never counted.** A port that only such a rule opens was shown as refused. The
+  Firewall page now names zones with custom rules, and says when it can't tell.
+- **Fixed: a phone hotspot's and virtual machines' firewall zone was called open to everyone.** It refuses what isn't
+  listed.
+
 ## 1.3.4 — 2026-12-25
 
 The dock no longer flashes over a maximized window. **Log out and back in after updating**: the fix is in Simple

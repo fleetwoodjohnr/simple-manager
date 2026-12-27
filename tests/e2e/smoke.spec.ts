@@ -775,6 +775,53 @@ test('desktop: a profile switched to by its daily timer, started the way systemd
   await quit(app)
 })
 
+test('desktop: casting to a TV set up from its card, once, after a look at what is installed (stand-in handlers)', async () => {
+  test.skip(!process.env.SM_PRIVATE_DESKTOP, 'needs the throwaway desktop')
+  const { app, page } = await launch()
+  await app.evaluate(({ ipcMain }) => {
+    const g = globalThis as unknown as { sm: { plans: number; installs: number } }
+    g.sm = { plans: 0, installs: 0 }
+    for (const c of ['desktop:cast', 'desktop:cast-plan', 'desktop:cast-install']) ipcMain.removeHandler(c)
+    ipcMain.handle('desktop:cast', () => ({ program: g.sm.installs ? 'ready' : 'missing', miracast: false }))
+    ipcMain.handle('desktop:cast-plan', () => ({ ok: true, value: g.sm.plans++ ? { blocked: [], packages: [{ name: 'gnome-network-displays', version: '0.99.0', arch: 'x86_64', repo: 'fedora', action: 'install', role: 'selected' }] } : { blocked: ['It would remove other packages: vlc.'], packages: [] } }))
+    ipcMain.handle('desktop:cast-install', () => (g.sm.installs++, { ok: true, value: null }))
+  })
+  await nav(page, 'Desktop & Customization').click()
+  const card = page.getByRole('region', { name: 'Cast to a TV or projector' })
+  await expect(card).toContainText('Not set up', { timeout: 60_000 })
+  await expect(card).toContainText('AirPlay')
+  await expect(card).toContainText('no Wi-Fi Direct')
+  const axe = async (where: string) => {
+    const r = await new AxeBuilder({ page }).include(where).withTags(['wcag2a', 'wcag2aa', 'wcag22aa']).setLegacyMode().analyze()
+    expect(r.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([])
+  }
+  await axe('[aria-label="Cast to a TV or projector"]')
+  // what can't be installed says why and has nothing to press
+  await card.getByRole('button', { name: 'Set up casting…' }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toContainText('It would remove other packages: vlc.')
+  await expect(dialog.getByRole('button', { name: 'Install' })).toHaveCount(0)
+  await dialog.getByRole('button', { name: 'Close' }).first().click()
+  await card.getByRole('button', { name: 'Set up casting…' }).click()
+  await expect(dialog).toContainText('gnome-network-displays 0.99.0')
+  await expect(dialog).toContainText('Your firewall is loaded again')
+  await axe('[role="dialog"]')
+  if (shots) await page.screenshot({ path: path.join(shots, 'cast-review.png') })
+  await dialog.getByRole('button', { name: 'Install' }).click()
+  await expect(card.getByRole('status')).toHaveText('Casting is set up.')
+  await expect(card).not.toContainText('Not set up')
+  await expect(card.getByRole('button', { name: 'Set up casting…' })).toHaveCount(0)
+  await axe('[aria-label="Cast to a TV or projector"]')
+  if (shots) await card.screenshot({ path: path.join(shots, 'cast.png') })
+  // the button in quick settings is a setting like any other
+  const button = card.getByRole('switch', { name: 'Cast button in quick settings' })
+  await expect(button).toBeChecked()
+  await button.click()
+  await expect(button).not.toBeChecked()
+  expect(JSON.parse(readFileSync(path.join(process.env.XDG_CONFIG_HOME!, 'simple-manager-desktop', 'desktop.json'), 'utf8')).cast).toEqual({ button: false })
+  await quit(app)
+})
+
 test('desktop: the widget service stopped with an error is noticed, with what it logged, and restarted (stand-in handlers)', async () => {
   test.skip(!process.env.SM_PRIVATE_DESKTOP, 'needs the throwaway desktop')
   const { app, page } = await launch()

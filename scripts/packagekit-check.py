@@ -250,4 +250,24 @@ if os.path.exists("/usr/bin/dnf"):
     q = lambda n: subprocess.run(["dnf", "repoquery", "--installed", "--qf", "%{from_repo}", n], capture_output=True, text=True).stdout.strip()
     check("dnf records both files PackageKit installed (sm-gh 4, sm-new) as @commandline", (q("sm-gh"), q("sm-new")) == ("@commandline", "@commandline"), (q("sm-gh"), q("sm-new")))
 
+# A package a feature needs, from the system's own repositories (casting to a TV): only the one on the list
+CAST = "gnome-network-displays"
+r = ask("packages.plan_add", name="cowsay")
+check("a package that no feature needs isn't installed", r.get("error", {}).get("code") == "bad-request", r)
+r = ask("packages.plan_add", name=CAST)
+plan = r.get("result", {})
+check(f"plan for {CAST}: signed packages only, nothing removed", plan.get("blocked") == [] and any(p["name"] == CAST and p["role"] == "selected" for p in plan["plan"])
+      and all(p["action"] in ("install", "update") for p in plan["plan"]), r)
+print(f"     {len(plan['plan'])} packages, {CAST} {next(p['version'] for p in plan['plan'] if p['name'] == CAST)}")
+if dnf:  # Debian's is the same call with far more to download
+    expect = [p["id"] for p in plan["plan"]]
+    prompts = answer["prompts"]
+    r = ask("packages.add", name=CAST, expect=expect + ["extra;1;noarch;x"])
+    check("a plan that differs from the reviewed one is refused", r.get("error", {}).get("code") == "changed" and answer["prompts"] == prompts, r)
+    r = ask("packages.add", name=CAST, expect=expect)
+    check(f"{CAST} installed and verified, with its service", r.get("result", {}).get("installed") is True and installed(CAST) and os.path.exists("/usr/bin/gnome-network-displays-daemon"), r)
+    print(f"     password prompts: {answer['prompts'] - prompts}")
+    r = ask("packages.plan_add", name=CAST)
+    check("once it is there, there is nothing to install", r.get("result", {}).get("blocked") == [f"{CAST} is already installed."], r)
+
 finish("packagekit container test")

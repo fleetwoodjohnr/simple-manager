@@ -563,6 +563,22 @@ def packages_update_detail(params, done):
     packagekit.update_detail(params, done)
 
 
+@method("packages.plan_add")
+def packages_plan_add(params, done):
+    """What installing a package a feature needs would do (only packagekit.ADDABLE, from the system's repositories)."""
+    import packagekit
+
+    packagekit.plan_add(params, done)
+
+
+@method("packages.add")
+def packages_add(params, done):
+    """Installs it if a fresh plan still equals the reviewed one (PackageKit asks for a password if the system wants one)."""
+    import packagekit
+
+    packagekit.add(params, done)
+
+
 @method("packages.origin")
 def packages_origin(params, done):
     """Repositories that also offer an installed package (a release file may replace it only when none does)."""

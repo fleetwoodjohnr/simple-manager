@@ -21,6 +21,15 @@ showed the profile you last kept as **In use**, even after other changes). Try a
 **Windows go back to their place when I snap them.** In 1.0.1 a tiled window couldn't be snapped: tiling put it back.
 1.0.2 takes the window out of the tiles while it is snapped. Log out and back in after updating.
 
+**My TV isn't in the Cast list.** Open its Screen Mirroring, Smart View or Wireless Display page and keep it open: most TVs
+can only be found while it shows. Then press **Search again**. A Chromecast has to be on the same network as this computer,
+not on a guest network. The card says when this computer's Wi-Fi has no Wi-Fi Direct, which Miracast needs. Apple TV and
+other AirPlay-only screens can't be used from Linux.
+
+**Casting ends right away.** Some TVs, among them some from LG and Roku, refuse GNOME Network Displays; Simple Manager can't
+change that. With a Chromecast, allow the firewall question when it comes. A VPN with a kill switch can block devices on your
+own network: turn the VPN off while you cast.
+
 **The Terminal widget says it couldn't start.** It needs VTE for GTK 4 (`vte291-gtk4` on Fedora, `gir1.2-vte-3.91` on
 Debian and Ubuntu) and the rpm or deb (the AppImage's files aren't at a fixed place for GNOME to start). Until 1.0.2 it
 was started by Desktop Studio's program, so it stopped after Desktop Studio was removed.

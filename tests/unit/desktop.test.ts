@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import metadata from '../../packaging/gnome-extension/metadata.json'
-import { adopt, changeFromPage, DESKTOP_STUDIO, loginNotice, toCall, toOwner } from '../../src/main/desktop'
+import { adopt, castTooOld, changeFromPage, DESKTOP_STUDIO, loginNotice, toCall, toOwner } from '../../src/main/desktop'
 import { EXTENSION, formatStrv, parseStrv, shellFlag } from '../../src/main/shell-extension'
 
 // GNOME's lists and the running shell, in memory
@@ -162,4 +162,9 @@ describe('keyboard shortcut requests', () => {
     expect(toCall({ op: 'command-remove', path: {} })).toBeNull()
     expect(toCall({ op: 'shortcut-reset', schema: 's' })).toBeNull()
   })
+})
+
+it('casting: a version without the service isn’t installed', () => {
+  expect(['0.99.0', '0.99.0-3.fc45', '0.100.1', '1.0', '1.0~rc1'].map(castTooOld)).toEqual([false, false, false, false, false])
+  expect(['0.96.0-1', '0.90.5', ''].map(castTooOld)).toEqual([true, true, true])
 })

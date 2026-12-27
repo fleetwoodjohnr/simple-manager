@@ -124,7 +124,7 @@ export function ModernLook({
         <div>
           <Picture color={color} accent={accent} hills={hills} />
           <p className="mt-2 text-[12px] leading-relaxed text-text-2">
-            One glass dock with your apps, Wi-Fi, battery and clock, and an island at the top for music, search and quick controls. The top bar goes away, so your windows
+            One glass dock with your apps, Wi-Fi, battery and clock, and an island at the top for music, search, casting to a TV and quick controls. The top bar goes away, so your windows
             get its space. Your windows, files and widgets stay where they are.
           </p>
         </div>

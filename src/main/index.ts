@@ -201,6 +201,9 @@ function registerIpc() {
   handle('desktop:login-due', () => desktop.loginDue())
   handle('desktop:log-out', () => desktop.logOut())
   handle('desktop:wallpaper-colors', () => desktop.wallpaperColors())
+  handle('desktop:cast', () => desktop.castState())
+  handle('desktop:cast-plan', () => desktop.castPlan())
+  handle('desktop:cast-install', () => desktop.castInstall())
   handle('desktop:adopt', (_e, on: unknown) => desktop.adopt(on))
   handle('desktop:change', async (_e, c: unknown) => {
     const r = await desktop.changeFromPage(c)

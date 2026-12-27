@@ -668,7 +668,7 @@ def island_tabs():
     """Every tab, with real clicks and typing."""
     begin_island()
     now = state()
-    names = ["music", "search", "ai", "calendar", "notes", "todo", "widgets", "wallpapers", "tools", "shelf", "tasks", "screentime", "clipboard", "notifications", "controls"]
+    names = ["music", "search", "ai", "calendar", "notes", "todo", "widgets", "wallpapers", "tools", "shelf", "tasks", "screentime", "clipboard", "notifications", "cast", "controls"]
     if now["tabs"] != names:
         fail(f"the tabs: {now['tabs']}")
     ev("import('gi://St').then(m => m.default.Clipboard.get_default().set_text(1, 'https://example.org/a-copy')); true")
@@ -758,6 +758,237 @@ def island_tabs():
     if note[0]["text"] != "milk and eggs" or os.stat(f"{path}/island").st_mode & 0o077:
         fail(f"the note, or who can read it: {note}, {oct(os.stat(f'{path}/island').st_mode)}")
     ok("island: a reminder in words, a note and a search, typed on the keyboard; Escape closes it")
+
+
+# Stand-ins for what casts: the service of GNOME Network Displays (its program finds two screens after a moment), the user's
+# systemd and firewalld. What they are asked is kept in ~/cast.log. The names and types are those of 0.99.
+CASTER = r"""#!/usr/bin/python3 -I
+import os, signal, sys
+from gi.repository import Gio, GLib
+V = GLib.Variant
+LOG = os.path.expanduser('~/cast.log')
+def log(text):
+    with open(LOG, 'a') as f:
+        f.write(text + '\n')
+def own(bus, name, objects):  # objects: {path: (xml, call, get)}
+    def ready(conn, _n):
+        for path, (xml, call, get) in objects.items():
+            for i in Gio.DBusNodeInfo.new_for_xml(xml).interfaces:
+                conn.register_object(path, i, call, get, None)
+    Gio.bus_own_name(bus, name, 0, ready, None, None)
+if sys.argv[0].endswith('daemon'):
+    XML = "<node><interface name='org.gnome.NetworkDisplays.Manager'><property name='Displays' type='aa{sv}' access='read'/><method name='StartStream'><arg type='s' direction='in'/><arg type='s' direction='out'/></method></interface></node>"
+    NAME, PATH, found = 'org.gnome.NetworkDisplays.Manager', '/org/gnome/NetworkDisplays/Manager', []
+    uris = {'u-tv': ('Living room', 'protocol=5&ip=192.168.1.20&name=Living%20room'), 'u-beamer': ('Beamer', 'protocol=3&device=/a/3&peer=/b/7')}
+    def displays():
+        return V('aa{sv}', [{'uuid': V('s', u), 'display-name': V('s', uris[u][0]), 'priority': V('u', 100), 'state': V('u', 0), 'protocol': V('u', 0)} for u in found])
+    def call(conn, _s, _p, _i, _m, args, inv):
+        uuid = args.unpack()[0]
+        unit = f'gnome-network-displays-stream-{uuid}.service'
+        log(f'start {uuid}')
+        conn.call_sync('org.freedesktop.systemd1', '/test', 'test.Units', 'Add', V('(sss)', (unit, uris[uuid][0], 'gnome-network-displays://sink?' + uris[uuid][1])), None, 0, -1, None)
+        inv.return_value(V('(s)', (unit,)))
+    def more():
+        found.extend(uris)
+        Gio.bus_get_sync(Gio.BusType.SESSION).emit_signal(None, PATH, 'org.freedesktop.DBus.Properties', 'PropertiesChanged', V('(sa{sv}as)', (NAME, {'Displays': displays()}, [])))
+    log('search')
+    signal.signal(signal.SIGTERM, lambda *_: (log('search ended'), os._exit(0)))
+    own(Gio.BusType.SESSION, NAME, {PATH: (XML, call, lambda *_: displays())})
+    GLib.timeout_add(700, more)
+    GLib.timeout_add(100, lambda: True)  # lets Python see the signal
+else:
+    units, fw = {}, {'ports': [('47645', 'tcp')], 'refuse': False}
+    UNITS = "<node><interface name='org.freedesktop.systemd1.Manager'><method name='ListUnitsByPatterns'><arg type='as' direction='in'/><arg type='as' direction='in'/><arg type='a(ssssssouso)' direction='out'/></method><method name='GetUnit'><arg type='s' direction='in'/><arg type='o' direction='out'/></method><method name='StopUnit'><arg type='s' direction='in'/><arg type='s' direction='in'/><arg type='o' direction='out'/></method><method name='ResetFailedUnit'><arg type='s' direction='in'/></method></interface></node>"
+    TEST = "<node><interface name='test.Units'><method name='Add'><arg type='s' direction='in'/><arg type='s' direction='in'/><arg type='s' direction='in'/></method><method name='End'><arg type='s' direction='in'/></method><method name='Zone'><arg type='s' direction='in'/><arg type='b' direction='in'/></method></interface></node>"
+    SERVICE = "<node><interface name='org.freedesktop.systemd1.Service'><property name='ExecStart' type='a(sasbttttuii)' access='read'/></interface></node>"
+    def call(conn, _s, _p, _i, method, args, inv):
+        a = args.unpack()
+        if method == 'ListUnitsByPatterns':
+            return inv.return_value(V('(a(ssssssouso))', ([(u, f'GNOME Network Displays stream for {n}', 'loaded', s, s, '', '/unit', 0, '', '/') for u, (n, s, _x) in units.items()],)))
+        if method == 'GetUnit':
+            return inv.return_value(V('(o)', ('/unit',)))
+        if method == 'Add':
+            if a[0] in units:
+                return inv.return_dbus_error('org.freedesktop.systemd1.UnitExists', 'it is there already')
+            units[a[0]] = [a[1], 'active', a[2]]
+        elif method == 'End':
+            units.pop(a[0]) if a[0] in units else units.clear()
+        elif method == 'Zone':
+            fw.update(ports=[(a[0], 'tcp')], refuse=a[1])
+        else:
+            log(f'{method} {a[0]}')
+            if method == 'StopUnit':
+                units[a[0]][1] = 'deactivating'
+                GLib.timeout_add(700, lambda: units.pop(a[0], None) and False)
+                return inv.return_value(V('(o)', ('/job',)))
+            units.pop(a[0], None)
+        inv.return_value(None)
+    own(Gio.BusType.SESSION, 'org.freedesktop.systemd1', {'/org/freedesktop/systemd1': (UNITS, call, None), '/test': (TEST, call, None),
+        '/unit': (SERVICE, None, lambda *_: V('a(sasbttttuii)', [('/usr/libexec/x', ['/usr/libexec/x', next((u[2] for u in units.values()), '')], False, 0, 0, 0, 0, 0, 0, 0)]))})
+    F = 'org.fedoraproject.FirewallD1'
+    ZONES = f"<node><interface name='{F}.zone'><method name='getZoneOfInterface'><arg type='s' direction='in'/><arg type='s' direction='out'/></method><method name='getZoneSettings2'><arg type='s' direction='in'/><arg type='a{{sv}}' direction='out'/></method><method name='addRichRule'><arg type='s' direction='in'/><arg type='s' direction='in'/><arg type='i' direction='in'/><arg type='s' direction='out'/></method></interface></node>"
+    def zone(_c, _s, _p, _i, method, args, inv):
+        a = args.unpack()
+        if method == 'getZoneSettings2':
+            return inv.return_value(V('(a{sv})', ({'target': V('s', 'default'), 'ports': V('a(ss)', fw['ports'])},)))
+        log(' '.join([method, *map(str, a)]))
+        if method == 'addRichRule' and fw['refuse']:
+            return inv.return_dbus_error('org.freedesktop.DBus.Python.dbus.exceptions.DBusException', 'NotAuthorizedException')
+        inv.return_value(V('(s)', ('home',)))
+    own(Gio.BusType.SYSTEM, F, {'/org/fedoraproject/FirewallD1': (ZONES, zone, None)})
+GLib.MainLoop().run()
+"""
+
+
+def cast():
+    """Casting from the island and from quick settings: finding, starting, stopping, ending by itself, sound and the firewall."""
+    begin_island()
+    log, program = f"{HOME}/cast.log", f"{HOME}/bin/gnome-network-displays-daemon"
+    said = lambda: open(log, encoding="utf-8").read().splitlines() if os.path.exists(log) else []
+    test = lambda method, types, *a: bus.call_sync("org.freedesktop.systemd1", "/test", "test.Units", method, GLib.Variant(types, a), None, 0, -1, None)
+    # The one `cast` of the shell, a mixer that writes down what it is told, and the text the tab shows
+    ev(f"import(Main.extensionManager.lookup('{UUID}').dir.get_child('studio/smFeatures/cast.js').get_uri()).then(m => {{ global._sm.cast = m.cast; }}); true")
+    until("the shell's cast", lambda: ev("!!global._sm.cast?._on"))
+    ev("""(c => { const sinks = [{name: 'speakers'}, {name: 'headset'}]; let now = sinks[0]; c._mixer.disconnectObject(c);
+        c._mixer = global._sm.mixer = {sinks, get_sinks: () => sinks, get_default_sink: () => now, set_default_sink: s => { now = s; }, disconnectObject() {}}; })(global._sm.cast); true""")
+    words = lambda: ev("(function all(a) { return a.get_children().flatMap(c => [c.text ?? c.label ?? '', ...all(c)]); })(global._sm.module('top-bar').island.tabs.find(t => t.id === 'cast').actor).filter(Boolean).join(' | ')")
+    tab = "global._sm.module('top-bar').island._current._page"
+    find = lambda name: f"(function all(a) {{ return a.get_children().flatMap(c => [c, ...all(c)]); }})({tab}).find(c => c.accessible_name === '{name}' || c.label === '{name}')"
+    toggle = "Main.panel.statusArea.quickSettings.menu._grid.get_children().find(i => i.islandTab === 'cast')"
+
+    def there(name):
+        """The button is drawn and stays where it is: just made anew it has no place yet."""
+        last = []
+
+        def twice():
+            last.append(ev(f"(b => b?.get_transformed_position() ?? null)({find(name)})"))
+            return last[-1] and None not in last[-1] and last[-2:] == [last[-1]] * 2
+        return twice
+    current = lambda: ev("global._sm.cast.current")
+
+    def show():
+        ev("global._sm.module('top-bar').island.open('cast'); true")
+        still("the cast tab", lambda s: s["open"] and s["tab"] == "cast")
+        ev("global._sm.move(640, 60)")
+
+    # not set up: no button, and the tab says where to do it
+    if ev(f"{toggle}.visible"):
+        fail("a Cast button although nothing can cast")
+    show()
+    until("how to set it up", lambda: "Set this up once" in words())
+    shot("cast-setup")
+    ev("global._sm.module('top-bar').island.close(); true")
+    os.makedirs(f"{HOME}/bin", exist_ok=True)
+    for path in (program, f"{HOME}/bin/units"):
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(CASTER)
+        os.chmod(path, 0o755)
+    clients.append(subprocess.Popen([f"{HOME}/bin/units"]))
+    until("the stand-ins", lambda: bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "NameHasOwner", GLib.Variant("(s)", ("org.freedesktop.systemd1",)), None, 0, -1, None).unpack()[0])
+
+    # a search for as long as the list is open, and no longer
+    show()
+    until("looking", lambda: "Looking for screens" in words())
+    until("both screens", lambda: "Beamer" in words() and "Living room" in words())
+    shot("cast-list")
+    ev(f"global._sm.move({AWAY[0]}, {AWAY[1]}); global._sm.module('top-bar').island.close(); true")
+    until("the search ended with the list", lambda: said() == ["search", "search ended"])
+    ok("cast: the island lists the screens, and searches only while it does")
+
+    # a screen on the home network: the firewall lets it in, alone and for five minutes
+    show()
+    until("both screens again", there("Cast to Living room"))
+    click(find("Cast to Living room"))
+    until("the cast started", lambda: (current() or {}).get("name") == "Living room")
+    if current()["chosen"] or "search ended" in said()[2:]:
+        fail(f"before it is chosen what to show, the search has to go on: {current()}, {said()}")
+    adapter = subprocess.run(["ip", "route", "get", "192.168.1.20"], capture_output=True, text=True).stdout.split(" dev ")[1].split()[0]
+    until("the firewall was asked", lambda: any(x.startswith("addRichRule") for x in said()))
+    if f"getZoneOfInterface {adapter}" not in said() or 'addRichRule home rule family="ipv4" source address="192.168.1.20" port port="1025-65535" protocol="tcp" accept 300' not in said():
+        fail(f"the firewall: {said()}")
+    show()
+    until("what to do now", lambda: "Choose what to show" in words())
+    ev("global._sm.module('top-bar').island.close(); true")
+    # GNOME starts to share: from Mutter's own interface, as its portal does
+    ev("global._sm.mixer.sinks.push({name: 'gnome_network_displays_0123abcd'}); true")
+    share = bus.call_sync("org.gnome.Mutter.ScreenCast", "/org/gnome/Mutter/ScreenCast", "org.gnome.Mutter.ScreenCast", "CreateSession", GLib.Variant("(a{sv})", ({},)), None, 0, -1, None).unpack()[0]
+    bus.call_sync("org.gnome.Mutter.ScreenCast", share, "org.gnome.Mutter.ScreenCast.Session", "Start", None, None, 0, -1, None)
+    until("it is known that something is shown", lambda: current()["chosen"])
+    until("the search ended", lambda: said().count("search ended") == 2)
+    if ev("global._sm.mixer.get_default_sink().name") != "gnome_network_displays_0123abcd":
+        fail("the sound stayed here")
+    if not ev(f"{toggle}.visible && {toggle}.checked && {toggle}.subtitle === 'Living room'"):
+        fail("the Cast button doesn't show the cast")
+    show()
+    until("Stop", lambda: "Stop casting" in words() and "Casting to Living room" in words())
+    shot("cast-running")
+    click(find("Stop casting"))
+    until("stopped", lambda: current() is None and "StopUnit gnome-network-displays-stream-u-tv.service" in said())
+    if ev("global._sm.mixer.get_default_sink().name") != "speakers":
+        fail("the sound didn't come back")
+    until("the list is back", there("Cast to Beamer"))
+    if "has ended" in words():
+        fail("a cast that was stopped here is reported as if it had failed")
+    ok("cast: started, sound there and back, stopped; the firewall let one screen in for five minutes")
+
+    # Wi-Fi Direct has a zone of its own; and one that ends by itself is told
+    before = len(said())
+    click(find("Cast to Beamer"))
+    until("the second cast", lambda: (current() or {}).get("name") == "Beamer")
+    time.sleep(1)
+    if any("Zone" in x or "Rule" in x for x in said()[before:]):
+        fail(f"the firewall was touched for a screen that needs nothing: {said()[before:]}")
+    test("End", "(s)", "all")  # Cancel in GNOME's window
+    until("cancelled", lambda: current() is None)
+    if ev("global._sm.cast.note"):
+        fail("cancelling is no failure")
+    ok("cast: Wi-Fi Direct leaves the firewall alone, and cancelling says nothing")
+
+    # from quick settings; the firewall says no; the screen goes away
+    ev("global._sm.module('top-bar').island.close(); true")
+    test("Zone", "(sb)", "22", True)
+    ev(f"Main.panel.statusArea.quickSettings.menu.open(); {toggle}.menu.open(); true")
+    rows = f"{toggle}._list._getMenuItems()"
+    until("the screens in the menu", lambda: ev(f"{rows}.map(i => i.label.text)") == ["Beamer", "Living room"])
+    time.sleep(0.6)
+    shot("cast-menu")
+    click(f"{rows}[1]")
+    until("cast from the menu", lambda: (current() or {}).get("name") == "Living room")
+    until("the menu out of the way of GNOME's question", lambda: ev("!Main.panel.statusArea.quickSettings.menu.isOpen"))
+    until("the firewall said no", lambda: current().get("shut"))
+    ev("global._sm.cast.current.chosen = true; true")
+    test("End", "(s)", "all")
+    until("the end is told", lambda: "firewall" in ev("global._sm.cast.note"))
+    until("as a notification too", lambda: ev("Main.messageTray.getSources().flatMap(s => s.notifications).some(n => n.title === 'Casting to Living room has ended')"))
+    quiet()
+    # a zone that is open already needs no password
+    before = len(said())
+    test("Zone", "(sb)", "1025-65535", False)
+    show()
+    until("the list once more", there("Cast to Living room"))
+    click(find("Cast to Living room"))
+    until("it asked for the zone", lambda: any("getZoneOfInterface" in x for x in said()[before:]))
+    time.sleep(0.7)
+    if any("addRichRule" in x for x in said()[before:]):
+        fail("a password for a firewall that is open already")
+    ok("cast: from quick settings too; a refusal and an end by itself are told, an open firewall is left alone")
+
+    # it goes on without the island and the button, as behind the lock screen, and is found again
+    ev("(s => { s._stop('cast'); global._sm.cast.current = null; })(global._sm.studio()._desktopSettings); true")
+    if ev(f"!!{toggle}"):
+        fail("the button outlived its module")
+    ev("global._sm.studio()._desktopSettings._reload(); true")
+    until("found again", lambda: (current() or {}).get("name") == "Living room" and current()["chosen"])
+    test("End", "(s)", "all")
+    until("over", lambda: current() is None)
+    desktop.set_value("cast.button", False)
+    until("no button", lambda: ev(f"!{toggle}"))
+    desktop.set_value("cast.button", True)
+    until("the button again", lambda: ev(f"!!{toggle}"))
+    os.remove(program)
+    ev("global._sm.module('top-bar').island.close(); true")
+    quiet()
+    ok("cast: goes on without the shell's buttons; the setting takes the button away")
 
 
 def island_settings():
@@ -1422,7 +1653,7 @@ def icon_spacing():
     desktop.set_value("desktop.icon_spacing", "normal")
 
 
-STEPS = [start, snapping_alone, snapping_tiled, snapping_off, presets, island, island_tabs, island_settings, island_drag, island_over_windows, dock_bar, dock_stays, dock_holds, dock_back, look, icon_spacing, terminal]
+STEPS = [start, snapping_alone, snapping_tiled, snapping_off, presets, island, island_tabs, cast, island_settings, island_drag, island_over_windows, dock_bar, dock_stays, dock_holds, dock_back, look, icon_spacing, terminal]
 
 if __name__ == "__main__":
     try:

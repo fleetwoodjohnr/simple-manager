@@ -16,6 +16,7 @@ export const TABS = [
     ['screentime', 'Screen time', 'preferences-system-time-symbolic'],
     ['clipboard', 'Clipboard', 'edit-paste-symbolic'],
     ['notifications', 'Notifications', 'preferences-system-notifications-symbolic'],
+    ['cast', 'Cast to a TV or projector', 'screen-shared-symbolic'],
     ['controls', 'Quick controls', 'emblem-system-symbolic'],
 ];
 

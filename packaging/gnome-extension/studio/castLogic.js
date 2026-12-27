@@ -1,0 +1,59 @@
+// Casting's rules without any of GNOME's objects (Simple Manager): plain functions, tested in tests/unit/cast.test.ts.
+// GNOME Network Displays does the casting; the names and formats here are its own (0.99).
+
+/** Each cast is a systemd user service of this name, and its description ends with the screen's name. */
+export const STREAM = 'gnome-network-displays-stream-';
+const DESCRIPTION = 'GNOME Network Displays stream for ';
+/** The sound device a cast makes begins with this. */
+export const SOUND = 'gnome_network_displays';
+
+const tidy = name => String(name ?? '').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Unnamed screen';
+
+/** The screens to offer, by name, from the service's Displays property (unpacked). */
+export const screens = displays => (displays ?? []).filter(d => typeof d.uuid === 'string' && d.uuid)
+    .map(d => ({uuid: d.uuid, name: tidy(d['display-name'])})).sort((a, b) => a.name.localeCompare(b.name));
+
+/** What runs and what is left over from a crash, from systemd's list of units: [name, description, loaded, active, …]. */
+export function streams(units) {
+    const ours = (units ?? []).filter(([unit]) => unit.startsWith(STREAM));
+    const live = ours.find(([, , , active]) => ['active', 'activating', 'deactivating'].includes(active));
+    return {
+        live: live ? {unit: live[0], name: tidy(live[1].startsWith(DESCRIPTION) ? live[1].slice(DESCRIPTION.length) : 'the screen')} : null,
+        failed: ours.filter(([, , , active]) => active === 'failed').map(([unit]) => unit),
+    };
+}
+
+const isV4 = ip => /^\d{1,3}(?:\.\d{1,3}){3}$/.test(ip) && ip.split('.').every(n => Number(n) < 256);
+const isV6 = ip => ip.length < 40 && /^[0-9a-f]{0,4}(?::[0-9a-f]{0,4}){2,7}$/i.test(ip);
+
+/**
+ * The screen's address, out of what a cast was started with: gnome-network-displays://sink?protocol=5&ip=192.168.1.20.
+ * Null over Wi-Fi Direct, which has a firewall zone of its own, and for anything that isn't an address: it comes from the
+ * network and goes into a firewall rule.
+ */
+export function tvAddress(uri) {
+    const query = /^gnome-network-displays:\/\/sink\/?\?(.+)$/.exec(uri ?? '')?.[1] ?? '';
+    const value = query.split('&').find(p => p.startsWith('ip='))?.slice(3) ?? '';
+    let ip;
+    try {
+        ip = decodeURIComponent(value).replace(/%.*$/, ''); // fe80::1%wlp3s0: the rule takes no adapter
+    } catch {
+        return null;
+    }
+    return isV4(ip) || isV6(ip) ? ip : null;
+}
+
+/**
+ * Whether a firewall zone (firewalld's settings, unpacked) already lets a screen connect: it chooses 7236 or a high port.
+ * A hotspot's zone accepts, but what comes in and isn't listed is refused by its last rule.
+ */
+export const letsIn = zone => (zone?.target === 'ACCEPT' && !zone.rules_str?.includes('rule priority="32767" reject')) || (zone?.ports ?? []).some(([ports, protocol]) => {
+    const [from, to = from] = String(ports).split('-').map(Number);
+    return protocol === 'tcp' && from <= 7236 && to >= 60999;
+});
+
+/** Lets one address in, and only to the ports programs use. */
+export const doorRule = ip => `rule family="${isV4(ip) ? 'ipv4' : 'ipv6'}" source address="${ip}" port port="1025-65535" protocol="tcp" accept`;
+
+/** The network adapter an address is reached through, from `ip route get`. */
+export const routeDevice = text => /\bdev ([\w.@-]{1,32})\b/.exec(text ?? '')?.[1] ?? null;

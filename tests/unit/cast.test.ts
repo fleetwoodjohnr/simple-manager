@@ -1,0 +1,50 @@
+import { describe, expect, it } from 'vitest'
+// @ts-expect-error plain JavaScript of the GNOME extension
+import * as logic from '../../packaging/gnome-extension/studio/castLogic.js'
+
+const { doorRule, letsIn, routeDevice, screens, streams, tvAddress } = logic
+const unit = (id: string, state: string, about = 'GNOME Network Displays stream for Living room') => [`gnome-network-displays-stream-${id}.service`, about, 'loaded', state, 'running', '', '/x', 0, '', '/']
+
+describe('casting', () => {
+  it('lists the screens by name and gives a nameless one a name', () => {
+    expect(screens([{ uuid: 'b', 'display-name': 'TV  \n two' }, { uuid: 'a', 'display-name': 'Beamer' }, { uuid: 'c', 'display-name': '' }, { 'display-name': 'no id' }])).toEqual([
+      { uuid: 'a', name: 'Beamer' }, { uuid: 'b', name: 'TV two' }, { uuid: 'c', name: 'Unnamed screen' }])
+    expect(screens(null)).toEqual([])
+  })
+
+  it('finds the cast that runs, and what a crash left behind', () => {
+    expect(streams([unit('1', 'failed'), unit('2', 'active'), ['ssh.service', '', '', 'active']])).toEqual({
+      live: { unit: 'gnome-network-displays-stream-2.service', name: 'Living room' }, failed: ['gnome-network-displays-stream-1.service'] })
+    expect(streams([unit('1', 'inactive')])).toEqual({ live: null, failed: [] })
+    expect(streams([unit('1', 'active', 'something else')]).live.name).toBe('the screen')
+  })
+
+  it('reads the address of a screen on the home network, and none over Wi-Fi Direct', () => {
+    expect(tvAddress('gnome-network-displays://sink?name=Living%20room&ip=192.168.1.20&protocol=5')).toBe('192.168.1.20')
+    expect(tvAddress('gnome-network-displays://sink?ip=fe80::1%25wlp3s0&protocol=4')).toBe('fe80::1')
+    expect(tvAddress('gnome-network-displays://sink?protocol=3&device=/org/freedesktop/NetworkManager/Devices/3&peer=/a/b')).toBeNull()
+    expect(tvAddress(undefined)).toBeNull()
+  })
+
+  it('takes nothing but an address into the firewall rule', () => {
+    for (const bad of ['1.2.3.4%22%20accept%20rule', '0.0.0.0/0', '300.1.1.1', '1.2.3', 'tv.example.org', '::/0', '%zz', '', 'a:b', '1.2.3.4%0Aaccept'])
+      expect(tvAddress(`gnome-network-displays://sink?ip=${bad}`), bad).toBeNull()
+    expect(tvAddress('gnome-network-displays://sink?name=x%26ip=1.2.3.4')).toBeNull()
+    expect(doorRule('192.168.1.20')).toBe('rule family="ipv4" source address="192.168.1.20" port port="1025-65535" protocol="tcp" accept')
+    expect(doorRule('fe80::1')).toContain('family="ipv6"')
+  })
+
+  it('leaves a firewall alone that lets the screen in already', () => {
+    expect(letsIn({ target: 'default', ports: [['47645', 'tcp']] })).toBe(false)
+    expect(letsIn({ target: 'default', ports: [['1025-65535', 'udp']] })).toBe(false)
+    expect(letsIn({ target: 'default', ports: [['1025-65535', 'udp'], ['1025-65535', 'tcp']] })).toBe(true) // Fedora Workstation as it comes
+    expect(letsIn({ target: 'ACCEPT', ports: [] })).toBe(true)
+    expect(letsIn({ target: 'ACCEPT', ports: [], rules_str: ['rule priority="32767" reject'] })).toBe(false) // a hotspot's zone
+    expect(letsIn({})).toBe(false)
+  })
+
+  it('knows the adapter an address is reached through', () => {
+    expect(routeDevice('192.168.1.20 dev wlp3s0 src 192.168.1.5 uid 1000 \n    cache')).toBe('wlp3s0')
+    expect(routeDevice('RTNETLINK answers: Network is unreachable')).toBeNull()
+  })
+})

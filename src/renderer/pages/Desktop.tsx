@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { Loader2, RefreshCw } from 'lucide-react'
 import type { DesktopChange, DesktopOutcome, DesktopOwner, DesktopPage as Data, DesktopSetting, DesktopSettings } from '../../shared/ipc-types'
 import { Btn, Card, Modal, PageHeader, StatusChip, cx, inputCls } from '../ui'
+import { Cast } from './Cast'
 import { Control } from './DesktopControl'
 import { LogOutBanner, ModernLook } from './ModernLook'
 import { Studio } from './Studio'
@@ -82,6 +83,7 @@ export function DesktopPage() {
       )}
       <LogOutBanner />
       {s && !s.pending && <ModernLook settings={s} owner={d?.owner ?? null} busy={busy} change={change} />}
+      {s && !s.pending && <Cast settings={s} owner={d?.owner ?? null} busy={busy} change={change} />}
       {s && !s.pending && <Studio settings={s} busy={busy} submit={change} open={id=>{setSection(id);setSearch('');document.getElementById('desktop-editors')?.scrollIntoView()}}/>}
       {d && <Owner owner={d.owner} busy={busy} adopt={(on) => run(() => window.simpleManager.desktopAdopt(on), on ? 'Simple Manager runs your desktop now.' : 'Given back.')} />}
       {d && !d.settings.ok && <p role="alert" className="mt-3 text-[13px]">{d.settings.message}</p>}

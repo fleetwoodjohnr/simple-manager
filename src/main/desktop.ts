@@ -5,11 +5,11 @@ import { existsSync } from 'node:fs'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import type { Checked, DesktopIcons, DesktopOutcome, IconLook, DesktopOwner, DesktopPage, DesktopRules, DesktopSettings, DesktopShortcuts, DesktopWidgets, PlaceResult } from '../shared/ipc-types'
+import type { CastPlan, CastState, Checked, DesktopIcons, DesktopOutcome, IconLook, DesktopOwner, DesktopPage, DesktopRules, DesktopSettings, DesktopShortcuts, DesktopWidgets, PlaceResult, UpdatePlanPackage } from '../shared/ipc-types'
 import { net } from 'electron'
 import metadata from '../../packaging/gnome-extension/metadata.json'
 import * as activity from './activity'
-import { runTool } from './exec'
+import { packageDb, runTool, systemTool } from './exec'
 import { detect } from './platform/detect'
 import { call } from './sidecar'
 import { EXTENSION, extensionInstalled, formatStrv, parseStrv, shellFlag, shellSetting } from './shell-extension'
@@ -75,6 +75,64 @@ export async function loginDue(): Promise<string | null> {
 export async function logOut(): Promise<Checked<null>> {
   const r = await runTool('gnome-session-quit', ['--logout'], { timeoutMs: 10_000 })
   return r?.code === 0 ? { ok: true, value: null } : { ok: false, message: 'GNOME didn’t open its log-out dialog. Log out from the menu at the edge of your screen.' }
+}
+
+// -- casting to a TV or projector: the extension does it with GNOME Network Displays; here is only what sets that up ------
+
+const CAST = 'gnome-network-displays'
+
+export async function castState(): Promise<CastState> {
+  const devices = await runTool('nmcli', ['-t', '-f', 'TYPE', 'device'], { timeoutMs: 5000 })
+  return {
+    program: systemTool(`${CAST}-daemon`) ? 'ready' : systemTool(CAST) ? 'old' : 'missing',
+    miracast: devices?.code === 0 ? devices.stdout.split('\n').includes('wifi-p2p') : null
+  }
+}
+
+/** The desktop can only use a version with the service of 0.99: an older one isn't installed for nothing. */
+export const castTooOld = (version: string) => {
+  const [major, minor] = version.split(/[.~+-]/).map(Number)
+  return !(major > 0 || minor >= 99)
+}
+
+/** The package-ids of the plan that was shown last: exactly that is installed, or nothing. */
+let castReviewed: string[] | null = null
+
+export async function castPlan(): Promise<Checked<CastPlan>> {
+  castReviewed = null
+  const text = (v: unknown) => (typeof v === 'string' ? v : '')
+  try {
+    const r = await call<{ plan: Record<string, unknown>[]; blocked: unknown }>('packages.plan_add', { name: CAST }, 10 * 60_000)
+    const blocked = Array.isArray(r.blocked) ? r.blocked.map(String) : []
+    const version = text(r.plan.find((p) => p.role === 'selected')?.version)
+    if (!blocked.length && castTooOld(version)) blocked.push(`Your system’s repositories have GNOME Network Displays ${version}. Casting from the island and quick settings needs 0.99 or newer, which comes with a newer version of your system.`)
+    if (!blocked.length) castReviewed = r.plan.map((p) => text(p.id))
+    return {
+      ok: true,
+      value: {
+        packages: r.plan.map((p): UpdatePlanPackage => ({ name: text(p.name), version: text(p.version), arch: text(p.arch), repo: text(p.repo), action: p.action === 'remove' || p.action === 'update' ? p.action : 'install', role: p.role === 'selected' ? 'selected' : 'other' })),
+        blocked
+      }
+    }
+  } catch (e) {
+    return { ok: false, message: (e as Error).message }
+  }
+}
+
+export async function castInstall(): Promise<Checked<null>> {
+  const expect = castReviewed
+  castReviewed = null
+  if (!expect) return { ok: false, message: 'Look at what will be installed first.' }
+  const label = 'Installed GNOME Network Displays for casting'
+  try {
+    const r = await packageDb(() => call<{ installed: boolean; error: string | null }>('packages.add', { name: CAST, expect }, 4 * 60 * 60_000))
+    if (!r.installed) throw new Error(r.error ?? 'The package manager didn’t install it and gave no reason.')
+    activity.record('desktop', label, 'ok')
+    return { ok: true, value: null }
+  } catch (e) {
+    activity.record('desktop', label, 'failed', (e as Error).message)
+    return { ok: false, message: (e as Error).message }
+  }
 }
 
 /** The version whose notice was shown is kept in `file`: one notification for each update, not one at each start. */
