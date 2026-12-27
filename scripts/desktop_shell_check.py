@@ -856,6 +856,20 @@ GLib.MainLoop().run()
 """
 
 
+SHARED, SHARING = [], "org.gnome.Mutter.ScreenCast"
+
+
+def share():
+    """GNOME starts to share the screen, as when it was chosen what to show."""
+    SHARED.append(bus.call_sync(SHARING, "/org/gnome/Mutter/ScreenCast", SHARING, "CreateSession", GLib.Variant("(a{sv})", ({},)), None, 0, -1, None).unpack()[0])
+    bus.call_sync(SHARING, SHARED[-1], f"{SHARING}.Session", "Start", None, None, 0, -1, None)
+
+
+def unshare():
+    while SHARED:
+        bus.call_sync(SHARING, SHARED.pop(), f"{SHARING}.Session", "Stop", None, None, 0, -1, None)
+
+
 def cast():
     """Casting from the island and from quick settings: finding, starting, stopping, ending by itself, sound and the firewall."""
     begin_island()
@@ -927,8 +941,7 @@ def cast():
     ev("global._sm.module('top-bar').island.close(); true")
     # GNOME starts to share: from Mutter's own interface, as its portal does
     ev("global._sm.mixer.sinks.push({name: 'gnome_network_displays_0123abcd'}); true")
-    share = bus.call_sync("org.gnome.Mutter.ScreenCast", "/org/gnome/Mutter/ScreenCast", "org.gnome.Mutter.ScreenCast", "CreateSession", GLib.Variant("(a{sv})", ({},)), None, 0, -1, None).unpack()[0]
-    bus.call_sync("org.gnome.Mutter.ScreenCast", share, "org.gnome.Mutter.ScreenCast.Session", "Start", None, None, 0, -1, None)
+    share()
     until("it is known that something is shown", lambda: current()["chosen"])
     until("the search ended", lambda: said().count("search ended") == 2)
     until("the sound went there", lambda: ev("global._sm.mixer.get_default_sink().name") == "gnome_network_displays_0123abcd")
@@ -962,10 +975,6 @@ def cast():
     ok("cast: Wi-Fi Direct leaves the firewall alone, and cancelling says nothing")
 
     # a screen that hasn't answered yet: no search in its way, no "Casting", no sound sent into nothing; and one that never does
-    def choose():
-        """GNOME is told what to show."""
-        path = bus.call_sync("org.gnome.Mutter.ScreenCast", "/org/gnome/Mutter/ScreenCast", "org.gnome.Mutter.ScreenCast", "CreateSession", GLib.Variant("(a{sv})", ({},)), None, 0, -1, None).unpack()[0]
-        bus.call_sync("org.gnome.Mutter.ScreenCast", path, "org.gnome.Mutter.ScreenCast.Session", "Start", None, None, 0, -1, None)
     for answers in (False, True):
         ev(f"global._sm.answers = false; global._sm.asked = null; global._sm.module('top-bar').island.close(); true")
         show()
@@ -973,7 +982,7 @@ def cast():
         click(find("Cast to Beamer"))
         until("a cast to it", lambda: (current() or {}).get("name") == "Beamer")
         ends = said().count("search ended")
-        choose()
+        share()
         until("the search is out of the way at once", lambda: said().count("search ended") == ends + 1, 1)
         show()
         until("connecting", lambda: "Connecting to Beamer" in words() and "Cancel" in words())
@@ -1005,7 +1014,7 @@ def cast():
     click(find("Cast to Attic"))
     until("the cast to it", lambda: (current() or {}).get("name") == "Attic")
     until("the search ended, which it doesn't need", lambda: "search ended" in said()[before:])
-    choose()
+    share()
     show()
     until("connecting to it", lambda: "Connecting to Attic" in words())
     ev("global._sm.mixer.sinks.push({name: 'simple_manager_cast'}); global._sm.mixer.sinks.splice(global._sm.mixer.sinks.findIndex(s => s.name.startsWith('gnome_network')), 1); true")
@@ -1077,6 +1086,7 @@ def cast():
     desktop.set_value("cast.button", True)
     until("the button again", lambda: ev(f"!!{toggle}"))
     os.remove(program)
+    unshare()
     ev("global._sm.module('top-bar').island.close(); true")
     quiet()
     ok("cast: goes on without the shell's buttons; the setting takes the button away")
@@ -1134,28 +1144,38 @@ def cast_picture():
         time.sleep(11)  # nothing moves on this screen: that is no reason to end, or to stop telling the device
         if sender.poll() is not None or len(device.frames["vp8"]) < sent + 15:
             fail(f"a screen that stands still: {sender.poll()}, {len(device.frames['vp8']) - sent} pictures")
+        bus.call_sync("org.gnome.Shell", "/org/gnome/Shell/Screenshot", "org.gnome.Shell.Screenshot", "Screenshot",
+                      GLib.Variant("(bbs)", (False, False, "/tmp/xdg/here.png")), None, 0, 20000, None)
         sender.terminate()
         if sender.wait(8) or not device.stopped.is_set():
             fail(f"stopped, but: {sender.returncode}, {sender.stderr.read()}")
         Gst = cast_test.Gst
-        play = Gst.parse_launch("appsrc name=in caps=video/x-vp8 ! vp8dec ! videoconvert ! video/x-raw,format=RGB ! appsink name=out sync=false")
-        play.set_state(Gst.State.PLAYING)
-        for data in device.frames["vp8"]:
-            play.get_by_name("in").emit("push-buffer", Gst.Buffer.new_wrapped(data))
-        play.get_by_name("in").emit("end-of-stream")
-        last = None
-        while sample := play.get_by_name("out").emit("pull-sample"):
-            last = sample
-        play.set_state(Gst.State.NULL)
-        size, pixels = last.get_caps().get_structure(0), last.get_buffer().extract_dup(0, last.get_buffer().get_size())
-        width, height = size.get_value("width"), size.get_value("height")
+
+        def last(pipeline, *frames):
+            """The last picture of a pipeline: its width, height and pixels."""
+            play, sample = Gst.parse_launch(f"{pipeline} ! videoconvert ! video/x-raw,format=RGB ! appsink name=out sync=false"), None
+            play.set_state(Gst.State.PLAYING)
+            for data in frames:
+                play.get_by_name("in").emit("push-buffer", Gst.Buffer.new_wrapped(data))
+            if frames:
+                play.get_by_name("in").emit("end-of-stream")
+            while found := play.get_by_name("out").emit("pull-sample"):
+                sample = found
+            play.set_state(Gst.State.NULL)
+            size = sample.get_caps().get_structure(0)
+            return size.get_value("width"), size.get_value("height"), sample.get_buffer().extract_dup(0, sample.get_buffer().get_size())
+        width, height, pixels = last("appsrc name=in caps=video/x-vp8 ! vp8dec", *device.frames["vp8"])
+        wide, _high, here = last("filesrc location=/tmp/xdg/here.png ! pngdec")
         with open("/tmp/xdg/there.ppm", "wb") as f:
             f.write(b"P6 %d %d 255\n" % (width, height) + pixels)
         if os.path.isdir("/shots"):
             shutil.copy("/tmp/xdg/there.ppm", "/shots/cast-there.ppm")
-        red, green, blue = pixels[(height // 2 * width + width // 2) * 3:][:3]
-        if blue < red + 60 or max(pixels[height // 2 * width * 3:][:3]) > 20:  # the desktop's blue, and black beside it: 16:10 on 16:9
-            fail(f"another picture than this screen's: {width}x{height}, {(red, green, blue)}")
+        stride = -(-wide * 3 // 4) * 4  # GStreamer's rows end on a multiple of 4
+        border = (width - 1280 * height // 800) // 2  # the first display is 1280x800: black beside it on 16:9
+        off = [(x, y) for x in range(40, 1280, 80) for y in range(40, 800, 40)
+               if max(abs(a - b) for a, b in zip(here[y * stride + x * 3:][:3], pixels[(y * height // 800 * width + border + x * height // 800) * 3:][:3])) > 40]
+        if border != 96 or max(pixels[height // 2 * width * 3:][:3]) > 20 or len(off) > 30:  # of 304; text and edges differ a little
+            fail(f"another picture than this screen's: {width}x{height}, border {border}, {len(off)} of 304 points: {off[:8]}")
         ok("cast: GNOME's own window asks, and the device has this screen's picture, in its shape, and the sound")
 
         device, sender = begin(folder)
@@ -1330,9 +1350,7 @@ def dock_bar():
     shot("dock")
 
     # GNOME's sign that the screen is shared is as big as the other icons, not the size it has without the bar's own rules
-    sessions = "org.gnome.Mutter.ScreenCast"
-    path = bus.call_sync(sessions, "/org/gnome/Mutter/ScreenCast", sessions, "CreateSession", GLib.Variant("(a{sv})", ({},)), None, 0, -1, None).unpack()[0]
-    bus.call_sync(sessions, path, f"{sessions}.Session", "Start", None, None, 0, -1, None)
+    share()
     sizes = """(() => {
         const {screenSharing: sign, quickSettings} = Main.panel.statusArea, all = a => [a, ...a.get_children().flatMap(all)];
         const icons = a => all(a).filter(i => i instanceof imports.gi.St.Icon && i.mapped).map(i => Math.round(i.get_theme_node().get_length('icon-size')));
@@ -1340,7 +1358,7 @@ def dock_bar():
     })()"""
     until("the sharing sign as small as the tray's icons", lambda: (s := ev(sizes)) and len(s["sign"]) == 2 and {*s["sign"]} == {*s["tray"]} and s["height"] <= s["dock"] / 2 + 2)
     shot("dock-sharing")
-    bus.call_sync(sessions, path, f"{sessions}.Session", "Stop", None, None, 0, -1, None)
+    unshare()
     until("the sign gone", lambda: not ev(sizes), 10)
     ok("dock: the sign that the screen is shared fits in with the tray")
 
