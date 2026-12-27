@@ -1,9 +1,9 @@
 # Changelog
 
-## 1.4.0 — not released yet
+## 1.4.0 — 2026-12-27
 
-Your screen on a TV or projector, without a cable. **Log out and back in after updating**: the new parts are in Simple
-Manager's GNOME extension, which GNOME loads at login.
+Your screen on a TV or projector, without a cable, and a tidier modern look. **Log out and back in after updating**: the
+new parts are in Simple Manager's GNOME extension, which GNOME loads at login.
 
 - **Cast to a TV or projector.** Set it up once under **Desktop & Customization → Cast to a TV or projector**. Then pick
   the TV in the island's new **Cast** tab or with the **Cast** button in quick settings. GNOME asks what to show: a whole
@@ -13,10 +13,18 @@ Manager's GNOME extension, which GNOME loads at login.
   other AirPlay-only screens can't be used**: there is no program for that on Linux.
 - **Chromecast and Google TV show the picture about half a second later**, as they do for a browser: Simple Manager sends it
   the same way, encrypted. Your firewall stays as it is for that. If it hides Chromecasts altogether, the Cast list says so
-  and **Find them too** lets screens on your home network be found for five minutes.
+  and **Find them too** lets screens on your home network be found for five minutes. This way of sending was tested
+  against a stand-in device, **not yet on a real Chromecast, TV or projector**. If yours doesn't show the picture, please
+  open an issue with what `journalctl --user -u simple-manager-cast` says, without names and addresses.
 - Miracast is done by GNOME Network Displays. Setting up installs it from your system's own repositories, after showing what
   that brings. When a TV takes Miracast over your home network and your firewall would refuse it, you are asked for your
   password, and only that one TV may connect, for five minutes.
+- **Fixed: several notifications from one app were printed over each other** in the calendar menu, with the modern look.
+  The newest now covers the others; click the pile to see them all.
+- **Quick controls in the island are low rows now**, icon and name side by side, instead of big tiles: about twelve fit
+  without scrolling. GNOME's own quick settings menu is slimmer too, and the buttons at its top are round again.
+- **Fixed: tray icons were spread out in the dock.** Those of apps that started later came after the Wi-Fi and battery
+  icons. Now all of them are side by side, before those.
 - **Fixed: the sign that your screen is shared was far too big in the dock.** It is now as small as the icons next to it.
 - **Fixed: custom firewall rules were never counted.** A port that only such a rule opens was shown as refused. The
   Firewall page now names zones with custom rules, and says when it can't tell.

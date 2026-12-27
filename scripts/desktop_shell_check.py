@@ -717,7 +717,20 @@ def island_tabs():
     time.sleep(0.5)
     if not ev("global._sm.module('top-bar').island.tabs.find(t => t.id === 'clipboard')._items.some(i => i.kind === 'link' && i.text === 'https://example.org/a-copy')"):
         fail("the clipboard tab missed a copy")
-    face = "[...global._sm.module('top-bar').island._current._grid.get_children()].flatMap(t => t.get_children()[0].get_children()).find(b => b.accessible_name === 'Wi-Fi, Home')"
+    # With as many switches as a laptop has, all are there without scrolling, in low rows
+    ev("import('resource:///org/gnome/shell/ui/quickSettings.js').then(q => { const m = Main.panel.statusArea.quickSettings.menu, n = m._grid.get_children().filter(i => i instanceof q.QuickToggle || i instanceof q.QuickMenuToggle).filter(i => i.visible).length;"
+       "global._sm.more = Array.from({length: 12 - n}, (_x, i) => new (i % 2 ? q.QuickToggle : q.QuickMenuToggle)({title: `Switch number ${i} with a long name`, icon_name: 'weather-clear-night-symbolic', checked: i % 3 === 0})); global._sm.more.forEach(t => m.addItem(t, 1));"
+       "const island = global._sm.module('top-bar').island; island.select('music'); island.select('controls'); }); true")
+    rows = "(g => ({n: g.get_n_children(), high: Math.max(...g.get_children().map(t => t.height)), all: g.height, seen: g.get_parent().get_parent().height}))(global._sm.module('top-bar').island._current._grid)"
+    try:
+        until("twelve quick controls in low rows, without scrolling", lambda: (r := ev(rows))["n"] == 12 and 30 <= r["high"] <= 40 and r["all"] <= r["seen"])
+    except AssertionError as error:
+        fail(f"{error}: {ev(rows)}")
+    time.sleep(0.4)
+    shot("controls-full")
+    ev("global._sm.more.forEach(t => t.destroy()); const island = global._sm.module('top-bar').island; island.select('music'); island.select('controls'); true")
+    time.sleep(0.5)
+    face = "[...global._sm.module('top-bar').island._current._grid.get_children()].flatMap(t => t.get_children()).find(b => b.accessible_name === 'Wi-Fi, Home')"
     click(face)
     until("a quick setting switched from the island", lambda: ev("global._sm.toggle.checked") is False)
     click("global._sm.module('top-bar').island._current._left.get_children()[0].get_children()[1]")
@@ -1386,6 +1399,26 @@ def dock_bar():
         dock("closed", lambda d: not d["menu"])
     ok("dock: quick settings and the calendar open above it, by click and with Super+S and Super+V")
 
+    # -- three notifications of one app are a pile: the newest covers the others
+    ev("for (const n of ['First', 'Second', 'Third']) Main.notify(`${n} letter`, `What the ${n.toLowerCase()} letter says, in some words.`); true")
+    cards = """(() => {
+        const all = a => [a, ...a.get_children().flatMap(all)], menu = Main.panel.statusArea.dateMenu.menu;
+        const pile = all(menu.actor).filter(a => a.mapped && a.has_style_class_name?.('message-notification-group')).find(g => g._notificationToMessage.size > 2);
+        return pile ? [...pile._notificationToMessage.values()].map(m => m.get_theme_node().get_background_color()).map(c => [c.red, c.green, c.blue, c.alpha]) : [];
+    })()"""
+    time.sleep(1)
+    click("Main.panel.statusArea.dateMenu")
+    menu("clock")
+    try:
+        until("a pile of solid cards, each another shade", lambda: (c := ev(cards)) and all(x[3] == 255 for x in c) and len({tuple(x) for x in c}) == 3)
+    except AssertionError as error:
+        fail(f"{error}: {ev(cards)}")
+    shot("dock-pile")
+    tap(0xff1b)
+    dock("closed", lambda d: not d["menu"])
+    ev("Main.messageTray.getSources().flatMap(s => [...s.notifications]).forEach(n => n.destroy()); true")
+    ok("dock: piled notifications don't show through each other")
+
     # -- a maximized window has the whole screen
     windows("Wide")
     ev("global._sm.move(640, 300); global._sm.win('Wide').maximize(); true")
@@ -1623,10 +1656,26 @@ def dock_back():
     dock("the bar on the lock screen", lambda d: d["bar"] and not d["active"] and "quickSettings" in d["right"])
     ev("Main.sessionMode.popMode('unlock-dialog'); true")
     dock("the dock after unlocking", moved)
-    ev("import('resource:///org/gnome/shell/ui/panelMenu.js').then(m => Main.panel.addToStatusArea('sm-test-tray', new m.Button(0, 'Test tray'))); true")
-    dock("a tray icon that comes later", lambda d: d["right"] == [] and "sm-test-tray" in d["status"])
-    ev("Main.panel.statusArea['sm-test-tray'].destroy(); true")
-    dock("without it", moved)
+    # An app that is started later is put at 1 of the bar's right end, as the AppIndicator extension does
+    def tray(name):
+        ev(f"import('resource:///org/gnome/shell/ui/panelMenu.js').then(m => {{ const b = new m.Button(0, '{name}'); b.add_child(new imports.gi.St.Icon({{icon_name: 'mail-unread-symbolic', style_class: 'system-status-icon'}})); Main.panel.addToStatusArea('{name}', b, 1); }}); true")
+    icons = ["sm-tray-1", "sm-tray-2", "sm-tray-3"]
+    for i in (0, 1):
+        tray(icons[i])
+        dock("a tray icon that comes later is beside the others", lambda d, i=i: d["right"] == [] and d["status"] == [*icons[:i + 1], *before["right"], "dateMenu"])
+    desktop.set_value("dock.position", "LEFT")
+    dock("the bar with the same order", lambda d: d["right"] == [*icons[:2], *before["right"]] and d["clockIn"] == "bar")
+    tray(icons[2])
+    dock("one more while they are in the bar", lambda d: icons[2] in d["right"])
+    desktop.set_value("dock.position", "BOTTOM")
+    dock("all tray icons side by side in the dock", lambda d: d["active"] and sorted(d["status"][:3]) == icons and d["status"][3:] == [*before["right"], "dateMenu"])
+    shot("dock-tray")
+    ev("Main.sessionMode.pushMode('unlock-dialog'); true")
+    dock("the bar on the lock screen", lambda d: d["bar"] and not d["active"])
+    ev("Main.sessionMode.popMode('unlock-dialog'); true")
+    dock("side by side after unlocking", lambda d: d["active"] and sorted(d["status"][:3]) == icons and d["status"][3:] == [*before["right"], "dateMenu"])
+    ev(f"for (const n of {json.dumps(icons)}) Main.panel.statusArea[n].destroy(); true")
+    dock("without them", moved)
     a11y = Gio.Settings.new("org.gnome.desktop.a11y.interface")
     a11y.set_boolean("high-contrast", True)
     Gio.Settings.sync()

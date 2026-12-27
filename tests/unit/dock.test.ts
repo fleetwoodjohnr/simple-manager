@@ -75,6 +75,20 @@ describe('glass in any color', () => {
         expect(css.includes('#smDockGlass')).toBe(gone)
       }
   })
+  it('makes notification cards solid: GNOME piles them on top of each other', () => {
+    for (const dark of [true, false])
+      for (const color of ['', '#12304d', '#ffff00']) {
+        const css = glassStylesheet({ menus: true, color, accent: '#5cc8ff' }, resolveChrome({}, dark), dark)
+        // The last rule for a selector counts.
+        const shade = (state: string) => [...css.matchAll(/([^{}]+)\{ background-color: ([^;]+);/g)].filter(([, to]) => to.split(',').some((one: string) => one.trim() === `.popup-menu-content .message${state}`)).at(-1)?.[2]
+        const shades = ['', ':hover', ':active', ':second-in-stack', ':lower-in-stack'].map(shade)
+        for (const one of shades) {
+          expect(one, `${dark} ${color} ${shades}`).toMatch(/^#[0-9a-f]{6}$/)
+          expect(contrast(dark ? '#ffffff' : '#222226', one!)).toBeGreaterThanOrEqual(4.5)
+        }
+        expect(new Set([shades[0], shades[3], shades[4]]).size).toBe(3)
+      }
+  })
   it('has no bar while its buttons are in the dock, except on the lock screen', () => {
     for (const mode of ['always', 'auto', 'hover']) {
       expect(barShouldShow({ mode, gone: true })).toBe(false)

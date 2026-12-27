@@ -152,13 +152,15 @@ export class DockBar {
             this._dock.dash.setMaxSize(...this._maxSize);
     }
 
-    /** Everything in the bar's right end that isn't here yet, in the bar's order. */
+    /** Everything in the bar's right end that isn't here yet. The apps' tray icons stay together, before GNOME's own. */
     _collect() {
         for (const container of this._home.get_children())
             this._take(container, this._home);
-        const clock = Main.panel.statusArea.dateMenu?.container;
-        if (clock?.get_parent() === this._status)
-            this._status.set_child_above_sibling(clock, null);
+        const own = [...Main.sessionMode.panel.right, 'dateMenu'].map(role => Main.panel.statusArea[role]?.container).filter(c => c?.get_parent() === this._status);
+        own.forEach(container => this._status.set_child_above_sibling(container, null));
+        const order = this._status.get_children(); // and the same in the bar, once they go back
+        this._moved.sort((a, b) => order.indexOf(a.container) - order.indexOf(b.container));
+        this._moved.filter(m => !own.includes(m.container)).forEach(m => m.container.child?.add_style_class_name('sm-dock-tray'));
     }
 
     _take(container, home) {

@@ -295,9 +295,14 @@ ${buttons(':active')} { background-color: ${press}; }
 ${each()} { background-color: ${tile}; border-radius: 18px; }
 ${each(':hover')} { background-color: ${hover}; }
 ${each(':active')} { background-color: ${press}; }
-.quick-toggle, .quick-toggle-has-menu .quick-toggle:ltr:last-child, .quick-toggle-has-menu .quick-toggle:rtl:last-child { border-radius: 18px; min-height: 52px; }
-.quick-toggle-has-menu .quick-toggle:ltr, .quick-toggle-has-menu .quick-toggle-menu-button:rtl { border-radius: 18px 0 0 18px; }
-.quick-toggle-has-menu .quick-toggle:rtl, .quick-toggle-has-menu .quick-toggle-menu-button:ltr { border-radius: 0 18px 18px 0; }
+${[['', 0.08, 0.06], [':second-in-stack', 0.05, 0.04], [':lower-in-stack', 0.03, 0.02], [':hover', 0.14, 0.10], [':active', 0.20, 0.15]]
+        // Solid, in the colors that the glass gives: GNOME lays the cards of a pile on top of each other.
+        .map(([state, onDark, onLight]) => `.popup-menu-content .message${state} { background-color: ${dark ? glassColor(mixHex(surface, ink, onDark)) : mixHex(surface, ink, onLight)}; }`).join('\n')}
+.popup-menu-content .message:second-in-stack, .popup-menu-content .message:lower-in-stack { border-color: ${rgba(ink, 0.2)}; }
+.quick-toggle, .quick-toggle-has-menu .quick-toggle:ltr:last-child, .quick-toggle-has-menu .quick-toggle:rtl:last-child { border-radius: 16px; min-height: 44px; }
+.quick-settings-system-item .power-item { min-height: 0; }
+.quick-toggle-has-menu .quick-toggle:ltr, .quick-toggle-has-menu .quick-toggle-menu-button:rtl { border-radius: 16px 0 0 16px; }
+.quick-toggle-has-menu .quick-toggle:rtl, .quick-toggle-has-menu .quick-toggle-menu-button:ltr { border-radius: 0 16px 16px 0; }
 .quick-toggle, .quick-toggle-has-menu .quick-toggle-menu-button { background-color: ${tile}; }
 .quick-toggle:hover, .quick-toggle-has-menu .quick-toggle-menu-button:hover { background-color: ${hover}; }
 .quick-toggle:active, .quick-toggle-has-menu .quick-toggle-menu-button:active { background-color: ${press}; }
@@ -345,6 +350,7 @@ ${raised('.bottom.extended.shrink', 0, 3)}
 .sm-dock-status { margin-bottom: 12px; padding-right: 10px; }
 .sm-dock-line { width: 1px; height: 30px; margin: 0 8px 0 4px; background-color: ${soft(0.22)}; }
 #smDockStatus .panel-button { -natural-hpadding: 10px; -minimum-hpadding: 6px; margin: 9px 0; border-radius: 14px; color: ${d.foreground}; font-weight: 600; background-color: transparent; transition-duration: 150ms; }
+#smDockStatus .sm-dock-tray { -natural-hpadding: 4px; -minimum-hpadding: 4px; }
 #smDockStatus .panel-button:hover, #smDockStatus .panel-button:focus { background-color: ${soft(0.12)}; }
 #smDockStatus .panel-button:active, #smDockStatus .panel-button:checked { background-color: ${soft(0.2)}; }
 ${[['recording', '224,27,36'], ['sharing', '230,97,0']].map(([what, tint]) => { // GNOME gives these two their size only in its own bar

@@ -1642,8 +1642,8 @@ class Casting extends Tab {
  */
 class Controls extends Tab {
     build() {
-        this._left = vbox({style_class: 'sm-isl-column', width: 250});
-        this._grid = new St.Widget({layout_manager: new Clutter.GridLayout({column_homogeneous: true, column_spacing: 10, row_spacing: 8}), x_expand: true});
+        this._left = vbox({style_class: 'sm-isl-column', width: 220});
+        this._grid = new St.Widget({layout_manager: new Clutter.GridLayout({column_homogeneous: true, column_spacing: 8, row_spacing: 6}), x_expand: true});
         this._foot = hbox({style_class: 'sm-isl-row'});
         return hbox({style_class: 'sm-isl-split'}, this._left, scroll(vbox({}, this._grid)));
     }
@@ -1661,7 +1661,7 @@ class Controls extends Tab {
         for (const item of items.filter(i => i instanceof QuickSlider && i.visible))
             this._left.add_child(this._slider(item));
         items.filter(i => (i instanceof QuickToggle || i instanceof QuickMenuToggle) && i.visible)
-            .forEach((item, i) => this._grid.layout_manager.attach(this._tile(item), i % 3, Math.floor(i / 3), 1, 1));
+            .forEach((item, i) => this._grid.layout_manager.attach(this._tile(item), i % 2, Math.floor(i / 2), 1, 1));
         // A device that comes or goes changes what there is.
         for (const item of items) {
             item.connectObject('notify::visible', () => this._after('again', 200, () => this.island.isOpen && this.shown()), this);
@@ -1709,8 +1709,8 @@ class Controls extends Tab {
     }
 
     _tile(item) {
-        const image = icon(null, 20), name = label('', 'sm-isl-small', {x_align: CENTER});
-        const face = button(image, 'sm-isl-switch', () => {
+        const image = icon(null, 16), name = label('', 'sm-isl-small', {x_expand: true});
+        const face = button(hbox({style_class: 'sm-isl-row', x_expand: true}, image, name), 'sm-isl-switch', () => {
             if (item.islandTab && !cast.current?.chosen) {
                 this._more(item);
                 return;
@@ -1739,7 +1739,7 @@ class Controls extends Tab {
         };
         item.connectObject('notify::checked', read, 'notify::title', read, 'notify::subtitle', read, 'notify::gicon', read, 'notify::icon-name', read, 'notify::reactive', read, face);
         read();
-        return vbox({style_class: 'sm-isl-tight', x_expand: true}, hbox({}, face, more), name);
+        return hbox({x_expand: true}, face, more);
     }
 
     /** Networks, devices and the like: GNOME's own list, or the island's tab for the same. */
