@@ -13,6 +13,7 @@ Manager's GNOME extension, which GNOME loads at login.
   other AirPlay-only screens can't be used**: there is no program for that on Linux.
 - The casting itself is done by GNOME Network Displays. Setting up installs it from your system's own repositories, after
   showing what that brings.
+- **With Chromecast and Google TV the picture is a few seconds behind.** That suits films and slides, not games.
 - A Chromecast fetches the picture from this computer. If your firewall would refuse that, you are asked for your password,
   and only that one device may connect, for five minutes. If it hides Chromecasts altogether, the Cast list says so and
   **Find them too** lets screens on your home network be found for five minutes.
