@@ -24,7 +24,7 @@ const lastUsed = (ms: number | null) => {
   return days < 1 ? 'Used in the last day.' : `Last used ${days} day${days === 1 ? '' : 's'} ago.`
 }
 /** The lists shown, in order: a class, and for what tools left behind each kind under its own heading. */
-const GROUPS: [CleanupClass, string | null][] = [['safe', null], ['regenerable', null], ...['Rust toolchains', 'Stopped containers', 'Container images', 'Project folders', 'Downloads of development tools', 'Other caches'].map((g): [CleanupClass, string] => ['unused', g]), ['review', null]]
+const GROUPS: [CleanupClass, string | null][] = [['safe', null], ['regenerable', null], ...['Rust toolchains', 'Stopped containers', 'Container images', 'Other Podman leftovers', 'Old versions of tools', 'Project folders', 'Downloads of development tools', 'Other caches'].map((g): [CleanupClass, string] => ['unused', g]), ['review', null]]
 
 /** Squarified treemap (Bruls, Huijing, van Wijk): rectangles as close to square as the sizes allow. */
 export function squarify(values: number[], x: number, y: number, w: number, h: number): { x: number; y: number; w: number; h: number }[] {
@@ -318,6 +318,8 @@ export function StoragePage() {
   const picked = (items ?? []).filter((i) => chosen.has(i.id))
   // Caches and build folders are deleted for good (their programs make them again); the rest go to the Trash
   const deleting = picked.filter((i) => i.removal === 'delete').length
+  /** Used in the last week: what programs will most likely download or build again. */
+  const recent = picked.filter((i) => i.class === 'unused' && i.group !== 'Other Podman leftovers' && i.used !== null && Date.now() - i.used < 7 * 86400_000)
   const cleanLabel = deleting ? `Clean up ${picked.length}` : `Move ${picked.length} to the Trash`
   const eligible = (items ?? []).filter((i) => !i.blockedBy)
   // Recommended: Simple Manager's own leftovers, caches programs rebuild, and tools' downloads not used for 30 days.
@@ -782,6 +784,18 @@ export function StoragePage() {
           </>
         }
       >
+        {recent.length > 0 && !busy && (
+          <div role="note" aria-label="Used in the last week" className="mb-2 flex items-center justify-between gap-3 rounded-lg border border-border bg-panel-2 px-3 py-2 text-[13px]">
+            <span>
+              {recent.length === 1 ? 'One of these was' : `${recent.length} of these were`} used in the last week ({bytes(recent.reduce((a, i) => a + i.bytes, 0))}). Your programs will probably download or build {recent.length === 1 ? 'it' : 'them'} again soon, so little space stays free.
+            </span>
+            {recent.length < picked.length && (
+              <Btn size="sm" className="shrink-0" onClick={() => choose(recent, false)}>
+                Leave {recent.length === 1 ? 'it' : 'them'} out
+              </Btn>
+            )}
+          </div>
+        )}
         <ul className="text-[13px]" aria-label="Chosen">
           {picked.map((i) => (
             <li key={i.id} className="flex justify-between gap-3 border-b border-border py-1">

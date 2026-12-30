@@ -1,18 +1,35 @@
-// What the system itself leaves behind (Linux): old log entries, crash dumps and installed packages' downloads. Their
+// What the system itself leaves behind (Linux): old log entries, crash dumps, installed packages' downloads and earlier snaps. Their
 // sizes are read here without rights; removing them is the administrator helper's clean-system, which takes only one of
-// three fixed words and has its own ages (docs/PRIVILEGE_MODEL.md).
+// four fixed words and has its own ages (docs/PRIVILEGE_MODEL.md).
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import type { Checked, SystemLeftover } from '../shared/ipc-types'
 import * as activity from './activity'
+import { runTool, systemTool } from './exec'
 import { runHelper } from './helper'
 import { detect } from './platform/detect'
 
-const PLACES: { id: SystemLeftover['id']; name: string; dirs: string[]; match: RegExp; days: number; text: string }[] = [
-  { id: 'logs', name: 'Old system logs', dirs: ['/var/log/journal'], match: /\.journal~?$/, days: 14, text: 'What the system and programs noted more than 14 days ago. Newer entries stay, so recent problems can still be looked into.' },
-  { id: 'crash-dumps', name: 'Old crash dumps', dirs: ['/var/lib/systemd/coredump'], match: /^core\./, days: 7, text: 'Copies of a program’s memory from when it crashed, over 7 days old. Only useful to a developer looking into that crash.' },
-  { id: 'package-downloads', name: 'Installed packages’ downloads', dirs: ['/var/cache/libdnf5', '/var/cache/dnf', '/var/cache/zypp/packages', '/var/cache/apt/archives', '/var/cache/pacman/pkg'], match: /\.(rpm|deb|pkg\.tar\.\w+)$/, days: 0, text: 'Files the package manager downloaded and has installed. The installed programs aren’t touched.' }
+const DAY = 86400_000
+/** The space of matching files in each folder, unchanged for its number of days. */
+const files = (dirs: [string, number][], match: RegExp) => async () => (await Promise.all(dirs.map(([d, days]) => sizeOf(d, match, Date.now() - days * DAY)))).reduce((a, n) => a + n, 0)
+
+const PLACES: { id: SystemLeftover['id']; name: string; bytes: () => Promise<number>; text: string }[] = [
+  { id: 'logs', name: 'Old system logs', bytes: files([['/var/log/journal', 14]], /\.journal~?$/), text: 'What the system and programs noted more than 14 days ago. Newer entries stay, so recent problems can still be looked into.' },
+  { id: 'crash-dumps', name: 'Old crash dumps', bytes: files([['/var/lib/systemd/coredump', 7]], /^core\./), text: 'Copies of a program’s memory from when it crashed, over 7 days old. Only useful to a developer looking into that crash.' },
+  { id: 'package-downloads', name: 'Installed packages’ downloads', bytes: files([['/var/cache/libdnf5', 0], ['/var/cache/dnf5daemon-server', 1], ['/var/cache/dnf', 0], ['/var/cache/zypp/packages', 0], ['/var/cache/apt/archives', 0], ['/var/cache/pacman/pkg', 0]], /\.(rpm|deb|pkg\.tar\.\w+)$/), text: 'Files the package manager downloaded and has installed. The installed programs aren’t touched.' },
+  { id: 'old-snaps', name: 'Earlier versions of snaps', bytes: snapBytes, text: 'Snap keeps the version before each update, in case you want to go back. The versions you use now stay, and so do snaps you turned off yourself.' }
 ]
+
+/** `snap list --all`: the files of revisions marked disabled, of snaps that have another one in use (as the helper picks them). */
+export function oldSnaps(listing: string): string[] {
+  const rows = listing.split('\n').slice(1).map((l) => l.trim().split(/\s+/)).filter((f) => f.length >= 6).map((f) => ({ name: f[0], rev: f[2], off: f.at(-1)!.split(',').includes('disabled') }))
+  return rows.filter((r) => r.off && rows.some((x) => x.name === r.name && !x.off)).map((r) => `${r.name}_${r.rev}.snap`)
+}
+async function snapBytes(): Promise<number> {
+  const r = systemTool('snap') ? await runTool('snap', ['list', '--all'], { timeoutMs: 20_000 }) : null
+  const sizes = r?.code === 0 ? await Promise.all(oldSnaps(r.stdout).map((f) => fs.lstat(path.join('/var/lib/snapd/snaps', f)).then((st) => st.blocks * 512, () => 0))) : []
+  return sizes.reduce((a, n) => a + n, 0)
+}
 
 async function sizeOf(dir: string, match: RegExp, before: number, depth = 0): Promise<number> {
   const entries = depth > 4 ? [] : await fs.readdir(dir, { withFileTypes: true }).catch(() => [])
@@ -30,7 +47,7 @@ async function sizeOf(dir: string, match: RegExp, before: number, depth = 0): Pr
 /** Those with something to remove; none where the administrator helper isn't installed (nothing could be done). */
 export async function list(): Promise<SystemLeftover[]> {
   if (process.platform !== 'linux' || !(await detect()).install.privileged) return []
-  const all = await Promise.all(PLACES.map(async ({ id, name, dirs, match, days, text }) => ({ id, name, text, bytes: (await Promise.all(dirs.map((d) => sizeOf(d, match, Date.now() - days * 86400_000)))).reduce((a, n) => a + n, 0) })))
+  const all = await Promise.all(PLACES.map(async ({ id, name, bytes, text }) => ({ id, name, text, bytes: await bytes() })))
   return all.filter((x) => x.bytes > 1_000_000)
 }
 

@@ -1,4 +1,4 @@
-// Old logs, crash dumps and installed packages' downloads: shown only when there are some and the administrator helper
+// Old logs, crash dumps, installed packages' downloads and earlier versions of snaps: shown only when there are some and the administrator helper
 // is installed. Each asks for your password.
 import { useEffect, useState } from 'react'
 import type { SystemLeftover } from '../../shared/ipc-types'

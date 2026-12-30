@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.5.0 — 2026-12-29
+
+**Storage & Cleanup finds more, and says what really happened.** It was compared with a cleanup of the same laptop by
+hand, and this release adds most of what it had missed there.
+
+- **Fixed: the Trash kept folders with a socket or pipe in them**, which programs often leave in their folders, and
+  folders that are read-only. One such file kept back 3.3 GB. Only device files are still refused.
+- **Fixed: "All 25 items deleted" was said when one had stayed.** The result now counts and names what is left, and why.
+- **Fixed: "About 0 MB freed" after cleaning system logs or packages.** On btrfs, Fedora's usual filesystem, the drive's
+  free space changes only later. The sizes of the files themselves are now added up.
+- **New: large folders git ignores, whatever their name.** Until now only names such as `build` and `dist` were known. A
+  folder of 1 GB or more that your project's git ignores is listed under **Requires your review** with the biggest things
+  in it. It is never recommended, and it goes to the Trash.
+- **New: what Podman leaves behind**: layers no image uses any more, containers of interrupted builds, and unused volumes
+  without a name. Volumes can hold a database, so they are one item that is never recommended, with a warning. Volumes
+  you named are never offered.
+- **New: old versions of Claude Code and Codex.** Both keep earlier versions when they update themselves. The one in use
+  and anything newer stays.
+- **New under System leftovers** (rpm and deb): earlier versions of snaps, and installers that GNOME Software and other
+  apps downloaded through dnf's background service.
+- **Before you clean up, the review says which of the chosen things you used in the last week.** Those would soon be
+  downloaded or built again. **Leave them out** takes them off the list.
+- **Worth knowing** now also shows offline mail, and AI tools with their models.
+
+Nothing new is removed by the automatic cleanup.
+
 ## 1.4.0 — 2026-12-27
 
 Your screen on a TV or projector, without a cable, and a tidier modern look. **Log out and back in after updating**: the

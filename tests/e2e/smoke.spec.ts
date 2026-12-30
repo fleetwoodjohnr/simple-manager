@@ -1224,8 +1224,15 @@ test('storage: home scanned, a cache deleted and an installer moved to the Trash
   await cleanup.getByRole('button', { name: 'Clear', exact: true }).click()
   await cleanup.getByRole('checkbox', { name: /Thumbnails/ }).check()
   await cleanup.getByRole('checkbox', { name: /setup\.rpm/ }).check()
+  // What you used in the last week would only be downloaded again: the review says so and can leave it out
+  await cleanup.getByRole('checkbox', { name: /^Rust nightly/ }).check()
+  await cleanup.getByRole('button', { name: 'Clean up 3…' }).click()
+  const note = page.getByRole('note', { name: 'Used in the last week' })
+  await expect(note).toContainText('One of these was used in the last week (11 MB).')
+  if (shots) await page.screenshot({ path: path.join(shots, 'storage-used-lately.png') })
+  await note.getByRole('button', { name: 'Leave it out' }).click()
+  await expect(note).toHaveCount(0)
   // A cache is deleted for good (its program makes it again); the installer goes to the Trash
-  await cleanup.getByRole('button', { name: 'Clean up 2…' }).click()
   const dialog = page.getByRole('dialog', { name: 'Clean up 2?' })
   await expect(dialog.getByRole('list', { name: 'Chosen' })).toContainText('setup.rpm')
   await expect(dialog.getByRole('list', { name: 'Chosen' }).getByRole('listitem').filter({ hasText: 'Thumbnails' })).toContainText('deleted')

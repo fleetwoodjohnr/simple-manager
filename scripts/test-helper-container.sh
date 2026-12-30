@@ -19,7 +19,7 @@ podman run --rm --cap-add NET_ADMIN --network private -v "$PWD/packaging/helper:
   nft add table ip t
   nft "add chain ip t in { type filter hook input priority 0; }"
   check "input chain without policy defaults to accept" "d[\"input_chains\"][0][\"policy\"] == \"accept\""
-  $h version | grep -q "\"protocol\": 6"
+  $h version | grep -q "\"protocol\": 7"
   # restore points: a stand-in snapper that records what it was asked (real snapshots need btrfs, which a rootless
   # container cannot mount)
   printf "%s\n" "#!/bin/sh" "echo \"\$*\" >> /tmp/snapper.argv" \
@@ -36,7 +36,7 @@ podman run --rm --cap-add NET_ADMIN --network private -v "$PWD/packaging/helper:
   echo "no root configuration: refused, nothing made"
   echo "{\"configs\": [{\"config\": \"root\", \"subvolume\": \"/\"}]}" > /tmp/configs.json
   out=$($h restore-points); echo "restore points: $out"
-  echo "$out" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d[\"protocol\"] == 6 and d[\"tool\"] == \"snapper\" and d[\"count\"] == 2 and [p[\"number\"] for p in d[\"points\"]] == [7, 8] and d[\"points\"][1][\"ours\"] and not d[\"points\"][0][\"ours\"], d"
+  echo "$out" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d[\"protocol\"] == 7 and d[\"tool\"] == \"snapper\" and d[\"count\"] == 2 and [p[\"number\"] for p in d[\"points\"]] == [7, 8] and d[\"points\"][1][\"ours\"] and not d[\"points\"][0][\"ours\"], d"
   out=$($h restore-point); echo "restore point: $out"
   echo "$out" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d[\"number\"] == 42, d"
   grep -qx -- "-c root create --type single --cleanup-algorithm number --description Simple Manager restore point --print-number" /tmp/snapper.argv || exit 1
@@ -70,15 +70,31 @@ podman run --rm --cap-add NET_ADMIN --network private -v "$PWD/packaging/helper:
   cd /
   dnf install -y -q --setopt=keepcache=1 systemd tree > /dev/null
   [ "$(find /var/cache/libdnf5 -name "*.rpm" | wc -l)" -gt 0 ] || exit 1
+  daemon=/var/cache/dnf5daemon-server/@commandline-1/packages
+  mkdir -p $daemon && head -c 5000000 /dev/urandom > $daemon/old.rpm && cp $daemon/old.rpm $daemon/new.rpm && touch -d "2 days ago" $daemon/old.rpm
   out=$($h clean-system package-downloads); echo "package downloads: $out"
+  echo "$out" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d[\"freed\"] > 5_000_000, d"
+  [ "$(ls $daemon)" = new.rpm ] || exit 1
   [ "$(find /var/cache/libdnf5 -name "*.rpm" | wc -l)" = 0 ] && tree --version > /dev/null || exit 1
   mv /usr/bin/journalctl /usr/bin/journalctl.real
   printf "%s\n" "#!/bin/sh" "echo \"\$*\" > /tmp/journal.argv" > /usr/bin/journalctl && chmod 755 /usr/bin/journalctl
   $h clean-system logs | grep -q "\"freed\"" || exit 1
   grep -qx -- "--rotate --vacuum-time=14d" /tmp/journal.argv || exit 1
+  $h clean-system old-snaps | grep -q "snap isn.t installed" || exit 1
+  printf "%s\n" "#!/bin/sh" "echo \"\$*\" >> /tmp/snap.argv" "[ \"\$1\" = list ] && cat /tmp/snap.list; exit 0" > /usr/bin/snap && chmod 755 /usr/bin/snap
+  printf "%s\n" "Name Version Rev Tracking Publisher Notes" "core24 1 10 latest/stable canonical base,disabled" "core24 2 11 latest/stable canonical base" "off 1 3 latest/stable me disabled" > /tmp/snap.list
+  # snapd keeps a second name of each download in its cache. Here snap itself removes nothing, so the test takes its part
+  snaps=/var/lib/snapd/snaps; cache=/var/lib/snapd/cache; old=$(printf %096d 1); used=$(printf %096d 2)
+  mkdir -p $snaps $cache && head -c 3000000 /dev/urandom > $snaps/core24_10.snap && head -c 1000000 /dev/urandom > $snaps/core24_11.snap
+  ln $snaps/core24_10.snap $cache/$old; ln $snaps/core24_11.snap $cache/$used; echo keep > $cache/notes
+  sed -i "\$i [ \"\$1\" = remove ] \&\& rm $snaps/core24_10.snap" /usr/bin/snap
+  out=$($h clean-system old-snaps); echo "old snaps: $out"
+  echo "$out" | python3 -c "import json,sys; d=json.load(sys.stdin); assert 3_000_000 <= d[\"freed\"] < 4_000_000, d"
+  [ "$(ls $cache | sort | tr "\n" ";")" = "$used;notes;" ] && [ ! -e $snaps/core24_10.snap ] && [ -e $snaps/core24_11.snap ] || { ls $cache $snaps; exit 1; }
+  [ "$(cat /tmp/snap.argv | tr "\n" ";")" = "list --all;remove core24 --revision=10;" ] || { cat /tmp/snap.argv; exit 1; }
   $h clean-system /etc | grep -q "unexpected arguments" || exit 1
   $h clean-system | grep -q "unexpected arguments" || exit 1
-  echo "clean-system: only its three words, only what they name"
+  echo "clean-system: only its four words, only what they name"
   $h restore-point extra | grep -q "unexpected arguments" || exit 1
   echo "extra argument refused"
   if $h "../../etc/passwd" | grep -q "unknown verb"; then echo "arbitrary verb refused"; else exit 1; fi

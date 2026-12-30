@@ -2,6 +2,8 @@
 is ever deleted, and an item changed or added after the review stays in the Trash, named with the reason."""
 import json
 import os
+import socket
+import stat
 import sys
 import tempfile
 import unittest
@@ -107,17 +109,36 @@ class HomeTrashTests(unittest.TestCase):
         self.assertEqual(home_trash.empty({"review": home_trash.list_digest(made_up), "list": made_up})["left"], [["a", "it changed since the review"]])
         self.assertEqual(self.files(), ["a"])
 
+    def test_sockets_pipes_and_read_only_folders_go_too(self):
+        # what a program that was still running, or Go, leaves in a folder: 1.4.0 kept the whole folder back
+        folder = self.trash + "/files/app"
+        os.makedirs(folder + "/mod")
+        os.mkfifo(folder + "/fifo")
+        with socket.socket(socket.AF_UNIX) as s:
+            s.bind(folder + "/sock")
+        self.write(folder + "/mod/a.go", "x")
+        os.chmod(folder + "/mod", 0o500)
+        self.write(self.trash + "/info/app.trashinfo", "[Trash Info]\nPath=/x\n")
+        reviewed = home_trash.review()
+        self.assertEqual((reviewed["items"], reviewed["left"]), (1, []))
+        self.assertEqual(home_trash.empty(reviewed)["left"], [])
+        self.assertEqual(self.files(), [])
+
     def test_an_odd_entry_keeps_only_its_own_item_back(self):
         self.trashed("fine")
-        os.makedirs(self.trash + "/files/pipes")
-        os.mkfifo(self.trash + "/files/pipes/fifo")
-        self.write(self.trash + "/info/pipes.trashinfo", "[Trash Info]\nPath=/x\n")
+        self.trashed("dev")
         os.makedirs(self.trash + "/files/no-info")
-        reviewed = home_trash.review()
-        self.assertEqual(reviewed["items"], 1)
-        self.assertEqual(sorted(reviewed["left"]), [["no-info", "it has no Trash information file"], ["pipes", "something in it isn't a file, folder or link"]])
-        self.assertEqual(home_trash.empty(reviewed)["removed"], 1)
-        self.assertEqual(self.files(), ["no-info", "pipes"])
+        # a device file can't be made without root: the check itself stands in for one
+        real = home_trash.removable
+        odd = os.stat(self.trash + "/files/dev").st_mode ^ 0o1000
+        os.chmod(self.trash + "/files/dev", odd & 0o7777)
+        with mock.patch.object(home_trash, "removable", lambda mode: mode != odd and real(mode)):
+            reviewed = home_trash.review()
+            self.assertEqual(reviewed["items"], 1)
+            self.assertEqual(sorted(reviewed["left"]), [["dev", "there's a device file in it"], ["no-info", "it has no Trash information file"]])
+            self.assertEqual(home_trash.empty(reviewed)["removed"], 1)
+        self.assertEqual(self.files(), ["dev", "no-info"])
+        self.assertFalse(any(home_trash.removable(kind | 0o600) for kind in (stat.S_IFCHR, stat.S_IFBLK, stat.S_IFDIR)))
 
     def test_sixty_thousand_files_are_reviewed_and_emptied(self):
         for d in range(60):

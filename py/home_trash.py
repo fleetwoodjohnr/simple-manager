@@ -27,7 +27,7 @@ MAX_DEPTH = 200
 REASONS = {
     "changed": "it changed since the review",
     "not-yours": "something in it isn't yours",
-    "odd": "something in it isn't a file, folder or link",
+    "odd": "there's a device file in it",
     "mount": "another drive is mounted inside it",
     "deep": "it's nested too deep",
     "no-info": "it has no Trash information file",
@@ -59,6 +59,11 @@ def directory(parent, name, mount):
         yield fd
     finally:
         os.close(fd)
+
+
+def removable(mode):
+    """Files, links, and the sockets and pipes programs leave behind. Not device files."""
+    return stat.S_ISREG(mode) or stat.S_ISLNK(mode) or stat.S_ISSOCK(mode) or stat.S_ISFIFO(mode)
 
 
 def stamp(st):
@@ -94,7 +99,7 @@ def walk(parent, name, mount, h, progress, depth=0):
                 raise Refused("changed")
             for child in sorted(os.listdir(fd)):
                 size += walk(fd, child, mount, h, progress, depth + 1)
-    elif not (stat.S_ISREG(st.st_mode) or stat.S_ISLNK(st.st_mode)):
+    elif not removable(st.st_mode):
         raise Refused("odd")
     return size
 
@@ -116,8 +121,8 @@ def item_digest(trash, name, progress):
 
 
 def remove(parent, name, mount, depth=0, progress=None, any_kind=False):
-    """Removes parent/name: links and files unlinked, folders emptied then removed, never followed. In the Trash only
-    files, folders and links are expected; a cache may also hold sockets and pipes (any_kind)."""
+    """Removes parent/name: links and files unlinked, folders emptied then removed, never followed. A device file stops
+    it, except in a cache (any_kind)."""
     if depth > MAX_DEPTH:
         raise Refused("deep")
     st = os.stat(name, dir_fd=parent, follow_symlinks=False)
@@ -127,12 +132,12 @@ def remove(parent, name, mount, depth=0, progress=None, any_kind=False):
         progress.tick()
     if stat.S_ISDIR(st.st_mode):
         with directory(parent, name, mount) as fd:
-            if any_kind and not st.st_mode & stat.S_IWUSR:  # Go keeps its modules read-only
+            if not st.st_mode & stat.S_IWUSR:  # Go keeps its modules read-only
                 os.fchmod(fd, stat.S_IMODE(st.st_mode) | stat.S_IWUSR)
             for child in os.listdir(fd):
                 remove(fd, child, mount, depth + 1, progress, any_kind)
         os.rmdir(name, dir_fd=parent)
-    elif any_kind or stat.S_ISREG(st.st_mode) or stat.S_ISLNK(st.st_mode):
+    elif any_kind or removable(st.st_mode):
         os.unlink(name, dir_fd=parent)
     else:
         raise Refused("odd")

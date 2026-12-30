@@ -3,7 +3,7 @@ import { promises as fs } from 'node:fs'
 import { run, systemTool } from './exec'
 import { HELPER_PATH } from './platform/detect'
 
-export const HELPER_PROTOCOL = 6
+export const HELPER_PROTOCOL = 7
 export type HelperVerb = 'nft-state' | 'dns-level' | 'local-names' | 'crypto-level' | 'adopt-firewall-gui' | 'ssh-server' | 'restore-points' | 'restore-point' | 'clean-system'
 /** The only arguments each verb takes; the helper checks them again. */
 const ARGS: Record<HelperVerb, readonly string[] | null> = {

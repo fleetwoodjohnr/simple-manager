@@ -81,9 +81,37 @@ class HelperTests(unittest.TestCase):
             self.assertEqual(sorted(os.listdir(d)), ["core.app.2.zst", "core.dir", "core.link", "notes"])
         self.assertEqual(self.helper.clean_dumps("/nonexistent"), (0, 0))
 
+    def test_what_dnfs_daemon_downloaded_goes_after_a_day(self):
+        with tempfile.TemporaryDirectory() as d:
+            old = time.time() - 2 * 86400
+            for name, age in (("@commandline-1/packages/a.rpm", old), ("@commandline-1/packages/new.rpm", time.time()),
+                              ("fedora-1/packages/notes", old), ("fedora-1/repodata/b.rpm", old), ("fedora.solv", old)):
+                p = os.path.join(d, name)
+                os.makedirs(os.path.dirname(p), exist_ok=True)
+                with open(p, "wb") as f:
+                    f.write(b"x" * 100_000)
+                os.utime(p, (age, age))
+            os.symlink(d + "/fedora-1", d + "/link")
+            self.assertGreaterEqual(self.helper.clean_dnf_daemon(d), 100_000)
+            self.assertEqual(sorted(f for _, _, fs in os.walk(d) for f in fs), ["b.rpm", "fedora.solv", "new.rpm", "notes"])
+            self.assertGreaterEqual(self.helper.size_of([d, "/nonexistent"], (".rpm",)), 200_000)
+        self.assertEqual(self.helper.clean_dnf_daemon("/nonexistent"), 0)
+
+    def test_only_snap_revisions_replaced_by_another_go(self):
+        listing = ("Name    Version  Rev    Tracking       Publisher    Notes\n"
+                   "core24  20260824  2124   latest/stable  canonical**  base,disabled\n"
+                   "core24  20261022  2307   latest/stable  canonical**  base\n"
+                   "off     1.0      5      latest/stable  someone      disabled\n"  # turned off by the user: all it has
+                   "mine    1.0      x1     -              -            disabled\n"
+                   "mine    1.1      x2     -              -            devmode\n"
+                   "--all   1.0      7      -              -            disabled\n"
+                   "--all   1.0      8      -              -            -\n")
+        self.assertEqual(self.helper.old_snaps(listing), [("core24", "2124"), ("mine", "x1")])
+        self.assertEqual(self.helper.old_snaps("No snaps are installed yet.\n"), [])
+
     def test_cli_refuses_without_root_and_bad_arguments(self):
         h = os.path.join(ROOT, "packaging", "helper", "simple-manager-helper")
-        self.assertEqual(json.loads(subprocess.run([h, "version"], capture_output=True, text=True).stdout), {"protocol": 6})
+        self.assertEqual(json.loads(subprocess.run([h, "version"], capture_output=True, text=True).stdout), {"protocol": 7})
         if os.geteuid() != 0:
             r = subprocess.run([h, "nft-state"], capture_output=True, text=True)
             self.assertEqual(r.returncode, 2)

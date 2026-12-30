@@ -1,7 +1,7 @@
 // What development tools left behind: what is never offered (docs/CLEANUP_SAFETY.md), what "Select recommended" takes,
 // and removal by the tool that manages it. A throwaway home; Podman is asked only by the last test, in storage of its own.
-import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { execFileSync, spawn } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -146,6 +146,72 @@ describe.skipIf(process.platform !== 'linux')('in a home folder', () => {
   })
 })
 
+describe.skipIf(process.platform !== 'linux')('big folders git ignores, and old versions', () => {
+  // The scan's sizes are raised instead of writing gigabytes
+  const offered = async (raise: string[]) => {
+    const s = await scan(home)
+    for (const r of raise) s.dirs[r].alloc = 2e9
+    return (await dev.unused(home, s, [], (r) => !r.split('/').some((p) => p.startsWith('.')))).filter((i) => i.class === 'review')
+  }
+  beforeAll(() => {
+    mkdirSync(at('maps'), { recursive: true })
+    git('maps', 'init', '-q')
+    text('maps/.gitignore', 'work/\ndata\n')
+    text('maps/work/notes.py', 'x')
+    big('maps/work/osm/us.pbf')
+    big('maps/work/tiles/a/1.tile')
+    big('maps/work/small/x')
+    text('maps/work/env/pyvenv.cfg')
+    big('maps/work/env/lib/x.so')
+    big('maps/data/a.bin')
+    big('maps/source/a.bin') // not ignored
+  })
+  it('offers the big folders in an ignored one, for review and to the Trash, whatever their names', async () => {
+    const l = await offered(['maps', 'maps/work', 'maps/work/osm', 'maps/work/tiles', 'maps/work/env', 'maps/source'])
+    expect(l.map((i) => [i.path, i.removal, i.recommended, i.group])).toEqual([[at('maps/work/osm'), 'trash', false, null], [at('maps/work/tiles'), 'trash', false, null]])
+    expect(l[0].found).toContain('Most of it: us.pbf.')
+  })
+  it('the folder itself when nothing big is in it; nothing under a gigabyte', async () => {
+    expect((await offered(['maps/data'])).map((i) => i.path)).toEqual([at('maps/data')])
+    expect(await offered([])).toEqual([])
+  })
+  it('nothing when the project is the home folder itself, which often ignores everything', async () => {
+    big('Papers/thesis.pdf')
+    git('.', 'init', '-q')
+    text('.gitignore', '*\n')
+    try {
+      expect(await offered(['Papers'])).toEqual([])
+    } finally {
+      rmSync(at('.git'), { recursive: true })
+      rmSync(at('.gitignore'))
+    }
+  })
+  it('versions older than the one in use, a file or a folder; none when that isn’t known', async () => {
+    const dir = '.local/share/claude/versions'
+    for (const [v, days] of [['1.0.1', 9], ['1.0.2', 5], ['1.0.3', 1]] as const) big(`${dir}/${v}`, 11, days)
+    const rel = '.codex/packages/standalone'
+    for (const [v, days] of [['0.8.0-x86_64-unknown-linux-musl', 9], ['0.9.0-x86_64-unknown-linux-musl', 5]] as const) {
+      big(`${rel}/releases/${v}/bin/codex`, 11, days)
+      const t = new Date(Date.now() - days * 86400_000)
+      utimesSync(at(`${rel}/releases/${v}`), t, t)
+    }
+    const names = async () => (await dev.oldVersions(home, await scan(home), true)).map((i) => i.name)
+    expect(await names()).toEqual([])
+    mkdirSync(at('.local/bin'), { recursive: true })
+    symlinkSync(at(`${dir}/1.0.2`), at('.local/bin/claude'))
+    symlinkSync(at(`${rel}/releases/0.9.0-x86_64-unknown-linux-musl`), at(`${rel}/current`))
+    expect(await names()).toEqual(['Claude Code 1.0.1', 'Codex 0.8.0']) // 1.0.3 may be arriving right now
+    // removed through the same checks as everything else
+    expect(await storage.scanHome()).toEqual({ ok: true })
+    const l = (await storage.items()).filter((i) => i.group === dev.G.versions)
+    expect(l.map((i) => [i.recommended, i.removal])).toEqual([[true, 'delete'], [true, 'delete']])
+    const r = await storage.clean(l.map((i) => ({ id: i.id, stamp: i.stamp })))
+    expect(r.ok && r.run.items.map((i) => [i.ok, i.message])).toEqual([[true, null], [true, null]])
+    expect(readdirSync(at(dir)).sort()).toEqual(['1.0.2', '1.0.3'])
+    expect(readdirSync(at(`${rel}/releases`))).toEqual(['0.9.0-x86_64-unknown-linux-musl'])
+  })
+})
+
 describe('reading what the tools say', () => {
   it('rustup’s settings and rust-toolchain files', () => {
     expect(dev.namedBySettings('version = "12"\n')).toBeNull()
@@ -163,6 +229,35 @@ describe('reading what the tools say', () => {
     const c = (n: string, o: object = {}) => ({ Id: id(n), Names: [`c${n}`], State: 'exited', ExitedAt: 1, ...o })
     const rows = [c('1'), c('2', { State: 'running' }), c('3', { Pod: 'p' }), c('4', { Labels: { 'com.github.containers.toolbox': 'true' } }), c('5', { Labels: { manager: 'distrobox' } }), c('6', { Labels: { PODMAN_SYSTEMD_UNIT: 'x.service' } }), c('7', { State: 'paused' }), c('8', { Id: '--all' })]
     expect(dev.stopped(rows).map((x) => [x.name, x.recommended, x.run!.args])).toEqual([['c1', false, ['rm', id('1')]]])
+  })
+  it('containers left by builds: only external ones over a day old', () => {
+    const now = Date.now() / 1000
+    const rows = [{ Id: id('1'), Names: ['fedora-working-container'], State: 'storage', Created: now - 2 * 86400 }, { Id: id('2'), State: 'storage', Created: now - 60 }, { Id: id('3'), State: 'exited', Created: 1 }]
+    expect(dev.leftByBuilds(rows, () => 7).map((x) => [x.name, x.bytes, x.recommended, x.run!.args])).toEqual([['fedora-working-container (left by a build)', 7, false, ['rm', id('1')]]])
+    expect(dev.stopped(rows).map((x) => x.id)).toEqual([`container:${id('3')}`])
+  })
+  it('layers: only when unused ones are all that Podman’s check reports', () => {
+    const layer = (n: string, why = 'layer not referenced by any images or containers') => `Damaged layer ${id(n)}:\n1 error occurred:\n\t* layer ${id(n)}: ${why}\n\n`
+    expect(dev.unusedLayers(layer('a') + layer('b'))).toEqual([id('a'), id('b')])
+    expect(dev.unusedLayers('')).toBeNull()
+    expect(dev.unusedLayers(layer('a') + layer('b', 'checksum mismatch'))).toBeNull()
+    expect(dev.unusedLayers(`${layer('a')}Damaged image ${id('c')}:\n1 error occurred:\n\t* image ${id('c')}: layer missing\n\n`)).toBeNull()
+    expect(dev.layersItem([id('b'), id('a')], 5).run!.args).not.toContain('--force')
+  })
+  it('earlier versions of snaps: not those of a snap that is turned off', async () => {
+    const { oldSnaps } = await import('../../src/main/system-clean')
+    const list = 'Name  Version  Rev  Tracking  Publisher  Notes\ncore24  1  2124  latest/stable  canonical**  base,disabled\ncore24  2  2307  latest/stable  canonical**  base\noff  1  5  latest/stable  someone  disabled\n'
+    expect(oldSnaps(list)).toEqual(['core24_2124.snap'])
+    expect(oldSnaps('')).toEqual([])
+  })
+  it('volumes: only those nobody named, as one item that is never recommended', () => {
+    const sizes = dev.volumeSizes(`VOLUME NAME  LINKS  SIZE\n${id('a')}  0           40.59MB\npgdata  0  2GB\n${id('b')}  0  0B\n`)
+    const v = (Name: string, Anonymous: boolean) => ({ Name, Anonymous, CreatedAt: '2026-12-13T14:37:35.226726043-05:00' })
+    const [i, ...more] = dev.unnamedVolumes([v(id('b'), true), v('pgdata', false), v(id('a'), true), v(id('c'), false), v('--all', true)], sizes)
+    expect(more).toEqual([])
+    expect([i.name, i.bytes, i.recommended, i.run!.args]).toEqual(['2 unnamed volumes', 40_590_000, false, ['volume', 'rm', id('a'), id('b')]])
+    expect(new Date(i.used!).toISOString()).toBe('2026-12-13T19:37:35.226Z')
+    expect(dev.unnamedVolumes([v('pgdata', false)], sizes)).toEqual([])
   })
   it('images: unused ones by what only they use; recommended only if they can be downloaded again', () => {
     const table = 'REPOSITORY  TAG  IMAGE ID  CREATED  SIZE  SHARED SIZE  UNIQUE SIZE  CONTAINERS\ndocker.io/a  latest  aaaaaaaaaaaa  2 months  16.88MB  16.87MB  3.728kB  0\n<none>  <none>  bbbbbbbbbbbb  2 months ago  1.5GB  0B  1.5GB  0\n'
@@ -187,7 +282,8 @@ describe.skipIf(!process.env.SM_PODMAN)('real podman', () => {
     mkdirSync(run, { mode: 0o700 })
     process.env.XDG_RUNTIME_DIR = run
     delete process.env.DBUS_SESSION_BUS_ADDRESS
-    const pod = (...a: string[]) => execFileSync('/usr/bin/podman', a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: '/usr/bin:/usr/sbin', HOME: home, XDG_RUNTIME_DIR: run, XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME, XDG_DATA_HOME: process.env.XDG_DATA_HOME } }).trim()
+    const podEnv = { PATH: '/usr/bin:/usr/sbin', HOME: home, XDG_RUNTIME_DIR: run, XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME, XDG_DATA_HOME: process.env.XDG_DATA_HOME }
+    const pod = (...a: string[]) => execFileSync('/usr/bin/podman', a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: podEnv }).trim()
     const build = (tag: string, file: string) => (text('ctx/Containerfile', file), pod('build', '-q', '-t', tag, at('ctx')))
     try {
       execFileSync('sh', ['-c', `mkdir -p ${at('ctx')} && printf 'int main(void){for(;;)__asm__("pause");}' > ${at('ctx/w.c')} && gcc -static -nostdlib -Wl,-e,main -o ${at('ctx/w')} ${at('ctx/w.c')}`])
@@ -209,6 +305,43 @@ describe.skipIf(!process.env.SM_PODMAN)('real podman', () => {
       r = await storage.clean(list.map((i) => ({ id: i.id, stamp: i.stamp })))
       expect(r.ok && r.run.items[0].ok).toBe(true)
       expect(pod('ps', '--format', '{{.Names}} {{.Image}}')).toBe('up localhost/run:1')
+      // what a build and removed containers leave: a working container, unnamed volumes; a named volume stays
+      text('ctx/s.c', 'void _start(void){long t[2]={8,0};long r;__asm__ volatile("syscall":"=a"(r):"a"(35L),"D"(t),"S"(0L):"rcx","r11","memory");__asm__ volatile("syscall"::"a"(60L),"D"(0L));__builtin_unreachable();}')
+      execFileSync('gcc', ['-static', '-nostdlib', '-o', at('ctx/sleep8'), at('ctx/s.c')])
+      text('ctx/Containerfile', 'FROM localhost/run:1\nCOPY sleep8 /s\nRUN ["/s"]\n')
+      const external = () => pod('ps', '-a', '--external', '--format', '{{.State}} {{.ID}}').split('\n').flatMap((l) => l.match(/^storage (\w+)/i)?.[1] ?? [])
+      const interrupted = spawn('/usr/bin/podman', ['build', '--isolation', 'chroot', '--layers=false', '-t', 'localhost/never:1', at('ctx')], { stdio: 'pipe', env: podEnv })
+      const ran = await new Promise<string>((resolve) => {
+        let said = ''
+        interrupted.stdout.on('data', (d) => /RUN/.test((said += d)) && setTimeout(() => resolve(said), 1500))
+        interrupted.stderr.on('data', (d) => (said += d))
+        interrupted.on('exit', (code) => resolve(`it ended by itself (${code}): ${said}`))
+      })
+      expect(ran).not.toMatch(/ended by itself/)
+      interrupted.kill('SIGKILL')
+      await new Promise((r) => setTimeout(r, 500))
+      expect(external()).toHaveLength(1)
+      pod('volume', 'create', 'pgdata')
+      pod('create', '--network', 'none', '--name', 'db', '-v', '/data', '-v', 'pgdata:/named', 'localhost/run:1')
+      pod('rm', 'db')
+      const left = async () => (await storage.items()).filter((i) => i.group === dev.G.podman)
+      expect((await left()).map((i) => i.name)).toEqual(['1 unnamed volume']) // the build may still be running
+      vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 2 * 86400_000 })
+      try {
+        list = await left()
+        expect(list.map((i) => i.name).sort()).toEqual(['1 unnamed volume', expect.stringMatching(/working-container \(left by a build\)$/)])
+        // still mounted: refused, never forced. A restart unmounts it
+        const build = list.find((i) => i.id.startsWith('container:'))!
+        r = await storage.clean([{ id: build.id, stamp: build.stamp }])
+        expect(r.ok && r.run.items[0].message).toMatch(/Restart the computer/)
+        pod('unmount', '--force', external()[0])
+        r = await storage.clean(list.map((i) => ({ id: i.id, stamp: i.stamp })))
+        expect(r.ok && r.run.items.map((i) => [i.ok, i.message])).toEqual([[true, null], [true, null]])
+        expect(await left()).toEqual([])
+      } finally {
+        vi.useRealTimers()
+      }
+      expect(pod('volume', 'ls', '-q')).toBe('pgdata')
     } finally {
       try {
         pod('rm', '-f', '-t', '0', '--all')

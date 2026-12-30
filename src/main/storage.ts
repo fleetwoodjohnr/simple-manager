@@ -188,9 +188,11 @@ const OLD_DAYS = 90
 /** Name, folders, and what to say where part of it can go from the cleanup list (the rest: the program that made it). */
 const INSIGHTS: [string, string[], string?][] = [
   ['Virtual machines', ['.local/share/gnome-boxes/images', '.var/app/org.gnome.Boxes/data/gnome-boxes/images', '.local/share/libvirt/images', 'VirtualBox VMs']],
-  ['Containers (Podman, Toolbx, Distrobox)', ['.local/share/containers/storage'], 'Podman’s volumes hold your containers’ data, so they’re never offered: “podman volume ls” shows them.'],
+  ['Containers (Podman, Toolbx, Distrobox)', ['.local/share/containers/storage'], 'Volumes you gave a name hold your containers’ data, so they’re never offered: “podman volume ls” shows them.'],
   ['Flatpak apps installed for you', ['.local/share/flatpak']],
   ['Development tools', ['.rustup', '.cargo', '.npm', '.platformio', '.local/share/uv', '.local/share/pnpm', 'go', '.m2', '.gradle', '.local/share/virtualenvs', '.pyenv', '.nvm'], 'What you use every day, such as your default Rust, stays.'],
+  ['Offline mail', ['.thunderbird', '.var/app/net.thunderbird.Thunderbird', '.var/app/org.mozilla.Thunderbird', '.local/share/evolution', '.local/share/simple-mail']],
+  ['AI tools and models', ['.lmstudio', '.ollama', '.cache/huggingface', '.codex', '.claude', '.local/share/claude'], 'Remove models in the program that downloaded them.'],
   ['Steam games', ['.local/share/Steam', '.var/app/com.valvesoftware.Steam']]
 ]
 
@@ -279,17 +281,17 @@ async function found(): Promise<Found[]> {
     found.push({ id: `tag:${r}`, class: 'regenerable', name: r, path: path.join(home(), r), bytes: b, found: 'A folder its program marked as a cache (CACHEDIR.TAG), such as a project’s build output.', why: 'The program that made it declares it can be made again.', performance: 'The next build in that project takes longer.', functionality: 'Programs built into this folder stop working until you build them again.', recovery: 'Deleted for good (not to the Trash): build the project again to get it back.', blockedBy: null, stamp: null })
   }
   found.push(...(await unused(home(), last, [...BROWSERS_AT, ...found.map((o) => rel(o.path)), ...tagged.map(([r]) => r)], (r) => ownFile(r) && !r.split('/').some((p) => p.startsWith('.')))))
-  // The scan may be older than the last cleanup: list only folders still there.
-  const there = await Promise.all(found.map((o) => fs.lstat(o.path).then((st) => st.isDirectory(), () => false)))
+  // The scan may be older than the last cleanup: list only what is still there.
+  const there = await Promise.all(found.map((o) => fs.lstat(o.path).then((st) => st.isDirectory() || st.isFile(), () => false)))
   for (const [i, candidate] of found.entries()) {
     if (candidate.run?.tool === 'podman') {
       out.push(candidate) // asked of podman just now, not taken from the scan
       continue
     }
     if (!there[i]) continue
-    const node = last.dirs[rel(candidate.path)]
-    if (!node?.stamp) continue
-    candidate.stamp = node.stamp
+    // A single file (an old version of a tool) isn't in the scan's folders: it carries its own stamp
+    candidate.stamp = last.dirs[rel(candidate.path)]?.stamp ?? candidate.stamp
+    if (!candidate.stamp) continue
     out.push(candidate)
   }
   // Requires review: in Downloads (its top level), installers, and anything not changed for 90 days. A folder's age is
@@ -448,7 +450,7 @@ const REFUSED: Record<string, string> = {
   mount: 'another drive is mounted inside it',
   'not-yours': 'something in it isn’t yours',
   changed: 'it changed while it was being read',
-  odd: 'something in it isn’t a file, folder or link',
+  odd: 'there’s a device file in it',
   deep: 'it’s nested too deep',
   error: 'it couldn’t be read safely (a link where a folder should be, or no permission)'
 }
@@ -566,8 +568,9 @@ export async function emptyTrash(review: unknown): Promise<{ ok: true; message: 
       return { ok: false, message: trashResult }
     }
     const removed = Number(r.value.removed) || 0
-    const left = pairs(r.value.left)
-    trashResult = `${removed === lot.items ? `All ${removed} items` : `${removed} of ${lot.items} items`} deleted, ${size(Number(r.value.bytes) || 0)} freed.${left.length ? ` Left in the Trash: ${left.slice(0, 10).map(([n, why]) => `${n} (${why})`).join('; ')}${left.length > 10 ? ` and ${left.length - 10} more` : ''}.` : ''}`
+    // What the review couldn't check never reached the emptying: it's still there too
+    const left = [...lot.left, ...pairs(r.value.left)]
+    trashResult = `${left.length ? `${removed} of ${lot.items + lot.left.length} items` : `All ${removed} items`} deleted, ${size(Number(r.value.bytes) || 0)} freed.${left.length ? ` Left in the Trash: ${left.slice(0, 10).map(([n, why]) => `${n} (${why})`).join('; ')}${left.length > 10 ? ` and ${left.length - 10} more` : ''}.` : ''}`
     activity.record('storage', 'Empty the Trash', left.length ? 'info' : 'ok', trashResult)
     return { ok: true, message: trashResult }
   } finally {

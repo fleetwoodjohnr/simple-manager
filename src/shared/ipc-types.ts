@@ -345,7 +345,7 @@ export interface CleanupItem {
 
 /** Something the system left behind, removed by the administrator helper. */
 export interface SystemLeftover {
-  id: 'logs' | 'crash-dumps' | 'package-downloads'
+  id: 'logs' | 'crash-dumps' | 'package-downloads' | 'old-snaps'
   name: string
   text: string
   bytes: number

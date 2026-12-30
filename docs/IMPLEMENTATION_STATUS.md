@@ -2,7 +2,7 @@
 
 The persistent checklist for the milestones in the plan. ✅ = built and verified by the tests named; 🟡 = built, not verified on that platform; ⬜ = not built yet. Nothing is ticked without a test or a recorded manual check.
 
-Last updated: 2026-12-27, version 1.4.0.
+Last updated: 2026-12-29, version 1.5.0.
 
 ## M0 — Foundation ✅
 
@@ -142,6 +142,8 @@ Moved to later: changing UFW and nftables rules; the Windows Defender Firewall a
     - *Verified safe*: Simple Manager's own leftover downloads.
     - *Regenerable*: thumbnails, shader caches, pip/npm/Yarn/Cargo/Go caches, browser caches (refused while the browser is open), and `CACHEDIR.TAG` folders in your own folders.
     - *Requires your review*: installers, and anything in Downloads unchanged for 90 days (a folder's age is the newest change inside it).
+    - *Not needed any more*: what development tools leave behind. 1.5.0 added what Podman loses track of (unused layers, containers of interrupted builds, unnamed volumes) and earlier versions of Claude Code and Codex (unit; Podman with `SM_PODMAN=1` against the real one).
+    - 1.5.0 also lists folders of 1 GB or more that a project's git ignores under *Requires your review*, whatever their name (unit), and the review names what was used in the last week (e2e).
     - *Protected*: everything else, never listed.
   - Each item shows what it is, where, its size, why, what it does to speed and to programs, and how to get it back. Nothing is preselected. Chosen items are moved to the Trash (`shell.trashItem`), never deleted. Before the move, the list is worked out again; a file must still be the one reviewed (device, inode, size, time), checked again just before the move; every item must be inside home, with no symbolic link on the way and its real path unchanged. Every run is kept in a manifest shown as *Cleanup history*, and in Activity. Emptying the Trash is separate, permanent, said so, and refused if the Trash changed since you looked.
   - Duplicate files (Linux; 1 MB and more, your own folders: not hidden folders, `node_modules`, `snap`, nor the *Worth knowing* places): same size, then the first and last 64 KB, then SHA-256; hard links aren't copies. You choose the copy to move. It must still be the file found, and is compared byte for byte with the one kept first.

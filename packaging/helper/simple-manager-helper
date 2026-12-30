@@ -15,9 +15,10 @@ Adapted from Fedora Firewall GUI's firewall-gui-helper (5307b4d), and it keeps t
     configuration, Timeshift does both instead when a backup device is chosen in its settings (an on-demand snapshot,
     tag O, with the same description). Nothing is restored or deleted here: that stays with snapper, Timeshift and the
     boot menu.
-  * clean-system removes one of three things the system made and doesn't need: log entries older than 14 days (by
-    journalctl), systemd's saved crash dumps older than 7 days, or the packages the package manager keeps after
-    installing them (by the package manager). No path or age is taken from the app.
+  * clean-system removes one of four things the system made and doesn't need: log entries older than 14 days (by
+    journalctl), systemd's saved crash dumps older than 7 days, the packages the package manager keeps after
+    installing them (by the package manager; dnf's daemon has no command for its own, so those over a day old are
+    removed here), or the earlier versions snap keeps of each snap (by snap). No path, name or age is taken from the app.
   * sshd's configuration is checked with `sshd -t` before it takes effect, and rolled back if it doesn't pass.
   * Password logins are only turned off when a login user already has an SSH key, so nobody is locked out.
   * It prints one JSON object. Strings it returns are bounded and come from root-owned configuration.
@@ -25,7 +26,7 @@ Adapted from Fedora Firewall GUI's firewall-gui-helper (5307b4d), and it keeps t
 The app checks PROTOCOL_VERSION and asks the user to update the package on a mismatch.
 
 Verbs: version | nft-state | dns-level LEVEL | local-names on|off | crypto-level LEVEL | adopt-firewall-gui | ssh-server on|off
-       | restore-points | restore-point | clean-system logs|crash-dumps|package-downloads
+       | restore-points | restore-point | clean-system logs|crash-dumps|package-downloads|old-snaps
 LEVEL: off | basic | balanced | strict
 """
 import json
@@ -38,7 +39,7 @@ import sys
 import tempfile
 import time
 
-PROTOCOL_VERSION = 6
+PROTOCOL_VERSION = 7
 
 ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C.UTF-8"}
 NFT = next((p for p in ("/usr/sbin/nft", "/sbin/nft", "/usr/bin/nft") if os.access(p, os.X_OK)), None)
@@ -700,27 +701,41 @@ PACKAGE_CLEAN = (("dnf5", ["clean", "packages"]), ("dnf", ["clean", "packages"])
                  ("apt-get", ["clean"]), ("pacman", ["-Sc", "--noconfirm"]))
 
 
-def used(path):
-    """Space used on the filesystem path is on, or 0 when it isn't there."""
-    try:
-        s = os.statvfs(path)
-    except OSError:
-        return 0
-    return (s.f_blocks - s.f_bfree) * s.f_frsize
+JOURNAL = ("/var/log/journal",)
+PACKAGES = ("/var/cache/libdnf5", "/var/cache/dnf", "/var/cache/zypp/packages", "/var/cache/apt/archives", "/var/cache/pacman/pkg")
+DNF_DAEMON = "/var/cache/dnf5daemon-server"
+SNAPS = "/var/lib/snapd/snaps"
+SNAP_CACHE = "/var/lib/snapd/cache"
 
 
-def clean_dumps(folder=COREDUMPS, now=None):
-    """Regular files directly in systemd's crash dump folder, named core.*, unchanged for DUMP_DAYS."""
-    limit = (now or time.time()) - DUMP_DAYS * 86400
+def size_of(folders, ends):
+    """Space used by the files under folders whose names end so. The drive's own free space can't tell what a cleanup
+    freed: btrfs gives space back later."""
+    total = 0
+    for folder in folders:
+        for root, _, names in os.walk(folder):
+            for name in names:
+                if name.endswith(ends):
+                    try:
+                        total += os.lstat(os.path.join(root, name)).st_blocks * 512
+                    except FileNotFoundError:
+                        pass
+    return total
+
+
+def clean_files(folder, wanted, days):
+    """Regular files directly in folder whose names are wanted, unchanged for that many days. One with a second name
+    elsewhere stays: removing it would free nothing."""
+    limit = time.time() - days * 86400
     try:
         fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-    except FileNotFoundError:
+    except (FileNotFoundError, NotADirectoryError):
         return 0, 0
     count = freed = 0
     try:
         for name in os.listdir(fd):
             st = os.stat(name, dir_fd=fd, follow_symlinks=False)
-            if name.startswith("core.") and stat.S_ISREG(st.st_mode) and st.st_mtime < limit:
+            if wanted(name) and stat.S_ISREG(st.st_mode) and st.st_nlink == 1 and st.st_mtime < limit:
                 os.unlink(name, dir_fd=fd)
                 count += 1
                 freed += st.st_blocks * 512
@@ -729,28 +744,72 @@ def clean_dumps(folder=COREDUMPS, now=None):
     return count, freed
 
 
+def clean_dumps(folder=COREDUMPS):
+    return clean_files(folder, lambda n: n.startswith("core."), DUMP_DAYS)
+
+
+def clean_dnf_daemon(folder=DNF_DAEMON):
+    """What dnf's daemon (GNOME Software and other programs install through it) downloaded over a day ago."""
+    repos = os.listdir(folder) if os.path.isdir(folder) else []
+    return sum(clean_files(os.path.join(folder, r, "packages"), lambda n: n.endswith(".rpm"), 1)[1] for r in repos)
+
+
+def old_snaps(listing):
+    """`snap list --all`: the revisions marked disabled of snaps that have another one in use. A snap you turned off
+    yourself has all of its revisions marked so, and is left alone."""
+    rows = [(f[0], f[2], "disabled" in f[-1].split(",")) for f in (line.split() for line in listing.splitlines()[1:]) if len(f) >= 6]
+    used = {name for name, _, off in rows if not off}
+    return [(name, rev) for name, rev, off in rows
+            if off and name in used and re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,80}", name) and re.fullmatch(r"x?[0-9]{1,9}", rev)]
+
+
+def clean_snaps():
+    """snapd also keeps each download in its cache, as a second name (hard link) of the same file: only when that one goes
+    too is the space free. What an installed snap uses has both names and stays."""
+    exe = tool("snap")
+    if not exe:
+        raise Refused("snap isn't installed")
+    r = run([exe, "list", "--all"], timeout=60)
+    if r.returncode:
+        raise Refused(f"snap: {(r.stderr or r.stdout).strip()[-300:]}")
+    freed = 0
+    for name, rev in old_snaps(r.stdout):
+        try:
+            st = os.lstat(f"{SNAPS}/{name}_{rev}.snap")
+            size = st.st_blocks * 512 if st.st_nlink == 1 else 0
+        except OSError:
+            size = 0
+        r = run([exe, "remove", name, f"--revision={rev}"], timeout=600)
+        if r.returncode:
+            raise Refused(f"snap: {(r.stderr or r.stdout).strip()[-300:]}")
+        freed += size
+    return freed + clean_files(SNAP_CACHE, lambda n: re.fullmatch(r"[0-9a-f]{96}", n), 0)[1]
+
+
 def clean_system(what):
     if what == "crash-dumps":
         count, freed = clean_dumps()
         return {"what": what, "count": count, "freed": freed}
+    if what == "old-snaps":
+        return {"what": what, "freed": clean_snaps()}
     if what == "logs":
-        exe, args, place = tool("journalctl"), ["--rotate", f"--vacuum-time={LOG_DAYS}d"], "/var/log"
+        exe, args, place = tool("journalctl"), ["--rotate", f"--vacuum-time={LOG_DAYS}d"], (JOURNAL, (".journal", ".journal~"))
         if not exe:
             raise Refused("this system has no journal")
     else:
         exe, args = next(((tool(n), a) for n, a in PACKAGE_CLEAN if tool(n)), (None, None))
-        place = "/var/cache"
+        place = (PACKAGES, (".rpm", ".deb", ".pkg.tar.zst", ".pkg.tar.xz"))
         if not exe:
             raise Refused("no package manager Simple Manager knows is here")
-    before = used(place)
+    before = size_of(*place)
     r = run([exe, *args], timeout=600)
     if r.returncode:
         raise Refused(f"{os.path.basename(exe)}: {(r.stderr or r.stdout).strip()[-300:]}")
-    # An estimate: other programs write to the drive meanwhile
-    return {"what": what, "freed": max(0, before - used(place))}
+    freed = max(0, before - size_of(*place))
+    return {"what": what, "freed": freed + (clean_dnf_daemon() if what == "package-downloads" else 0)}
 
 
-CLEAN = ("logs", "crash-dumps", "package-downloads")
+CLEAN = ("logs", "crash-dumps", "package-downloads", "old-snaps")
 VERBS = {"version": None, "clean-system": CLEAN, "restore-points": None, "restore-point": None, "ssh-server": ("on", "off"), "nft-state": None, "dns-level": LEVELS, "local-names": ("on", "off"), "crypto-level": LEVELS, "adopt-firewall-gui": None}
 
 def main(argv):

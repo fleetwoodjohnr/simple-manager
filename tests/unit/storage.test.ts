@@ -262,6 +262,13 @@ describe('emptying the Trash', () => {
     const again = await storage.reviewTrash()
     expect(await storage.emptyTrash(again.ok ? again.value.review : '')).toMatchObject({ ok: true, message: expect.stringMatching(/^All 1 items deleted/) })
     expect((await storage.status()).trash).toMatchObject({ items: 0 })
+    // what the review can't check is named in the result too: "All items deleted" was said over 3 GB still there
+    big('.local/share/Trash/files/no-info/x', 2, 9)
+    big('.local/share/Trash/files/fine/x', 2, 9)
+    writeFileSync(path.join(trash, 'info/fine.trashinfo'), '[Trash Info]\nPath=/x\n')
+    const third = await storage.reviewTrash()
+    expect(await storage.emptyTrash(third.ok ? third.value.review : '')).toMatchObject({ ok: true, message: expect.stringMatching(/^1 of 2 items deleted, .* Left in the Trash: no-info \(it has no Trash information file\)\.$/) })
+    rmSync(path.join(trash, 'files/no-info'), { recursive: true })
     expect(existsSync(path.join(home, 'Documents/thesis.pdf'))).toBe(true)
   })
 })
